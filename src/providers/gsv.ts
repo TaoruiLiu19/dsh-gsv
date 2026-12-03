@@ -70,13 +70,18 @@ export class GsvProvider implements TTSProvider {
     // promptText 留空时交给服务端：引擎支持 ASR 则自动转写，否则返回明确错误
 
     const cfg = opts?.config ?? this.opts.getConfig();
+    // 多说话人融合：speakerMix 非空时传对象（引擎原生支持 {路径: 权重}），否则回落单路径
+    const mix = voice.speakerMix;
+    const hasMix = !!mix && typeof mix === 'object' && Object.keys(mix).length > 0;
     const body = {
       text,
-      speaker_audio: voice.speakerAudioPath,
+      speaker_audio: hasMix ? mix : voice.speakerAudioPath,
       prompt_audio: voice.promptAudioPath,
       prompt_text: voice.promptText,
       speed: cfg.gsvSpeed ?? 1,
       stream_chunk: 25,
+      // 留空时不发送，交给引擎默认值，避免改变既有用户行为
+      ...(typeof voice.noiseScale === 'number' ? { noise_scale: voice.noiseScale } : {}),
       return_subtitles: opts?.captions ?? false,
     };
 
