@@ -52,6 +52,8 @@ export const Config: any = Schema.object({
     speakerAudioPath: Schema.string().description('目标音色参考音频路径').role('path'),
     promptAudioPath: Schema.string().description('提示音频路径（声音克隆必需）').role('path'),
     promptText: Schema.string().description('提示文本（对应提示音频的文字，留空时若引擎支持 ASR 会自动转写，否则合成报错）').default(''),
+    speakerMix: Schema.dict(Schema.number()).description('多说话人融合 {参考音频路径: 权重}；非空时优先于 speakerAudioPath'),
+    noiseScale: Schema.number().min(0).max(2).description('SoVITS 解码噪声尺度（留空用引擎默认 0.5；偏大易发闷）'),
     id: Schema.string().description('注册表来源 id（注册表安装音色用）').default(''),
     source: Schema.string().description('音色来源：user 自定义 / registry 注册表安装').default('user'),
   })).default([]).description('音色预设列表，可在设置中自定义')),
