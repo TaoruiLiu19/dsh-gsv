@@ -233,3 +233,20 @@ test('GsvProvider：无 speakerMix / noiseScale 时保持旧行为（单路径�
     stub.restore();
   }
 });
+
+test('GsvProvider：融合权重归一化，非法权重与越界 noiseScale 被丢弃', async () => {
+  const stub = stubFetchCapture();
+  try {
+    const provider = new GsvProvider({ getConfig: () => ({ ...baseConfig }) });
+    const voice = {
+      name: 'mix', speakerAudioPath: 'a.wav', promptAudioPath: 'p.wav', promptText: 't',
+      speakerMix: { 'a.wav': 2, 'b.wav': 2, 'bad.wav': -1 },
+      noiseScale: 3,
+    };
+    for await (const _chunk of provider.streamWithPreset('你好', voice)) { /* drain */ }
+    assert.deepEqual(stub.captured[0].speaker_audio, { 'a.wav': 0.5, 'b.wav': 0.5 });
+    assert.ok(!('noise_scale' in stub.captured[0]), '越界值不应下发');
+  } finally {
+    stub.restore();
+  }
+});

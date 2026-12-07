@@ -70,18 +70,24 @@ export class GsvProvider implements TTSProvider {
     // promptText 留空时交给服务端：引擎支持 ASR 则自动转写，否则返回明确错误
 
     const cfg = opts?.config ?? this.opts.getConfig();
-    // 多说话人融合：speakerMix 非空时传对象（引擎原生支持 {路径: 权重}），否则回落单路径
-    const mix = voice.speakerMix;
-    const hasMix = !!mix && typeof mix === 'object' && Object.keys(mix).length > 0;
+    // 多说话人融合：过滤非法权重并归一化，避免引擎收到负值/无穷大或未归一的幅度
+    const mixEntries = voice.speakerMix && typeof voice.speakerMix === 'object'
+      ? Object.entries(voice.speakerMix).filter(([path, weight]) => path.trim().length > 0 && Number.isFinite(weight) && weight > 0)
+      : [];
+    const mixSum = mixEntries.reduce((sum, [, weight]) => sum + weight, 0);
+    const speakerAudio = mixEntries.length > 0 && mixSum > 0
+      ? Object.fromEntries(mixEntries.map(([path, weight]) => [path, weight / mixSum]))
+      : voice.speakerAudioPath;
+    const noiseScale = voice.noiseScale;
     const body = {
       text,
-      speaker_audio: hasMix ? mix : voice.speakerAudioPath,
+      speaker_audio: speakerAudio,
       prompt_audio: voice.promptAudioPath,
       prompt_text: voice.promptText,
       speed: cfg.gsvSpeed ?? 1,
       stream_chunk: 25,
       // 留空时不发送，交给引擎默认值，避免改变既有用户行为
-      ...(typeof voice.noiseScale === 'number' ? { noise_scale: voice.noiseScale } : {}),
+      ...(typeof noiseScale === 'number' && Number.isFinite(noiseScale) && noiseScale >= 0 && noiseScale <= 2 ? { noise_scale: noiseScale } : {}),
       return_subtitles: opts?.captions ?? false,
     };
 

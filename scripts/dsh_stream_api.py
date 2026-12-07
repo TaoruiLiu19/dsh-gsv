@@ -15,6 +15,7 @@ import asyncio
 import logging
 import time
 import hmac
+import math
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Dict, Optional, Union
@@ -23,7 +24,7 @@ os.environ['GSV_DISABLE_CUDA_GRAPH'] = '1'
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from gsv_tts import TTS
 
 logging.basicConfig(level=logging.INFO)
@@ -46,12 +47,25 @@ class StreamRequest(BaseModel):
     prompt_audio: str
     prompt_text: str = ""
     speed: float = 1.0
-    # 与引擎 infer/sovits decode 的默认值一致，未显式传时行为不变
-    noise_scale: float = 0.5
+    # 只有显式传入才下发给引擎；None 时保持引擎自己的默认值
+    noise_scale: Optional[float] = Field(default=None, ge=0.0, le=2.0)
     stream_chunk: int = 25
     boost_first_chunk: bool = True
     stream_mode: str = "token"
     return_subtitles: bool = False
+
+    @field_validator("speaker_audio")
+    @classmethod
+    def _validate_speaker_audio(cls, value):
+        if isinstance(value, dict):
+            if not value:
+                raise ValueError("speaker_audio 融合对象不能为空")
+            for path, weight in value.items():
+                if not isinstance(path, str) or not path.strip():
+                    raise ValueError("speaker_audio 融合音频路径不能为空")
+                if not isinstance(weight, (int, float)) or not math.isfinite(weight) or weight <= 0:
+                    raise ValueError(f"speaker_audio 融合权重必须为正数：{path}")
+        return value
 
 
 class WarmupRequest(BaseModel):
@@ -242,7 +256,7 @@ async def tts_stream(request: StreamRequest):
                 stream_mode=request.stream_mode,
                 stream_chunk=request.stream_chunk,
                 boost_first_chunk=request.boost_first_chunk,
-                noise_scale=request.noise_scale,
+                **({} if request.noise_scale is None else {"noise_scale": request.noise_scale}),
                 speed=request.speed,
                 return_subtitles=request.return_subtitles,
                 debug=False,
