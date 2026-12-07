@@ -89,7 +89,7 @@ Git 安装会运行 `prepare` 构建。若 pnpm 提示拦截了构建脚本，�
 <summary>查看声音设置和本地引擎截图</summary>
 
 <p align="center">
-  <img src="docs/images/settings-voice.png" alt="DSH 声音设置、TTS 模式和音色预设界面" width="560">
+  <img src="docs/images/settings-voice.png" alt="DSH 声音设置中的音色预设与「高级参数」入口" width="560">
   <br>
   <img src="docs/images/engine-running.png" alt="本地 GSV 引擎运行状态" width="560">
 </p>
@@ -108,6 +108,36 @@ Git 安装会运行 `prepare` 构建。若 pnpm 提示拦截了构建脚本，�
 ### 音色市场
 
 先在网页听，再去插件内安装。在 GSV 模式打开 **声音设置 → 音色市场**，查看音色的来源、作者和许可，试听后选择安装。远端新增音色需二次确认。已安装的市场音色会加入本地预设，卸载时可选择是否删除文件；安装后可以直接编辑名称、参考音频、提示文本和高级参数，重新安装同一音色会覆盖这些修改。 [在线试听](https://taoruiliu19.github.io/gsv-market/) · [投稿指南](docs/VOICE_MARKET.md)
+
+### 高级音色参数（本地 GSV）
+
+在 **声音设置 → 音色预设** 中，每个音色卡片下方点 **「高级参数」** 展开。市场安装的音色同样可以编辑；重新安装同一音色会覆盖修改。
+
+- **多说话人融合 `speakerMix`**：每行 `参考音频路径=权重`，例如 `D:/voices/a.wav=0.7`。非空时覆盖上面的「参考音频路径」，按权重融合多个参考音频的音色；权重按总和归一化，必须为正数。
+- **解码噪声尺度 `noiseScale`**：0–2，留空使用引擎默认值；越小越稳定，越大语气起伏越明显，过大可能失真。
+
+融合只改变音色特征，提示音频仍然只有一条；差异过大的两个音色混在一起可能发闷或出现电子味，建议权重从 0.1–0.3 开始试。
+
+| 字段 | 含义 |
+| --- | --- |
+| `speakerMix` | `{参考音频路径: 权重}`；非空时覆盖 `speakerAudioPath`，引擎原生支持多参考融合。 |
+| `noiseScale` | SoVITS 解码噪声尺度；只影响生成随机性，不是音量或音高。 |
+
+也可以直接写 profile 配置（路径按引擎可读的方式填写）：
+
+```yaml
+- id: dsh-gsv-tts
+  config:
+    voices:
+      - name: 柔和混合
+        speakerAudioPath: D:/voices/a.wav
+        promptAudioPath: D:/voices/p.wav
+        promptText: 提示音频对应的文字
+        speakerMix:
+          D:/voices/a.wav: 0.7
+          D:/voices/b.wav: 0.3
+        noiseScale: 0.45
+```
 
 ### 发音词典
 
@@ -156,31 +186,6 @@ python scripts/dsh_stream_api.py -p 9880 --models_dir "<模型绝对路径>"
 | `engineMode` · `apiUrl` · `installDir` | 默认使用节能模式，连接 `http://localhost:9880`，引擎目录为 `./GSV-TTS-Lite`。 |
 | `gsvSpeed` · `timeout` | GSV 合成语速默认为 `1`。常规请求超时默认为 `30000` 毫秒。 |
 | `voiceRegistryUrl` | 默认使用音色市场清单。留空只加载包内清单。 |
-
-### 高级音色参数（本地 GSV）
-
-每个音色还可以配置两个可选参数，设置面板里点该音色的「高级参数」即可编辑，也可以直接写 profile 配置：
-
-| 字段 | 含义 |
-| --- | --- |
-| `speakerMix` | `{参考音频路径: 权重}`。非空时覆盖 `speakerAudioPath`，按权重融合多个参考音频的音色（引擎原生支持）；权重会归一化，必须为正数。 |
-| `noiseScale` | SoVITS 解码噪声尺度，0–2。留空使用引擎默认值；越小越稳定，越大语气起伏越明显，过大可能失真。 |
-
-融合只改变音色特征，提示音频仍然只有一条；差异过大的两个音色混在一起可能发闷或出现电子味，建议权重从 0.1–0.3 开始试。
-
-```yaml
-- id: dsh-gsv-tts
-  config:
-    voices:
-      - name: 柔和混合
-        speakerAudioPath: D:/voices/a.wav
-        promptAudioPath: D:/voices/p.wav
-        promptText: 提示音频对应的文字
-        speakerMix:
-          D:/voices/a.wav: 0.7
-          D:/voices/b.wav: 0.3
-        noiseScale: 0.45
-```
 
 </details>
 
