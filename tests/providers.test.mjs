@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { EdgeProvider } from '../lib/providers/edge.js';
 import { TTSService } from '../lib/tts.service.js';
 import { AudioStore } from '../lib/audio-store.js';
+import { GsvProvider } from '../lib/providers/gsv.js';
 
 const FAKE_VOICES = [
   { ShortName: 'zh-CN-XiaoxiaoNeural', FriendlyName: 'Microsoft Xiaoxiao Online (Natural) - Chinese (Mainland)', Gender: 'Female', Locale: 'zh-CN' },
@@ -166,4 +167,69 @@ test('TTSService：edge 模式拒绝本地预设对象（清晰报错）', async
     () => tts.synthesize('你好', { name: 'v', speakerAudioPath: 'a', promptAudioPath: 'b', promptText: '' }),
     /Edge（云端简单）模式不支持本地音色预设/,
   );
+});
+
+// ─── GsvProvider 请求体：多说话人融合（speakerMix）与 noise_scale 透传 ───
+/** 拦截 fetch，返回一段最小 SSE（event: done），并把请求体收集起来。 */
+function stubFetchCapture(sseBody = 'event: done\ndata: {"total_duration":1}\n\n') {
+  const captured = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    captured.push(JSON.parse(init.body));
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(sseBody));
+          controller.close();
+        },
+      }),
+    };
+  };
+  return {
+    captured,
+    restore: () => {
+      globalThis.fetch = original;
+    },
+  };
+}
+
+test('GsvProvider：speakerMix 以对象下发（多说话人融合），noiseScale 随请求透传', async () => {
+  const stub = stubFetchCapture();
+  try {
+    const provider = new GsvProvider({ getConfig: () => ({ ...baseConfig }) });
+    const voice = {
+      name: 'mix',
+      speakerAudioPath: 'a.wav',
+      promptAudioPath: 'p.wav',
+      promptText: 't',
+      speakerMix: { 'a.wav': 0.7, 'b.wav': 0.3 },
+      noiseScale: 0.5,
+    };
+    for await (const _chunk of provider.streamWithPreset('你好', voice)) {
+      // 排空：只关心请求体
+    }
+    assert.deepEqual(stub.captured[0].speaker_audio, { 'a.wav': 0.7, 'b.wav': 0.3 }, '应下发融合对象而非单路径');
+    assert.equal(stub.captured[0].noise_scale, 0.5);
+    assert.equal(stub.captured[0].speed, 1, '未配置 gsvSpeed 时默认 1');
+  } finally {
+    stub.restore();
+  }
+});
+
+test('GsvProvider：无 speakerMix / noiseScale 时保持旧行为（单路径且不发 noise_scale）', async () => {
+  const stub = stubFetchCapture();
+  try {
+    const provider = new GsvProvider({ getConfig: () => ({ ...baseConfig }) });
+    const voice = { name: 'solo', speakerAudioPath: 'a.wav', promptAudioPath: 'p.wav', promptText: 't' };
+    for await (const _chunk of provider.streamWithPreset('你好', voice)) {
+      // 排空
+    }
+    assert.equal(stub.captured[0].speaker_audio, 'a.wav');
+    assert.ok(!('noise_scale' in stub.captured[0]), '未配置时不应发送该字段，避免改变既有用户行为');
+  } finally {
+    stub.restore();
+  }
 });

@@ -17,7 +17,7 @@ import time
 import hmac
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional, Union
 
 os.environ['GSV_DISABLE_CUDA_GRAPH'] = '1'
 
@@ -41,10 +41,13 @@ models_dir_global: Optional[Path] = None
 
 class StreamRequest(BaseModel):
     text: str
-    speaker_audio: str
+    # 单路径，或多说话人融合 {参考音频路径: 权重}（引擎 spk_audio_path 原生支持 str | dict）
+    speaker_audio: Union[str, Dict[str, float]]
     prompt_audio: str
     prompt_text: str = ""
     speed: float = 1.0
+    # 与引擎 infer/sovits decode 的默认值一致，未显式传时行为不变
+    noise_scale: float = 0.5
     stream_chunk: int = 25
     boost_first_chunk: bool = True
     stream_mode: str = "token"
@@ -239,6 +242,7 @@ async def tts_stream(request: StreamRequest):
                 stream_mode=request.stream_mode,
                 stream_chunk=request.stream_chunk,
                 boost_first_chunk=request.boost_first_chunk,
+                noise_scale=request.noise_scale,
                 speed=request.speed,
                 return_subtitles=request.return_subtitles,
                 debug=False,

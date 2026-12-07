@@ -3,6 +3,14 @@ export interface VoicePreset {
   speakerAudioPath: string;
   promptAudioPath: string;
   promptText: string;
+  /**
+   * 多说话人融合：{参考音频路径: 权重}。
+   * 引擎 `infer_stream_async` 的 `spk_audio_path` 原生支持 `str | dict`，
+   * 传对象即按权重混合多个参考音频的音色；非空时优先于 speakerAudioPath。
+   */
+  speakerMix?: Record<string, number>;
+  /** SoVITS 解码噪声尺度；留空时不传，由引擎默认值（0.5）决定 */
+  noiseScale?: number;
   /** 注册表来源 id（source === 'registry' 时必填），卸载/更新按它精确匹配 */
   id?: string;
   /** 音色来源：用户自建（全量编辑）或注册表安装（只读托管，仅可卸载） */
