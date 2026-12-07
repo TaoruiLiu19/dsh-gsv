@@ -5,7 +5,7 @@
 // - 自动朗读（barge-in）：轮询 /dsh-gsv-tts/autoplay/poll，新回复到来时按 interruptOnNew 打断或跳过
 // - 设置 → 插件配置：dsh-gsv-tts 设置卡片（音色、自动朗读、打断开关、API 等，保存后热生效）
 // - 音色试听：每条音色旁“试听”按钮（草稿未保存也能试听）+ “全部试听”批量循环播放
-// - 音色市场：包内离线/远端清单拉取、两阶段确认安装、卸载（注册表音色只读托管）
+// - 音色市场：包内离线/远端清单拉取、两阶段确认安装、卸载（安装后可编辑）
 window.__ModuleLoader__.load({
 	id: "dsh-gsv-tts",
 	factory: (require) => {
@@ -156,6 +156,17 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.previewAll": "全部试听（循环）",
 			"voice.previewAllSeq": "全部试听",
 			"voice.previewing": "试听中…",
+			"voice.advanced": "高级参数",
+			"voice.registryEditable": "市场安装的音色可以直接编辑；重新安装该音色会覆盖你的修改",
+			"voice.advancedHide": "收起高级",
+			"voice.mixTitle": "多说话人融合（可选）",
+			"voice.mixDesc": "每行 参考音频路径=权重；非空时覆盖上面的参考音频，权重会自动归一化。",
+			"voice.mixHint": "无法解析的行会被忽略；差异过大的音色混合可能失真。",
+			"voice.mixPlaceholder": "D:/voices/a.wav=0.7\nD:/voices/b.wav=0.3",
+			"voice.noiseTitle": "解码噪声尺度（noiseScale）",
+			"voice.noiseDesc": "0–2；留空使用引擎默认值。越小越稳定，越大语气起伏越明显。",
+			"voice.noiseDefault": "引擎默认",
+			"voice.noiseReset": "重置",
 			"market.title": "音色市场",
 			"market.desc": "从清单安装音色（包内离线 / 自定义远端源）；第三方来源安装需确认。",
 			"market.website": "在线试听网站",
@@ -266,6 +277,17 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.previewAll": "Preview all (loop)",
 			"voice.previewAllSeq": "Preview all",
 			"voice.previewing": "Previewing…",
+			"voice.advanced": "Advanced",
+			"voice.registryEditable": "Market-installed voices are editable; reinstalling the same voice overwrites your changes",
+			"voice.advancedHide": "Hide advanced",
+			"voice.mixTitle": "Multi-speaker mix (optional)",
+			"voice.mixDesc": "One reference-audio path=weight per line; overrides the reference audio above and normalizes the weights.",
+			"voice.mixHint": "Lines that cannot be parsed are ignored; mixing very different voices may distort.",
+			"voice.mixPlaceholder": "D:/voices/a.wav=0.7\nD:/voices/b.wav=0.3",
+			"voice.noiseTitle": "Decoder noise scale (noiseScale)",
+			"voice.noiseDesc": "0–2; empty uses the engine default. Lower is steadier, higher adds variation.",
+			"voice.noiseDefault": "engine default",
+			"voice.noiseReset": "Reset",
 			"market.title": "Voice Market",
 			"market.desc": "Install voices from a manifest (bundled offline / custom remote); third-party sources require confirmation.",
 			"market.website": "Online audition site",
@@ -1242,6 +1264,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 			const [modelIntegrity, setModelIntegrity] = react.useState(null);
 			const [previewBusy, setPreviewBusy] = react.useState(null); // 单条:索引 | 批量:"all" | null
 			const [previewError, setPreviewError] = react.useState(null);
+			// 每个音色行内「高级参数」的展开状态与融合输入的草稿
+			const [advancedOpen, setAdvancedOpen] = react.useState(null);
+			const [mixDraft, setMixDraft] = react.useState(null); // { index, text } | null
 			// ─── 音色市场状态：必须在下方提前 return 之前声明（hook 数量跨渲染一致，否则 React #310） ───
 			const [market, setMarket] = react.useState(null); // { source, trusted, version, voices }
 			const [marketLoading, setMarketLoading] = react.useState(false);
@@ -1427,6 +1452,27 @@ const DEFAULT_PROVIDER_CATALOG = [
 			};
 			const addVoice = () => patchField("voices", [...(draft.voices || []), { name: "", speakerAudioPath: "", promptAudioPath: "", promptText: "" }]);
 			const removeVoice = (index) => patchField("voices", (draft.voices || []).filter((_, i) => i !== index));
+			// 融合参数在 UI 里按「路径=权重」多行文本编辑，解析失败的行忽略
+			const formatMix = (voice) => Object.entries(voice && voice.speakerMix ? voice.speakerMix : {}).map(([path, weight]) => path + "=" + weight).join("\n");
+			const parseMix = (text) => {
+				const mix = {};
+				for (const line of String(text || "").split(/\r?\n/)) {
+					const trimmed = line.trim();
+					if (!trimmed) continue;
+					const eq = trimmed.lastIndexOf("=");
+					if (eq <= 0) continue;
+					const path = trimmed.slice(0, eq).trim();
+					const weight = Number(trimmed.slice(eq + 1).trim());
+					if (path && Number.isFinite(weight) && weight > 0) mix[path] = weight;
+				}
+				return Object.keys(mix).length ? mix : undefined;
+			};
+			const toggleAdvanced = (i) => {
+				if (advancedOpen === i) { setAdvancedOpen(null); setMixDraft(null); return; }
+				const voice = (draft.voices || [])[i];
+				setAdvancedOpen(i);
+				setMixDraft({ index: i, text: formatMix(voice) });
+			};
 			// ─── 音色试听（未保存的草稿音色也可直接试听） ───
 			const previewKey = (i, name) => "preview:" + i + ":" + (name || "");
 			const previewOne = async (i) => {
@@ -1723,19 +1769,33 @@ const DEFAULT_PROVIDER_CATALOG = [
 				caps.voiceSource === "presets" && jsx.jsx(react.Fragment, { children: [
 					jsx.jsx("label", { style: labelStyle, children: t("field.voices") }),
 					(draft.voices || []).map((v, i) => {
-						const isReg = v.source === "registry"; // 注册表音色只读托管
+						const isReg = v.source === "registry"; // 市场安装来源（可编辑，卸载走市场）
 						return jsx.jsxs("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: 8, padding: 8, marginBottom: 8 }, children: [
-							jsx.jsx("input", { style: inputStyle, disabled: !writable || isReg, value: v.name ?? "", placeholder: t("voice.name"), onChange: (e) => patchVoice(i, "name", e.target.value) }),
-							jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable || isReg, value: v.speakerAudioPath ?? "", placeholder: t("voice.speaker"), onChange: (e) => patchVoice(i, "speakerAudioPath", e.target.value) }),
-							jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable || isReg, value: v.promptAudioPath ?? "", placeholder: t("voice.prompt"), onChange: (e) => patchVoice(i, "promptAudioPath", e.target.value) }),
-							jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable || isReg, value: v.promptText ?? "", placeholder: t("voice.promptText"), onChange: (e) => patchVoice(i, "promptText", e.target.value) }),
+							jsx.jsx("input", { style: inputStyle, disabled: !writable, value: v.name ?? "", placeholder: t("voice.name"), onChange: (e) => patchVoice(i, "name", e.target.value) }),
+							jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.speakerAudioPath ?? "", placeholder: t("voice.speaker"), onChange: (e) => patchVoice(i, "speakerAudioPath", e.target.value) }),
+							jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.promptAudioPath ?? "", placeholder: t("voice.prompt"), onChange: (e) => patchVoice(i, "promptAudioPath", e.target.value) }),
+							jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.promptText ?? "", placeholder: t("voice.promptText"), onChange: (e) => patchVoice(i, "promptText", e.target.value) }),
 							jsx.jsx("div", { style: { display: "flex", gap: 10, marginTop: 6, alignItems: "center" }, children: [
 								jsx.jsx("button", { type: "button", disabled: previewBusy === i, onClick: () => previewOne(i), style: linkBtn, children: previewBusy === i ? t("voice.previewing") : (player.isActive(previewKey(i, v.name)) ? t("stop") : t("voice.preview")) }),
+								jsx.jsx("button", { type: "button", disabled: !writable, onClick: () => toggleAdvanced(i), style: linkBtn, children: advancedOpen === i ? t("voice.advancedHide") : t("voice.advanced") }),
 								isReg ? jsx.jsxs(react.Fragment, { children: [
 									jsx.jsx("span", { style: { color: "var(--dsw-alias-label-tertiary)", fontSize: 11 }, children: t("market.registryTag") }),
 									writable && jsx.jsx("button", { type: "button", disabled: marketBusy === "remove:" + v.id, onClick: () => setConfirmRemove({ id: v.id, name: v.name }), style: dangerBtn, children: marketBusy === "remove:" + v.id ? "…" : t("market.uninstall") })
 								] }) : (writable && jsx.jsx("button", { type: "button", onClick: () => removeVoice(i), style: { cursor: "pointer", border: "none", background: "0 0", color: "var(--dsw-alias-label-tertiary)", fontSize: 12, padding: 0 }, children: t("voice.remove") }))
+							] }),
+						advancedOpen === i && jsx.jsxs("div", { style: { borderTop: "1px dashed var(--dsw-alias-border-l2)", marginTop: 8, paddingTop: 8 }, children: [
+							isReg && jsx.jsx("div", { style: { color: "var(--dsw-alias-label-tertiary)", fontSize: 11, marginBottom: 6 }, children: t("voice.registryEditable") }),
+							jsx.jsx("div", { style: { fontWeight: 600, fontSize: 12, color: "var(--dsw-alias-label-primary)" }, children: t("voice.mixTitle") }),
+							jsx.jsx("div", { style: { color: "var(--dsw-alias-label-tertiary)", fontSize: 11, marginTop: 2 }, children: t("voice.mixDesc") }),
+							jsx.jsx("textarea", { style: { ...inputStyle, marginTop: 4, minHeight: 56, fontFamily: "ui-monospace, Consolas, monospace", lineHeight: 1.5 }, disabled: !writable, value: mixDraft && mixDraft.index === i ? mixDraft.text : formatMix(v), placeholder: t("voice.mixPlaceholder"), onChange: (e) => { const text = e.target.value; setMixDraft({ index: i, text }); patchVoice(i, "speakerMix", parseMix(text)); } }),
+							jsx.jsx("div", { style: { color: "var(--dsw-alias-label-tertiary)", fontSize: 11, marginTop: 4 }, children: t("voice.mixHint") }),
+							jsx.jsx("div", { style: { fontWeight: 600, fontSize: 12, color: "var(--dsw-alias-label-primary)", marginTop: 10 }, children: t("voice.noiseTitle") }),
+							jsx.jsx("div", { style: { color: "var(--dsw-alias-label-tertiary)", fontSize: 11, marginTop: 2 }, children: t("voice.noiseDesc") }),
+							jsx.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 4 }, children: [
+								jsx.jsx("input", { type: "number", min: 0, max: 2, step: 0.05, style: { ...inputStyle, width: 120 }, disabled: !writable, value: v.noiseScale ?? "", placeholder: t("voice.noiseDefault"), onChange: (e) => patchVoice(i, "noiseScale", e.target.value === "" ? undefined : Number(e.target.value)) }),
+								jsx.jsx("button", { type: "button", disabled: !writable || v.noiseScale === undefined, onClick: () => patchVoice(i, "noiseScale", undefined), style: linkBtn, children: t("voice.noiseReset") })
 							] })
+						] })
 						] }, i);
 					}),
 					(draft.voices || []).length > 0 && jsx.jsx("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 8 }, children: [
@@ -1952,13 +2012,16 @@ const DEFAULT_PROVIDER_CATALOG = [
 				"   · 提示文本：提示音频对应的文字（引擎不支持留空自动转写，请务必填写）",
 				"3. 可先点击每条音色旁的“试听”，用固定文案听效果（未保存也能试听）；“全部试听（循环）”会循环播放所有音色，方便对比",
 				"4. 点击“保存”，立即生效，无需重启",
-				"5. 默认音色留空则使用列表第一个音色"
+				"5. 默认音色留空则使用列表第一个音色",
+				"6. 高级参数（可选）：点音色下的“高级参数”，可设置多说话人融合 speakerMix（每行 参考音频路径=权重）与解码噪声 noiseScale（0–2，留空用引擎默认）"
 			] },
 			{ title: "三、常见问题", steps: [
 				"· 引擎未启动：打开本页顶部的开关启动（模型加载约 15~90 秒）",
 				"· 参考音频：必须是引擎服务端能访问的本地路径或可访问 URL",
 				"· 模型缺失：首次启动会提示，把模型放入 models 目录即可",
-				"· 引擎示例音频：<仓库>/examples/ 下有 laffey.mp3、AnAn.ogg 可直接试用"
+				"· 引擎示例音频：<仓库>/examples/ 下有 laffey.mp3、AnAn.ogg 可直接试用",
+				"· 市场安装的音色可以直接编辑（名称、参考音频、提示文本、高级参数）；重新安装同一音色会覆盖修改",
+				"· 多说话人融合只改变音色，提示音频仍只有一条；权重会自动归一化，差异过大的音色混合可能失真"
 			] }
 		];
 		function HelpBlock({ t }) {

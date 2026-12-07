@@ -153,6 +153,31 @@ python scripts/dsh_stream_api.py -p 9880 --models_dir "/absolute/path/to/models"
 | `gsvSpeed` · `timeout` | GSV synthesis speed defaults to `1`. The standard request timeout defaults to `30000` milliseconds. |
 | `voiceRegistryUrl` | Defaults to the Voice Market manifest. Leave it blank to load only the bundled manifest. |
 
+### Advanced voice parameters (local GSV)
+
+Each voice also accepts two optional parameters. Open the voice's **Advanced** section in Voice Settings, or edit the profile config directly:
+
+| Field | Meaning |
+| --- | --- |
+| `speakerMix` | `{reference audio path: weight}`. When set, overrides `speakerAudioPath` and blends the timbre of several references (the engine accepts this natively). Weights are normalized and must be positive. |
+| `noiseScale` | SoVITS decoder noise scale, 0–2. Empty uses the engine default; lower is steadier, higher adds prosodic variation, and too high can distort. |
+
+Mixing changes timbre only; the prompt audio stays single. Very different voices can sound muffled or synthetic, so start with weights around 0.1–0.3.
+
+```yaml
+- id: dsh-gsv-tts
+  config:
+    voices:
+      - name: Soft blend
+        speakerAudioPath: D:/voices/a.wav
+        promptAudioPath: D:/voices/p.wav
+        promptText: transcript of the prompt audio
+        speakerMix:
+          D:/voices/a.wav: 0.7
+          D:/voices/b.wav: 0.3
+        noiseScale: 0.45
+```
+
 </details>
 
 ## Troubleshooting

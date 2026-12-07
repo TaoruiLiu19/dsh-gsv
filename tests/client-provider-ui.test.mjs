@@ -69,11 +69,11 @@ function runEffects() {
   }
 }
 
-function renderSection({ provider, deepseekApiKey = '', ...settings }) {
+function renderSection({ provider, deepseekApiKey = '', voices = [], ...settings }) {
   fibers.clear();
   const value = {
     apiUrl: '',
-    voices: [],
+    voices,
     defaultVoice: '',
     autoPlay: false,
     engineMode: 'eco',
@@ -159,9 +159,10 @@ test('deepseek 模式：渲染出官方 Tab、Key 输入与官方音色说明', 
 });
 
 test('gsv 模式：不出现官方 Key 输入，本地字段仍渲染', () => {
-  const list = renderSection({ provider: 'gsv' });
+  const list = renderSection({ provider: 'gsv', voices: [{ name: 'v', speakerAudioPath: 'a.wav', promptAudioPath: 'p.wav', promptText: '' }] });
   assert.equal(passwordInput(list), undefined);
   assert.ok(hasText(list, 'field.apiUrl'));
+  assert.ok(hasText(list, 'voice.advanced'), '音色行有高级参数入口');
   assert.ok(hasText(list, 'field.voices'));
 });
 

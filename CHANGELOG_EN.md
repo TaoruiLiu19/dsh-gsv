@@ -2,6 +2,14 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Multi-speaker mix and decoder noise scale
+- Voice presets accept optional `speakerMix` (`{reference audio path: weight}`) and `noiseScale`; each voice row now has an **Advanced** section (mix as multi-line `path=weight`, noise 0–2)
+- Invalid mix weights are filtered and the rest normalized before sending; `noiseScale` is sent only when present and within 0–2
+- Python `StreamRequest.noise_scale` is now `Optional[None]` and reaches the engine only when explicitly provided; weights and range are validated server-side
+- README documents the advanced voice parameters with a YAML example
+- Market-installed voices are no longer read-only: edit the name, reference audio, prompt text and advanced parameters after install; reinstalling the same voice overwrites the edits
 ## [5.5.0] - 2026-11-26
 
 - Add player speed, volume, sentence navigation, and SRT export. Native DSH capture pauses automatic speech and stops playback.

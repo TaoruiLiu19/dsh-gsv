@@ -2,6 +2,14 @@
 
 本文件记录 dsh-gsv-tts 的所有版本更新。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 多说话人融合与解码噪声尺度
+- 音色预设新增可选 `speakerMix`（`{参考音频路径: 权重}`）与 `noiseScale`；设置面板的音色行内新增「高级参数」编辑（融合按 `路径=权重` 多行文本，噪声 0–2）
+- `speakerMix` 下发前过滤非法权重并归一化；`noiseScale` 仅在有值且位于 0–2 时发送
+- Python `StreamRequest.noise_scale` 改为 `Optional[None]`，仅显式传入才传给引擎，避免旧请求被默认值改变；融合权重与噪声范围在服务端校验
+- README 补充高级音色参数与 YAML 示例
+- 市场安装的音色不再只读：安装后可直接编辑名称、参考音频、提示文本与高级参数；重新安装同一音色会覆盖修改
 ## [5.5.0] - 2026-11-26
 
 - 播放器新增倍速、音量、逐句跟读与 SRT 导出。DSH 原生录音和转写会暂停自动取队列并停止播放。
