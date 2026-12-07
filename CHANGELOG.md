@@ -2,7 +2,7 @@
 
 本文件记录 dsh-gsv-tts 的所有版本更新。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [5.6.0] - 2026-12-07
 
 ### 多说话人融合与解码噪声尺度
 - 音色预设新增可选 `speakerMix`（`{参考音频路径: 权重}`）与 `noiseScale`；设置面板的音色行内新增「高级参数」编辑（融合按 `路径=权重` 多行文本，噪声 0–2）

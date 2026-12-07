@@ -1,6 +1,6 @@
 {
   "name": "dsh-gsv-tts",
-  "version": "5.5.0",
+  "version": "5.6.0",
   "description": "DSH plugin for read-aloud: local GSV-TTS-Lite cloning, Edge cloud voices, DeepSeek official TTS, lexicon, auto-read and settings panel",
   "keywords": [
     "dsh-plugin",
