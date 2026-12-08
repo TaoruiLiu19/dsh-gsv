@@ -31,6 +31,8 @@
   <a href="README_EN.md">English</a>
 </p>
 
+**[▶ 试听中文欢迎语](docs/images/welcome-zh-cn.mp3?raw=true)** · Edge 晓晓语音，约 8 秒。
+
 <a name="quick-start"></a>
 
 ## 快速上手
@@ -160,6 +162,14 @@ GSV=G S V
 2. 将模型放到 `<installDir>/models`。旧安装的 `<installDir>/API/models` 也可继续使用。引擎日志在 `<installDir>/logs/engine.log`。
 3. 从音色市场装一个预设，或填写音色名称、目标音色参考音频、提示音频和对应的提示文本。音频路径应能被引擎读取。使用自己拥有授权的音频。
 4. 在声音设置启动引擎。默认「节能」由你手动启动，「常驻」会自动启动并预热默认音色。准备好模型和引擎后，本地合成可离线工作。
+
+启动后，声音设置会显示实际推理设备、启动试音结果和缺少的模型。常驻模式会提前计算默认音色的特征。取消朗读后，引擎会在当前推理块结束时释放模型。
+
+Windows 上有 NVIDIA 显卡但显示「当前 PyTorch 未包含 CUDA」时，先停止引擎。用托管虚拟环境里的 Python 安装与驱动匹配的 PyTorch 2.10.0 和 TorchAudio 2.10.0，再启动引擎。例如 CUDA 12.6 使用以下命令。连接失败后可以原样重试。 [PyTorch 官方版本与安装源](https://pytorch.org/get-started/previous-versions/#v2100)
+
+```powershell
+& '<installDir>\.venv\Scripts\python.exe' -m pip install torch==2.10.0+cu126 torchaudio==2.10.0+cu126 --index-url https://download.pytorch.org/whl/cu126
+```
 
 用 `gsvModelManifest` 指向可信来源提供的 JSON 校验清单，格式为 `{"version":"模型版本","files":{"s1v3.ckpt":"对应文件的 SHA-256"}}`。为默认 GPT 和 SoVITS 权重都填写哈希。设置后，托管引擎启动前会检查文件。
 

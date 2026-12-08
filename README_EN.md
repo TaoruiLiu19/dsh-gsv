@@ -156,6 +156,10 @@ Provider-specific rules override the global rule for the same word, and longer m
 3. Install a preset from the Voice Market or enter a name, target reference audio, prompt audio, and matching prompt text. Use permitted audio files that the engine can access.
 4. Start the engine in Voice Settings. In **Eco** mode, use the switch to start it manually. **Always-on** starts automatically and prewarms the default voice. Once ready, the engine can synthesize offline.
 
+Voice Settings shows the inference device, startup trial result, and missing model files. Always-on mode prepares the default voice features in advance. After playback is cancelled, the engine releases the model when the current inference chunk finishes.
+
+If the engine reports a PyTorch build without CUDA on Windows with an NVIDIA GPU, stop the engine and use Python from `<installDir>\.venv\Scripts\python.exe` to install the CUDA builds of PyTorch 2.10.0 and TorchAudio 2.10.0 for your driver. Start the engine again and check the reported inference device. [Official PyTorch installation commands](https://pytorch.org/get-started/previous-versions/#v2100)
+
 Point `gsvModelManifest` to a trusted JSON manifest such as `{"version":"model release","files":{"s1v3.ckpt":"expected SHA-256"}}`. Include the hashes for both default GPT and SoVITS weights. With a manifest configured, the managed launcher verifies the model files before starting.
 
 For a self-managed engine, install the dependencies in your virtual environment, start the service, and set `apiUrl` in Voice Settings.

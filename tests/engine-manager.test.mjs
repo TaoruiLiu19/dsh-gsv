@@ -27,7 +27,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Authorization') != 'Bearer ' + os.environ['DSH_GSV_ENGINE_TOKEN']:
             self.send_error(401)
             return
-        content = json.dumps({'message': 'DSH-GSV-TTS Stream API'}).encode()
+        content = json.dumps({'message': 'DSH-GSV-TTS Stream API', 'diagnostics': {
+            'device': 'cuda:0', 'cudaAvailable': True, 'cudaVersion': '12.6', 'trial': 'passed', 'trialMessage': '',
+        }}).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(content)))
@@ -55,9 +57,15 @@ test('统一启动器在含空格的目录启动，拒绝无凭据请求并停�
     await new Promise(done => reservation.close(done));
     const apiUrl = `http://127.0.0.1:${port}`;
     engine = new EngineManager(() => ({ apiUrl, installDir: root }), script);
+    const missing = await engine.start(undefined, t.signal);
+    assert.equal(missing.ok, false);
+    assert.deepEqual(missing.missingModels, ['s1v3.ckpt', 's2Gv2ProPlus.pth']);
+    await Promise.all(missing.missingModels.map(file => writeFile(join(paths.models, file), 'stub model')));
     const first = engine.start(undefined, t.signal);
     assert.equal(engine.start(), first);
-    assert.equal((await first).ok, true);
+    const started = await first;
+    assert.equal(started.ok, true);
+    assert.deepEqual(started.diagnostics, { device: 'cuda:0', cudaAvailable: true, cudaVersion: '12.6', trial: 'passed', trialMessage: '' });
     assert.equal((await fetch(apiUrl)).status, 401);
     assert.equal((await engine.stop()).running, false);
   } finally {

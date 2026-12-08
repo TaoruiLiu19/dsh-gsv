@@ -60,7 +60,7 @@ nvidia-nccl-cu12==2.27.5 ; platform_machine == 'x86_64' and sys_platform == 'lin
 nvidia-nvjitlink-cu12==12.8.93 ; platform_machine == 'x86_64' and sys_platform == 'linux'
 nvidia-nvshmem-cu12==3.4.5 ; platform_machine == 'x86_64' and sys_platform == 'linux'
 nvidia-nvtx-cu12==12.8.90 ; platform_machine == 'x86_64' and sys_platform == 'linux'
-onnxruntime==1.24.3 ; python_full_version < '3.11'
+onnxruntime==1.23.2 ; python_full_version < '3.11'
 onnxruntime==1.32.0 ; python_full_version >= '3.11'
 packaging==26.4
 protobuf==7.36.2

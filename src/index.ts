@@ -397,7 +397,7 @@ export function apply(ctx: any, config: any) {
       const directory = enginePaths(cfg.installDir).root;
       const result = await approver.request({
         agent: exec.agent, toolName: 'tts_setup_engine', callId: exec.callId, signal: exec.signal,
-        reason: `将在 ${directory} 下载固定版本的引擎，创建独立 Python 环境、安装依赖并启动仅本机可访问的服务。`,
+        reason: `将在 ${directory} 下载固定版本的引擎，创建独立 Python 环境、安装依赖并启动仅本机可访问的服务。PyPI 连接失败时改用清华镜像。`,
       });
       exec.signal.throwIfAborted();
       if (result !== 'allowed-once') throw new Error('用户未授权安装本地语音引擎。');
