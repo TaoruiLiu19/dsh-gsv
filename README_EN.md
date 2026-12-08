@@ -103,7 +103,7 @@ Switch in **Settings → Voice Settings → TTS Mode**. Each provider remembers 
 
 ### Voice Market
 
-Preview voices on the website or inside **Voice Settings → Voice Market** in GSV mode. Check the source, author, and license before installing. New voices from a remote registry require a second confirmation. Installed voices appear in the local preset list, and you can choose whether to keep the downloaded files when uninstalling; after install you can edit the name, reference audio, prompt text and advanced parameters, and reinstalling the same voice overwrites those edits. [Preview voices online](https://taoruiliu19.github.io/gsv-market/) · [Submission guide](docs/VOICE_MARKET.md)
+Preview voices on the website or inside **Voice Settings → Voice Market** in GSV mode. Check the source, author, and license before installing. New voices from a remote registry require a second confirmation. Installed voices appear in the local preset list, and you can choose whether to keep the downloaded files when uninstalling; after install you can edit the name, reference audio, prompt text and advanced parameters, and reinstalling the same voice overwrites those edits. To share a voice, submit a WAV/MP3 directly through the [web form](https://github.com/TaoruiLiu19/gsv-market/issues/new?template=voice-upload.yml) — no file generation needed. [Preview voices online](https://taoruiliu19.github.io/gsv-market/) · [Submission guide](docs/VOICE_MARKET.md)
 
 ### Advanced voice parameters (local GSV)
 

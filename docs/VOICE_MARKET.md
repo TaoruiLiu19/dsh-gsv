@@ -1,6 +1,6 @@
 # dsh-gsv 音色市场 · 投稿指南
 
-> [中文](#中文) · [English](#english) · [返回音色市场](https://taoruiliu19.github.io/gsv-market/)
+> [中文](#中文) · [English](#english) · [浏览音色市场](https://taoruiliu19.github.io/gsv-market/)
 
 ---
 
@@ -8,18 +8,23 @@
 
 ## 中文
 
-### 这是什么
+### 三步投稿
 
-[dsh-gsv 音色市场](https://taoruiliu19.github.io/gsv-market/) 是 DSH 插件 `dsh-gsv-tts` 的公开音色库：浏览、试听、一键安装社区分享的音色。它由所有愿意分享声音的人一起共建——**你上传的每一个音色，都会出现在网页和插件的音色市场里**。
+1. 登录 GitHub，打开[投稿表单](https://github.com/TaoruiLiu19/gsv-market/issues/new?template=voice-upload.yml)。
+2. 把 **1–30 秒的 WAV 或 MP3** 拖进「参考音频」输入框（或点输入框下方的附件提示 *Attach files* 选择文件），**等输入框里出现文件链接再继续**；在「音频原文」里粘贴音频中实际说的话。音色名称和公开署名可以留空。
+3. 勾选授权确认并提交。机器人会在 1 分钟左右自动校验，结果和上架进度都显示在这条 Issue 里。
 
-### 为什么上传
+不需要生成或下载任何文件，也不需要本地安装插件——整个过程在浏览器里完成。
 
-- **让喜欢的声音被更多人用上**：试听、下载、一键安装，全流程免费。
-- **作者署名**：音色卡片会公开展示作者姓名，好声音值得被记住。
-- **一次上传，两处可用**：网页和插件共用同一份清单，不用重复提交。
-- **完全开源**：清单、音频、审核流程都在公开仓库里，透明可查。
+### 音频要求
 
-把你珍藏的、自己录的、拿到授权的好声音分享出来吧。
+| 项目 | 要求 |
+|---|---|
+| 时长 | 1–30 秒，建议 5–15 秒 |
+| 格式 | WAV 或 MP3（手机语音备忘录的 m4a 请先导出/转换） |
+| 大小 | ≤ 15 MB |
+| 内容 | 单人说话、吐字清晰、无背景音乐；原文与音频一致 |
+| 授权 | 本人录音，或已获得作者允许公开分发 |
 
 ### 可以上传什么
 
@@ -35,65 +40,50 @@
 - 用于冒充、诈骗、虚假信息的声音
 - 含侵权音乐、违法或不当内容的音频
 
-上传即表示你确认拥有该声音的合法分发授权，并同意按所选许可公开展示与分发。
-
-### 准备音频
-
-| 项目 | 建议 |
-|---|---|
-| 时长 | **5–15 秒最佳**，最长 30 秒（上传页会自动截取前 30 秒） |
-| 内容 | 单人说话，清晰、干净，**不要背景音乐**、不要混响和噪声 |
-| 格式 | wav / mp3 / ogg / flac / m4a，≤15MB |
-| 提示文本 | 填上音频里说的话，克隆效果通常更好（可留空） |
-
-### 上传步骤
-
-1. 打开 [上传页](https://taoruiliu19.github.io/gsv-market/upload.html)（需要 GitHub 账号）。
-2. 选择或录制音频，页面会自动裁剪到 30 秒内并转成单声道 WAV。
-3. 填写名称、**作者姓名**、许可协议、语言、标签和提示文本。
-4. 勾选授权声明，点击“生成音色包并打开 GitHub”。
-5. 把下载好的 `.gsvvoice` 文件拖进打开的 Issue 正文，提交即可。
+提交即表示你确认拥有该声音的公开分发授权，并同意审核通过后在音色市场公开展示与分发。
 
 ### 审核与上架
 
-1. 提交后自动校验：格式、时长、声道、采样率、体积、SHA-256 查重。
-2. 通过后打上 `validated` 标签，评论里会显示名称、作者、许可、时长和音色 ID。
-3. 维护者试听后添加 `approved` 标签。
-4. 工作流自动转码、写入清单并部署， Issue 打上 `published` 并关闭。
-5. GitHub Pages 部署完成后，网页和插件市场即可看到（通常几分钟内）。
+1. 自动校验：格式、时长、声道、采样率、体积和 SHA-256 查重 → 通过后打 `validated`，评论里显示名称、作者、许可、时长和音色 ID。
+2. 维护者试听并核对授权 → 添加 `approved`。
+3. 工作流自动转码、写入清单并部署 Pages → 在 Issue 里回复市场链接，打 `published` 并关闭。
+4. 网页和插件市场同时可见，通常几分钟内完成。
 
-审核通常需要 1–3 天，取决于维护者时间；节假日可能更久。
+审核通常需要 1–3 天，取决于维护者时间。
+
+### 常见问题
+
+**提示「正文缺少附件」怎么办？**
+文件没有真正上传成功。点 Issue 右上角 **Edit**，把音频重新拖进「参考音频」输入框，看到文件链接后保存，会自动重新校验，不用重开 Issue。
+
+**音频太长 / 格式不支持？**
+剪到 30 秒内（建议 5–15 秒）再上传；只收 WAV / MP3，m4a 请先转换。
+
+**提示名称已存在？**
+在「音色名称」里换一个名字；如果确实同名但内容不同，可以在 Issue 里说明。
+
+**手机上传不了附件？**
+建议用桌面浏览器打开表单，部分手机浏览器对表单附件支持不稳定。
+
+**可以下架自己的音色吗？**
+可以。在 [gsv-market 仓库](https://github.com/TaoruiLiu19/gsv-market/issues) 提 Issue 申请下架，维护者会移除条目和音频。
+
+**可以上传多个吗？**
+可以，每个音色单独提交一次，方便分别审核和署名。
 
 ### 安装与使用
 
 - **插件内**：设置 → 声音设置 → 音色市场 → 选择音色安装。
 - **让 agent 安装**：复制音色卡片上的安装命令，例如
   `帮我安装音色 voice-xxxxxxxx（来自 dsh-gsv-tts 音色市场）`。
-- **网页上**：可直接试听、下载音频，或复制安装命令。
-
-### 常见问题
-
-**为什么必须用 GitHub 账号？**
-身份可追溯、方便审核与防滥用；投稿和审核记录都留在公开 Issue 里，透明可查。
-
-**审核没通过怎么办？**
-看 Issue 里的评论，按提示修改音频或信息，重新编辑 Issue 正文（重新拖入新的 `.gsvvoice`）即可自动重跑。
-
-**可以下架自己的音色吗？**
-可以。在 [gsv-market 仓库](https://github.com/TaoruiLiu19/gsv-market/issues) 提 Issue 申请下架，维护者会移除条目和音频。
-
-**音质有什么要求？**
-干净的人声比高码率更重要：安静环境、单人、无明显背景音乐和噪声，5–15 秒通常就够。
-
-**可以上传多个吗？**
-可以，每个音色单独提交一次，方便分别审核和署名。
+- **网页上**：试听、下载音频，或复制安装命令。
 
 ### 相关链接
 
 - [音色市场](https://taoruiliu19.github.io/gsv-market/)
-- [上传音色](https://taoruiliu19.github.io/gsv-market/upload.html)
+- [投稿表单](https://github.com/TaoruiLiu19/gsv-market/issues/new?template=voice-upload.yml)
+- [市场仓库的详细指南](https://github.com/TaoruiLiu19/gsv-market/blob/main/VOICE_MARKET.md)（规则以市场仓库为准）
 - [插件仓库](https://github.com/TaoruiLiu19/dsh-gsv)
-- [市场仓库](https://github.com/TaoruiLiu19/gsv-market)
 
 ---
 
@@ -101,18 +91,23 @@
 
 ## English
 
-### What this is
+### Submit in three steps
 
-The [dsh-gsv Voice Market](https://taoruiliu19.github.io/gsv-market/) is the public voice library for the DSH plugin `dsh-gsv-tts`: browse, preview, and install community-shared voices in one click. It is built by everyone who is willing to share a voice — **every voice you upload appears in both the website and the plugin's voice market**.
+1. Sign in to GitHub and open the [submission form](https://github.com/TaoruiLiu19/gsv-market/issues/new?template=voice-upload.yml).
+2. Drag a **WAV or MP3 of 1–30 seconds** into the **Reference audio** box (or use the *Attach files* hint below it) and **wait until a file link appears**; paste the words actually spoken into **Transcript**. Voice name and attribution are optional.
+3. Tick the authorization checkbox and submit. A bot validates the submission within about a minute and keeps the result and publishing progress in that issue.
 
-### Why upload
+There is no file to generate or download, and no local install needed — everything happens in the browser.
 
-- **Let a voice you love reach more people**: preview, download, and one-click install, all free.
-- **Author credit**: the voice card shows the author's name publicly.
-- **Upload once, use everywhere**: the website and the plugin share the same manifest.
-- **Fully open source**: the manifest, audio, and review workflow all live in a public repository.
+### Audio requirements
 
-Share the voices you have recorded, collected, or been authorized to distribute.
+| Item | Requirement |
+|---|---|
+| Length | 1–30 seconds, 5–15 seconds recommended |
+| Format | WAV or MP3 (export/convert m4a voice memos first) |
+| Size | ≤ 15 MB |
+| Content | Single speaker, clear speech, no background music; transcript matches the audio |
+| Rights | Your own recording, or permission from the author to redistribute |
 
 ### What you can upload
 
@@ -128,34 +123,36 @@ Share the voices you have recorded, collected, or been authorized to distribute.
 - Voices used for impersonation, fraud, or disinformation
 - Audio containing infringing music, illegal, or inappropriate content
 
-By uploading, you confirm that you have the right to distribute the voice and agree to publish it under the selected license.
-
-### Prepare your audio
-
-| Item | Recommendation |
-|---|---|
-| Length | **5–15 seconds is ideal**, 30 seconds max (the upload page trims to the first 30s) |
-| Content | Single speaker, clean and clear, **no background music**, no reverb or noise |
-| Format | wav / mp3 / ogg / flac / m4a, ≤15MB |
-| Prompt text | Transcribe what is said in the audio; it usually improves cloning (optional) |
-
-### How to upload
-
-1. Open the [upload page](https://taoruiliu19.github.io/gsv-market/upload.html) (a GitHub account is required).
-2. Choose or record audio; the page trims it to 30 seconds and converts it to mono WAV.
-3. Fill in the name, **author name**, license, language, tags, and prompt text.
-4. Tick the consent box and click "Generate voice pack and open GitHub".
-5. Drag the downloaded `.gsvvoice` file into the opened issue and submit.
+By submitting, you confirm that you have the right to distribute the voice publicly and agree to show and distribute it in the Voice Market after review.
 
 ### Review and publishing
 
-1. Automatic validation: format, duration, channels, sample rate, size, and SHA-256 duplicate check.
-2. On success the issue gets the `validated` label, with a comment listing name, author, license, duration, and voice ID.
-3. A maintainer listens and adds the `approved` label.
-4. The workflow transcodes the audio, updates the manifest, deploys, labels the issue `published`, and closes it.
-5. Once GitHub Pages finishes deploying (usually within minutes), the voice appears on the website and in the plugin.
+1. Automatic validation of format, duration, channels, sample rate, size, and a SHA-256 duplicate check. On success the issue gets the `validated` label with a comment listing name, author, license, duration, and voice ID.
+2. A maintainer listens to the clip and checks the authorization, then adds the `approved` label.
+3. The workflow transcodes the audio, updates the manifest, deploys Pages, replies with the market link, labels the issue `published`, and closes it.
+4. The voice appears on the website and in the plugin within minutes.
 
 Review usually takes 1–3 days depending on maintainer availability.
+
+### FAQ
+
+**The bot says the attachment is missing.**
+The file was not uploaded. Edit the issue, drag the audio into the reference-audio box again, and save once a file link appears; validation reruns automatically.
+
+**The audio is too long or the format is unsupported.**
+Trim it to 30 seconds or less (5–15 seconds recommended) and use WAV or MP3 only; convert m4a first.
+
+**The name is already taken.**
+Enter a different voice name in the form, or explain the conflict in the issue.
+
+**Attachments do not work on my phone.**
+Use a desktop browser; some mobile browsers handle form attachments poorly.
+
+**Can I remove my voice later?**
+Yes. Open an issue in the [gsv-market repository](https://github.com/TaoruiLiu19/gsv-market/issues); a maintainer will remove the entry and audio.
+
+**Can I submit several voices?**
+Yes, submit each voice separately so they can be reviewed and credited individually.
 
 ### Install and use
 
@@ -164,26 +161,9 @@ Review usually takes 1–3 days depending on maintainer availability.
   `帮我安装音色 voice-xxxxxxxx（来自 dsh-gsv-tts 音色市场）`.
 - **On the website**: preview, download the audio, or copy the install command.
 
-### FAQ
-
-**Why is a GitHub account required?**
-It provides traceable identity, makes review and abuse prevention easier, and keeps the submission and review history public.
-
-**What if validation fails?**
-Read the comment on the issue, fix the audio or metadata, then edit the issue body and drag in the new `.gsvvoice`; validation reruns automatically.
-
-**Can I remove my voice later?**
-Yes. Open an issue in the [gsv-market repository](https://github.com/TaoruiLiu19/gsv-market/issues) requesting removal; a maintainer will remove the entry and audio.
-
-**What audio quality do you need?**
-Clean speech matters more than bitrate: quiet room, single speaker, no obvious music or noise. 5–15 seconds is usually enough.
-
-**Can I upload several voices?**
-Yes, submit each voice separately so they can be reviewed and credited individually.
-
 ### Links
 
 - [Voice Market](https://taoruiliu19.github.io/gsv-market/)
-- [Upload a voice](https://taoruiliu19.github.io/gsv-market/upload.html)
+- [Submission form](https://github.com/TaoruiLiu19/gsv-market/issues/new?template=voice-upload.yml)
+- [Detailed guide in the market repository](https://github.com/TaoruiLiu19/gsv-market/blob/main/VOICE_MARKET.md) (the market guide is authoritative)
 - [Plugin repository](https://github.com/TaoruiLiu19/dsh-gsv)
-- [Market repository](https://github.com/TaoruiLiu19/gsv-market)
