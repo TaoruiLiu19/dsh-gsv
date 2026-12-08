@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, rmdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, rmdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { enginePaths, type EngineConfig, type EngineManager } from './engine-manager.js';
@@ -12,6 +12,8 @@ const GSV_REPO = 'https://github.com/chinokikiss/GSV-TTS-Lite.git';
 const GSV_COMMIT = '6c049397142f4c9147a85f86b6ba37546e93a188';
 const REQUIREMENTS = fileURLToPath(new URL('../scripts/gsv-requirements.txt', import.meta.url));
 const CONSTRAINTS = fileURLToPath(new URL('../scripts/gsv-constraints.txt', import.meta.url));
+const PYPI_INDEX = 'https://pypi.org/simple';
+const PYPI_MIRROR = 'https://pypi.tuna.tsinghua.edu.cn/simple';
 const PYTHON_COMMANDS: [string, string[]][] = [['python', []], ['python3', []], ['py', ['-3']]];
 
 async function detectPython(signal?: AbortSignal) {
@@ -108,8 +110,30 @@ export class EngineSetup {
 
       stage = '安装隔离环境及依赖';
       if (!existsSync(paths.python)) await run(python.bin, [...python.prefix, '-I', '-m', 'venv', paths.venv], paths.root);
-      await run(paths.python, ['-I', '-m', 'pip', '--isolated', 'install', '--disable-pip-version-check', '--progress-bar', 'off',
-        '-c', CONSTRAINTS, '-r', REQUIREMENTS, paths.source], paths.root, 900000);
+      // The pinned upstream checkout also contains API and WebUI directories.
+      // Build from the Python package and its metadata to avoid flat-layout discovery.
+      const build = mkdtempSync(join(paths.root, '.gsv-wheel-'));
+      try {
+        for (const name of ['gsv_tts', 'pyproject.toml', 'README.md']) {
+          cpSync(join(paths.source, name), join(build, name), { recursive: true });
+        }
+        const pip = ['-I', '-m', 'pip', '--isolated', 'install', '--disable-pip-version-check',
+          '--progress-bar', 'off', '--retries', '1', '--timeout', '20'];
+        const source = ['-c', CONSTRAINTS, '-r', REQUIREMENTS, build];
+        try {
+          await run(paths.python, [...pip, '--index-url', PYPI_INDEX, ...source], paths.root, 900000);
+        } catch (error) {
+          signal.throwIfAborted();
+          const output = String((error as { stderr?: string }).stderr ?? '');
+          if (!/SSLError|ConnectionError|NewConnectionError|ConnectTimeout|ReadTimeout|Failed to establish a new connection/i.test(output)) {
+            throw error;
+          }
+          steps.push({ step: '切换依赖镜像', status: 'success', message: '官方 PyPI 连接失败，改用清华 PyPI 镜像。' });
+          await run(paths.python, [...pip, '--index-url', PYPI_MIRROR, ...source], paths.root, 900000);
+        }
+      } finally {
+        if (dirname(build) === paths.root) rmSync(build, { recursive: true, force: true, maxRetries: 2 });
+      }
       await run(paths.python, ['-I', '-m', 'pip', '--isolated', 'check'], paths.root);
       steps.push({ step: stage, status: 'success', message: paths.venv });
 

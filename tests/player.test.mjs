@@ -170,6 +170,22 @@ test('分段已播完但服务端稍后发完毕信号时，播放器退出等�
   assert.equal(player.state, 'idle');
 });
 
+test('实时播放等待数据时提示缓冲，继续出声或暂停后清除', async () => {
+  await loadPlayer();
+  player.play('live', [{ url: 'first', live: true }]);
+  const audio = FakeAudio.instances[0];
+  audio.emit('waiting');
+  assert.equal(player.buffering, true);
+  assert.equal(player.state, 'playing');
+  audio.emit('playing');
+  assert.equal(player.buffering, false);
+  audio.emit('waiting');
+  player.pause();
+  assert.equal(player.buffering, false);
+  audio.emit('waiting');
+  assert.equal(player.buffering, false);
+});
+
 test('分段队列顺序播放 + 自动续播 + 播完回到 idle + 停止', async () => {
   await loadPlayer();
   player.play('k1', [{ url: 'a1', duration: 10 }, { url: 'a2', duration: 20 }, { url: 'a3', duration: 30 }]);

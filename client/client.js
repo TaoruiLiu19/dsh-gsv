@@ -104,6 +104,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"reading": "朗读中…",
 			"pause": "暂停",
 			"resume": "继续",
+			"speechBuffering": "正在缓冲音频…",
 			"stop": "停止",
 			"cardTitle": "声音设置",
 			"cardDesc": "调整 TTS 音色、自动朗读等设置，保存后即时生效。",
@@ -203,6 +204,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineRunning": "运行中",
 			"engineStopped": "已停止",
 			"engineStarting": "启动中…（模型加载需要一些时间）",
+			"engineDevice": "推理设备",
+			"engineCudaMissing": "当前 PyTorch 未包含 CUDA",
+			"engineCudaUnavailable": "当前 CUDA 运行时不可用",
+			"engineTrialPassed": "试音已通过",
+			"engineTrialPending": "待试音",
+			"engineTrialFailed": "试音失败",
+			"engineModelsMissing": "缺少模型",
 			"engineStopping": "停止中…",
 			"engineNotNeeded": "云端模式无需本地引擎",
 			"engineMode.title": "引擎启动方式",
@@ -225,6 +233,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"reading": "Reading…",
 			"pause": "Pause",
 			"resume": "Resume",
+			"speechBuffering": "Buffering audio…",
 			"stop": "Stop",
 			"cardTitle": "Voice Settings",
 			"cardDesc": "Adjust TTS voices and auto-read; changes apply instantly.",
@@ -324,6 +333,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineRunning": "Running",
 			"engineStopped": "Stopped",
 			"engineStarting": "Starting… (model loading takes a while)",
+			"engineDevice": "Inference device",
+			"engineCudaMissing": "The installed PyTorch build has no CUDA runtime",
+			"engineCudaUnavailable": "The installed CUDA runtime is unavailable",
+			"engineTrialPassed": "Trial synthesis passed",
+			"engineTrialPending": "Awaiting trial synthesis",
+			"engineTrialFailed": "Trial synthesis failed",
+			"engineModelsMissing": "Missing models",
 			"engineStopping": "Stopping…",
 			"engineNotNeeded": "Local engine is not needed in cloud mode",
 			"engineMode.title": "Engine startup",
@@ -376,6 +392,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			error: null,
 			streamingKey: null, // 流式朗读中：队列暂时播空时保持 loading，等下一段到达
 			waitingForSegment: false,
+			buffering: false,
 			listeners: new Set(),
 			_tick: 0,
 			subscribe(fn) {
@@ -392,6 +409,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				}
 			},
 			_stopAudio() {
+				player.buffering = false;
 				if (player.audio) {
 					const a = player.audio;
 					player.audio = null;
@@ -502,17 +520,28 @@ const DEFAULT_PROVIDER_CATALOG = [
 					}
 				player.index = i;
 				player.waitingForSegment = false;
+				player.buffering = false;
 				const audio = new Audio(seg.url);
 				player.audio = audio;
 				applyPlaybackPrefs(audio);
 				player.state = "playing";
 				player._emit();
 				audio.addEventListener("playing", () => {
+					if (player.audio !== audio) return;
+					if (player.buffering) {
+						player.buffering = false;
+						player._emit();
+					}
 					const probe = firstAudioProbe;
-					if (player.audio !== audio || !probe || probe.key !== player.key) return;
+					if (!probe || probe.key !== player.key) return;
 					firstAudioProbe = null;
 					pluginFetch("api/dsh-gsv-tts/metrics", { method: "POST", headers: { "Content-Type": "application/json" },
 						body: JSON.stringify({ provider: probe.provider, firstAudioMs: performance.now() - probe.startedAt }) }).catch(() => {});
+				});
+				if (seg.live) audio.addEventListener("waiting", () => {
+					if (player.audio !== audio || player.state !== "playing" || player.buffering) return;
+					player.buffering = true;
+					player._emit();
 				});
 				audio.addEventListener("ended", () => {
 					if (player.audio !== audio) return;
@@ -529,6 +558,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				});
 				audio.addEventListener("pause", () => {
 					if (player.audio === audio && player.state === "playing") {
+						player.buffering = false;
 						player.state = "paused";
 						player._emit();
 					}
@@ -541,6 +571,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				});
 				audio.play().catch(() => {
 					if (player.audio !== audio) return;
+					player.buffering = false;
 					player.state = "paused";
 					player.error = "play-denied";
 					player._emit();
@@ -549,6 +580,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			pause() {
 				if (player.audio && player.state === "playing") {
 					player.audio.pause();
+					player.buffering = false;
 					player.state = "paused";
 					player._emit();
 				}
@@ -821,7 +853,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			range.max = String(dur || 0);
 			range.disabled = !(dur > 0);
 			if (document.activeElement !== range) range.value = String(Math.min(cur, dur || cur));
-			time.textContent = formatTime(cur) + " / " + (dur > 0 ? formatTime(dur) : "--:--");
+			time.textContent = formatTime(cur) + " / " + (dur > 0 ? formatTime(dur) : "--:--") +
+				(player.buffering ? " · 正在缓冲音频…" : "");
 			toggle.textContent = player.state === "paused" ? "▶" : "⏸";
 			if (full) {
 				full.disabled = fullBusy || !fullCtx;
@@ -1166,7 +1199,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			const progressText = progress
 				? (progress.total > 0
 					? formatTime(progress.elapsed) + " / " + formatTime(progress.total) + (progress.count > 1 ? " · " + (progress.index + 1) + "/" + progress.count : "")
-					: formatTime(progress.elapsed) + (progress.live ? " · 生成中…" : ""))
+					: formatTime(progress.elapsed) + (player.buffering ? " · " + t("speechBuffering") : ""))
 				: null;
 			return jsx.jsxs("div", { ref: rootRef, style: { display: "inline-flex", alignItems: "center", gap: 2 }, children: [
 				active ? jsx.jsxs(react.Fragment, { children: [
@@ -1879,7 +1912,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 				try {
 					const resp = await pluginFetch("api/dsh-gsv-tts/engine/status");
 					const data = await resp.json();
-					setStatus((s) => ({ ...s, loading: false, running: !!data.running, message: data.message || null }));
+					setStatus((s) => ({ ...s, loading: false, running: !!data.running, message: data.message || null,
+						diagnostics: data.diagnostics, missingModels: data.missingModels }));
 				} catch (e) {
 					setStatus((s) => ({ ...s, loading: false, message: String((e && e.message) || e) }));
 				}
@@ -1895,33 +1929,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 				try {
 					const resp = await pluginFetch("api/dsh-gsv-tts/engine/" + (target === "on" ? "start" : "stop"), { method: "POST" });
 					const data = await resp.json();
-					if (target === "on" && !data.running) {
-						// 启动较慢：轮询直到就绪（最多 ~90s）
-						const deadline = Date.now() + 90000;
-						const poll = async () => {
-							if (signal?.aborted) return;
-							if (Date.now() > deadline) {
-								await refresh();
-								setStatus((s) => ({ ...s, busy: false, phase: "idle" }));
-								return;
-							}
-							const sResp = await pluginFetch("api/dsh-gsv-tts/engine/status");
-							const sData = await sResp.json();
-							if (sData.running) {
-								setStatus({ loading: false, running: true, busy: false, message: null, phase: "idle" });
-							} else {
-								let timer;
-								const cancel = onDeactivate(() => clearTimeout(timer));
-								if (!signal?.aborted) timer = setTimeout(() => {
-									cancel();
-									void poll().catch(failed);
-								}, 3000);
-							}
-						};
-						await poll();
-						return;
-					}
-					setStatus({ loading: false, running: !!data.running, busy: false, message: data.message || null, phase: "idle" });
+					if (!resp.ok) throw new Error(data.message || resp.statusText);
+					if (!signal?.aborted) setStatus({ loading: false, running: !!data.running, busy: false,
+						message: data.ok === false ? data.message : null, phase: "idle",
+						diagnostics: data.diagnostics, missingModels: data.missingModels });
 				} catch (e) {
 					failed(e);
 				}
@@ -1964,6 +1975,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				],
 			});
 			const statusText = status.phase === "on" ? t("engineStarting") : status.phase === "off" ? t("engineStopping") : status.running ? t("engineRunning") : t("engineStopped");
+			const diagnostic = status.diagnostics;
 			return jsx.jsx(GsvErrorBoundary, { children: jsx.jsxs("div", { children: [
 				sectionProvider === "gsv" && jsx.jsx(react.Fragment, { children: [
 					jsx.jsx("div", { style: { fontWeight: 600, fontSize: 14, color: "var(--dsw-alias-label-primary)" }, children: t("engineTitle") }),
@@ -1981,6 +1993,15 @@ const DEFAULT_PROVIDER_CATALOG = [
 						] }) }),
 						jsx.jsx("span", { style: { fontSize: 12, color: status.running ? "var(--dsw-alias-success, #30a46c)" : "var(--dsw-alias-label-tertiary)" }, children: statusText })
 					] }),
+					diagnostic && jsx.jsxs("div", { role: "status", style: { fontSize: 12, marginTop: 6 }, children: [
+						jsx.jsx("div", { children: t("engineDevice") + " · " + diagnostic.device +
+							(diagnostic.cudaAvailable ? " · CUDA " + diagnostic.cudaVersion : " · " + t(diagnostic.cudaVersion ? "engineCudaUnavailable" : "engineCudaMissing")) }),
+						jsx.jsx("div", { children: t(diagnostic.trial === "passed" ? "engineTrialPassed" :
+							diagnostic.trial === "failed" ? "engineTrialFailed" : "engineTrialPending") +
+							(diagnostic.trialMessage ? " · " + diagnostic.trialMessage : "") }),
+					] }),
+					!!status.missingModels?.length && jsx.jsx("div", { role: "status", style: { fontSize: 12, marginTop: 6 },
+						children: t("engineModelsMissing") + " · " + status.missingModels.join("、") }),
 					status.message !== null && jsx.jsx("div", { style: { color: "var(--dsw-alias-danger, #e5484d)", fontSize: 12, marginTop: 6 }, children: status.message })
 				] }),
 				sectionProvider !== "gsv" && jsx.jsx("div", { style: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12, marginTop: 2 }, children: t("engineNotNeeded") }),

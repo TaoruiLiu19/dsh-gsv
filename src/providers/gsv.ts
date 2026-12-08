@@ -1,6 +1,15 @@
 import type { Config, ProviderChunk, ProviderHealth, TTSProvider, VoiceInfo, VoicePreset } from '../types.js';
 import type { VoiceManager } from '../voice-manager.js';
 
+function speakerAudio(voice: VoicePreset) {
+  const entries = Object.entries(voice.speakerMix ?? {}).filter(([path, weight]) =>
+    path.trim().length > 0 && Number.isFinite(weight) && weight > 0);
+  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+  return total > 0 && Number.isFinite(total)
+    ? Object.fromEntries(entries.map(([path, weight]) => [path, weight / total]))
+    : voice.speakerAudioPath;
+}
+
 /**
  * 本地 GSV-TTS-Lite 提供方（克隆/离线专业模式）。
  * 流式产出 PCM 块（mime audio/pcm-f32 + sampleRate），由上层 AudioStore 装配 WAV。
@@ -29,7 +38,7 @@ export class GsvProvider implements TTSProvider {
     return { available: true };
   }
 
-  /** 预热指定音色：让引擎缓存 speaker/prompt 特征并跑一次短推理。 */
+  /** Prepare the same speaker and prompt features used for synthesis. */
   async warmup(preset: VoicePreset, timeoutMs = 120000): Promise<boolean> {
     if (!preset.speakerAudioPath || !preset.promptAudioPath) return false;
     const cfg = this.opts.getConfig();
@@ -39,13 +48,13 @@ export class GsvProvider implements TTSProvider {
         headers: { 'Content-Type': 'application/json', ...this.opts.headers?.(cfg.apiUrl) },
         redirect: 'error',
         body: JSON.stringify({
-          speaker_audio: preset.speakerAudioPath,
+          speaker_audio: speakerAudio(preset),
           prompt_audio: preset.promptAudioPath,
           prompt_text: preset.promptText,
         }),
         signal: AbortSignal.timeout(timeoutMs),
       });
-      return resp.ok;
+      return resp.ok && (await resp.json()).ok === true;
     } catch {
       return false;
     }
@@ -70,18 +79,10 @@ export class GsvProvider implements TTSProvider {
     // promptText 留空时交给服务端：引擎支持 ASR 则自动转写，否则返回明确错误
 
     const cfg = opts?.config ?? this.opts.getConfig();
-    // 多说话人融合：过滤非法权重并归一化，避免引擎收到负值/无穷大或未归一的幅度
-    const mixEntries = voice.speakerMix && typeof voice.speakerMix === 'object'
-      ? Object.entries(voice.speakerMix).filter(([path, weight]) => path.trim().length > 0 && Number.isFinite(weight) && weight > 0)
-      : [];
-    const mixSum = mixEntries.reduce((sum, [, weight]) => sum + weight, 0);
-    const speakerAudio = mixEntries.length > 0 && mixSum > 0
-      ? Object.fromEntries(mixEntries.map(([path, weight]) => [path, weight / mixSum]))
-      : voice.speakerAudioPath;
     const noiseScale = voice.noiseScale;
     const body = {
       text,
-      speaker_audio: speakerAudio,
+      speaker_audio: speakerAudio(voice),
       prompt_audio: voice.promptAudioPath,
       prompt_text: voice.promptText,
       speed: cfg.gsvSpeed ?? 1,

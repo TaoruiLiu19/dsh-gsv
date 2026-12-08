@@ -19,6 +19,14 @@ export interface EngineStatus {
   running: boolean;
   port: number;
   message?: string;
+  missingModels?: string[];
+  diagnostics?: {
+    device: string;
+    cudaAvailable: boolean;
+    cudaVersion: string;
+    trial: 'pending' | 'passed' | 'failed';
+    trialMessage: string;
+  };
 }
 
 export interface EngineActionResult extends EngineStatus {
@@ -41,6 +49,11 @@ export function enginePaths(directory: string) {
     models: modelDirs.find(path => existsSync(path)) ?? modelDirs[0],
     log: join(root, 'logs', 'engine.log'),
   };
+}
+
+function missingModels(directory: string): string[] {
+  const { models } = enginePaths(directory);
+  return GSV_ENGINE.models.filter(item => item.required && !existsSync(join(models, item.file))).map(item => item.file);
 }
 
 function managedPort(value: string): number {
@@ -80,9 +93,20 @@ export class EngineManager {
         signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       });
       const info = response.ok ? await response.json() : undefined;
-      if (info?.message === 'DSH-GSV-TTS Stream API') return { running: true, port };
+      if (info?.message === 'DSH-GSV-TTS Stream API') {
+        const status: EngineStatus = { running: true, port };
+        const infoStatus = info.diagnostics;
+        if (['pending', 'passed', 'failed'].includes(infoStatus?.trial) && typeof infoStatus?.device === 'string') {
+          status.diagnostics = {
+            device: infoStatus.device.slice(0, 40), cudaAvailable: infoStatus.cudaAvailable === true,
+            cudaVersion: typeof infoStatus.cudaVersion === 'string' ? infoStatus.cudaVersion.slice(0, 20) : '',
+            trial: infoStatus.trial, trialMessage: String(infoStatus.trialMessage ?? '').slice(0, 200),
+          };
+        }
+        return status;
+      }
     } catch { /* 未就绪 */ }
-    return { running: false, port, message: '未检测到 GSV 流式引擎' };
+    return { running: false, port, missingModels: missingModels(config.installDir), message: '未检测到 GSV 流式引擎' };
   }
 
   start(config = this.getConfig(), signal = this.lifetime.signal): Promise<EngineActionResult> {
@@ -112,6 +136,11 @@ export class EngineManager {
     if (!existsSync(paths.python) || !existsSync(join(paths.source, 'pyproject.toml')) || !existsSync(this.script)) {
       return { ...current, ok: false, message: '本地引擎尚未安装，请先运行 tts_setup_engine。' };
     }
+    const missing = missingModels(config.installDir);
+    if (missing.length) {
+      return { ...current, ok: false, running: false, port, missingModels: missing,
+        message: '缺少模型文件：' + missing.join('、') };
+    }
 
     const deadline = AbortSignal.timeout(120000);
     const waiting = AbortSignal.any([signal, deadline]);
@@ -140,9 +169,8 @@ export class EngineManager {
       }
       while (this.child) {
         waiting.throwIfAborted();
-        if ((await this.status(config, waiting)).running) {
-          return { ok: true, running: true, port, message: '引擎已启动' };
-        }
+        const status = await this.status(config, waiting);
+        if (status.running) return { ...status, ok: true, message: '引擎已启动' };
         await delay(500, undefined, { signal: waiting });
       }
     } catch (error) {
