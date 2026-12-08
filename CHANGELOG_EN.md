@@ -2,6 +2,16 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.7.0] - 2026-12-08
+
+### Chinese welcome demo and cancellable streaming inference
+- README gains an ~8 s Edge Xiaoxiao Chinese welcome sample
+- GSV streaming inference uses a bounded queue: stopping the consumer cancels generation and releases the engine at the end of the current chunk; always-on mode prewarms voice features
+- A startup trial synthesis runs once; Voice Settings shows the inference device, CUDA status, trial result, and missing models
+- The player shows "Buffering audio…" while a live stream waits for data
+- Managed setup builds the Python package from a temporary directory, fixing flat-layout discovery; falls back to the Tsinghua PyPI mirror on connection failures
+- Pin ONNX Runtime 1.23.2 for Python 3.10 (1.24.3 ships no cp310 wheels)
+
 ## [5.6.0] - 2026-12-07
 
 ### Multi-speaker mix and decoder noise scale
