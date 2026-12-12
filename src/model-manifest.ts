@@ -27,7 +27,7 @@ export async function verifyModelManifest(models: string, manifest: string, sign
     const child = relative(root, target);
     if (!child || isAbsolute(child) || child === '..' || child.startsWith('..' + sep)) throw new Error('模型文件超出模型目录');
     const hash = createHash('sha256');
-    for await (const chunk of createReadStream(target, { signal })) hash.update(chunk);
+    for await (const chunk of createReadStream(target, { highWaterMark: 1024 * 1024, signal })) hash.update(chunk);
     if (hash.digest('hex') !== expected.toLowerCase()) throw new Error(`模型 SHA-256 不匹配：${file}`);
   }
   return { verified: true, version: document.version, checked: files.length };

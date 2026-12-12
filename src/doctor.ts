@@ -1,5 +1,6 @@
 import type { ProviderKind } from './types.js';
 import type { ProviderDescriptor } from './catalog.js';
+import type { EngineDiagnostics } from './engine-diagnostics.js';
 
 /**
  * tts_doctor 的诊断核心：纯函数，只吃事实、只吐结论与建议。
@@ -8,7 +9,7 @@ import type { ProviderDescriptor } from './catalog.js';
  * 凭据从哪来、引擎在不在、模型缺不缺、最近一次失败是什么、音频目录里有多少文件。
  */
 
-export type CredentialSource = 'config' | 'credentials' | 'env' | 'none';
+export type CredentialSource = 'config' | 'credentials' | 'env' | 'account' | 'none';
 
 export interface CredentialFacts {
   configured: boolean;
@@ -28,6 +29,7 @@ export interface EngineFacts {
   /** 启动脚本是否存在（引擎是否装过） */
   startScriptExists: boolean;
   models: EngineModelFacts[];
+  diagnosis?: EngineDiagnostics;
 }
 
 export interface LastFailure {
@@ -54,11 +56,11 @@ export interface DoctorInput {
   descriptor?: ProviderDescriptor;
   credential: CredentialFacts;
   engine?: EngineFacts;
-  /** 深度探活结果（仅 deep 模式提供；免费 /models，不产生合成费用） */
+  /** 免费凭据检查结果，仅 deep 模式提供。 */
   probe?: ProbeFacts;
   /** 本地引擎前置条件（Python / pip 包 / 仓库） */
   setup?: SetupFacts;
-  /** 引擎日志末尾若干行（脱敏后） */
+  /** 从近期引擎日志识别出的故障类别，不包含日志原文。 */
   engineLog?: string[];
   audio: { directory: string; fileCount: number };
   lexiconRules: number;
@@ -95,14 +97,31 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     broken = true;
     hints.push(
       input.provider === 'deepseek'
-        ? '未找到 DeepSeek 凭据：在 Harness 设置里保存 DEEPSEEK_API_KEY（模型设置页），或在本插件设置里手填 Key'
+        ? '未找到 DeepSeek 凭据：在 Harness 登录账号或保存 DEEPSEEK_API_KEY，也可以在插件设置里填写 Key'
         : '该模式需要 API Key：请在设置里填写，或让 Harness 保存对应凭据',
     );
   }
 
   const engine = input.engine ?? null;
+  const diagnosis = engine?.diagnosis;
   if (caps?.needsEngine) {
-    if (!engine) {
+    if (diagnosis) {
+      broken = diagnosis.state === 'blocked';
+      hints.push(diagnosis.summary + '。' + diagnosis.action);
+      for (const check of diagnosis.checks) {
+        if (check.id !== 'recent' && (check.status === 'fail' || check.status === 'warn')) {
+          hints.push(check.label + ' · ' + check.detail);
+        }
+      }
+      const hw = diagnosis.hardware;
+      const format = (mib: number) => (mib / 1024).toFixed(1) + ' GiB';
+      hints.push([
+        '本机内存可用 ' + format(hw.freeMemoryMiB) + ' / ' + format(hw.memoryMiB),
+        hw.freeDiskMiB === null ? '' : '安装盘可用 ' + format(hw.freeDiskMiB),
+        ...hw.gpus.map(gpu => gpu.name + (gpu.totalMiB === null ? '' : ' · 显存 ' + format(gpu.totalMiB))),
+        hw.device && '实际推理设备 ' + hw.device, hw.cudaVersion && 'CUDA ' + hw.cudaVersion,
+      ].filter(Boolean).join(' · '));
+    } else if (!engine) {
       broken = true;
       hints.push('本地引擎状态不可用：请检查插件是否加载了引擎管理');
     } else {
@@ -124,11 +143,11 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
 
   if (input.probe?.checked && !input.probe.ok) {
     broken = true;
-    hints.push(`凭据探活失败：${input.probe.message ?? '未知原因'}（免费 GET /models 验证，不产生合成费用）`);
+    hints.push(`凭据探活失败：${input.probe.message ?? '未知原因'}（免费验证）`);
   }
 
   const setup = input.setup ?? null;
-  if (caps?.needsEngine && setup && !(engine && engine.running)) {
+  if (caps?.needsEngine && setup && !diagnosis && !(engine && engine.running)) {
     if (!setup.pythonInstalled) {
       broken = true;
       hints.push('未检测到 Python 3.10+：安装 Python 后重新运行 tts_setup_engine');
@@ -146,8 +165,8 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   const recent = failure && now - failure.at <= FAILURE_WINDOW_MS ? failure : null;
   if (recent) hints.push(`最近一次合成失败（${Math.round((now - recent.at) / 1000)} 秒前）：${recent.message}`);
 
-  const verdict: DoctorVerdict = broken ? 'broken' : recent ? 'degraded' : 'ok';
-  if (verdict === 'ok' && caps?.needsEngine) hints.push('本地链路正常；首次合成仍需等待模型加载（约 15~90 秒）');
+  const verdict: DoctorVerdict = broken ? 'broken' : recent || diagnosis?.state === 'attention' ? 'degraded' : 'ok';
+  if (verdict === 'ok' && caps?.needsEngine && !diagnosis) hints.push('本地链路正常。建议先试听一段短句。');
 
   return {
     provider: input.provider,
@@ -174,6 +193,8 @@ export function describeCredentialSource(source: CredentialSource): string {
       return 'Harness 凭据服务';
     case 'env':
       return '环境变量';
+    case 'account':
+      return 'Harness 的 DeepSeek 账号登录';
     default:
       return '未配置';
   }

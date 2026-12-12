@@ -24,8 +24,7 @@ test('英文句号不拆小数（3.14 保持完整）', () => {
   const text = sentence.repeat(25); // > 800 字符，必须切分
   const segs = splitIntoSegments(text, 800);
   assert.ok(segs.length > 1);
-  // 句间空格被折叠（句点已提供停顿），句内空格保留
-  assert.equal(segs.join(''), text.replace(/\. /g, '.'));
+  assert.equal(segs.join(' '), text.trim());
   // 小数不会被切开：段尾不能是残缺的 "3."，段首不能是残缺的 "14"
   for (const s of segs) {
     assert.ok(!/3\.$/.test(s), `段尾不应是残缺的 3.：${s.slice(-6)}`);
@@ -73,8 +72,27 @@ test('默认上限为 800', () => {
 });
 
 test('英文缩写（e.g. / Dr. ）不被分句拆散', () => {
-  const segs = splitIntoSegments('Please see e.g. the examples below. Dr. Smith ran.');
+  const text = 'Please see e.g. the examples below. Dr. Smith ran.';
+  const segs = splitIntoSegments(text);
   assert.equal(segs.length, 1, '短文本不应被切分');
-  assert.ok(segs[0].includes('e.g. the'), '缩写 e.g. 不应被拆开：' + segs[0]);
-  assert.ok(segs[0].includes('Dr. Smith'), '缩写 Dr. 不应被拆开：' + segs[0]);
+  assert.equal(segs[0], text);
+  assert.deepEqual(splitIntoSegments(text, 100, 36),
+    ['Please see e.g. the examples below.', 'Dr. Smith ran.']);
+});
+
+test('硬切长句时优先保留完整单词，并避开生僻字的 UTF-16 中间位置', () => {
+  assert.deepEqual(splitIntoSegments('Please wait beside the narrow bridge', 18, 16),
+    ['Please wait', 'beside the narrow', 'bridge']);
+  const source = '甲'.repeat(7) + '𠀋' + '乙'.repeat(5) + '𠮷。';
+  for (const firstLimit of [0, 8]) {
+    const parts = splitIntoSegments(source, 8, firstLimit);
+    assert.equal(parts.join(''), source);
+    assert.ok(parts.every(part => part.length <= 8 && !/\p{Surrogate}/u.test(part)));
+  }
+});
+
+test('分段保留嵌在同音色台词里的换行，并把右引号留在句尾', () => {
+  const source = '「小心台阶，慢点走。」\n天还没有亮。';
+  assert.deepEqual(splitIntoSegments(source, 50, 13), ['「小心台阶，慢点走。」', '天还没有亮。']);
+  assert.deepEqual(splitIntoSegments(source, 50, 40), [source]);
 });

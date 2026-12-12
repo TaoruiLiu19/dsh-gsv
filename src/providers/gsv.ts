@@ -1,4 +1,4 @@
-import type { Config, ProviderChunk, ProviderHealth, TTSProvider, VoiceInfo, VoicePreset } from '../types.js';
+import type { Config, GsvPromptReference, ProviderChunk, ProviderHealth, TTSProvider, VoiceInfo, VoicePreset } from '../types.js';
 import type { VoiceManager } from '../voice-manager.js';
 
 function speakerAudio(voice: VoicePreset) {
@@ -8,6 +8,20 @@ function speakerAudio(voice: VoicePreset) {
   return total > 0 && Number.isFinite(total)
     ? Object.fromEntries(entries.map(([path, weight]) => [path, weight / total]))
     : voice.speakerAudioPath;
+}
+
+interface GsvWarmupOptions {
+  config?: Config;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  startEngine?: boolean;
+}
+
+function connectionRefused(error: unknown) {
+  const cause = error instanceof TypeError ? error.cause : undefined;
+  const failures = cause instanceof AggregateError ? cause.errors : [cause];
+  return failures.length > 0 && failures.every(failure => failure instanceof Error
+    && 'code' in failure && failure.code === 'ECONNREFUSED');
 }
 
 /**
@@ -24,6 +38,7 @@ export class GsvProvider implements TTSProvider {
       /** 引擎状态探测（index.ts 接入 engineManager.status） */
       health?: () => Promise<ProviderHealth>;
       headers?: (apiUrl: string) => Record<string, string>;
+      startNarrationEngine?: (config: Config, signal: AbortSignal, prompt: GsvPromptReference) => Promise<boolean>;
     },
   ) {}
 
@@ -39,10 +54,12 @@ export class GsvProvider implements TTSProvider {
   }
 
   /** Prepare the same speaker and prompt features used for synthesis. */
-  async warmup(preset: VoicePreset, timeoutMs = 120000): Promise<boolean> {
+  async warmup(preset: VoicePreset, options: GsvWarmupOptions = {}): Promise<boolean> {
     if (!preset.speakerAudioPath || !preset.promptAudioPath) return false;
-    const cfg = this.opts.getConfig();
-    try {
+    const cfg = options.config ?? this.opts.getConfig();
+    const active = options.signal ?? new AbortController().signal;
+    const send = async () => {
+      const signal = AbortSignal.any([active, AbortSignal.timeout(options.timeoutMs ?? 120000)]);
       const resp = await fetch(`${cfg.apiUrl.replace(/\/$/, '')}/warmup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...this.opts.headers?.(cfg.apiUrl) },
@@ -52,11 +69,20 @@ export class GsvProvider implements TTSProvider {
           prompt_audio: preset.promptAudioPath,
           prompt_text: preset.promptText,
         }),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       });
       return resp.ok && (await resp.json()).ok === true;
-    } catch {
-      return false;
+    };
+    try { return await send(); }
+    catch (error) {
+      active.throwIfAborted();
+      if (!options.startEngine || !connectionRefused(error)) return false;
+      if (!await this.opts.startNarrationEngine?.(cfg, active, preset)) return false;
+      try { return await send(); }
+      catch {
+        active.throwIfAborted();
+        return false;
+      }
     }
   }
 
@@ -72,7 +98,7 @@ export class GsvProvider implements TTSProvider {
     text: string,
     voice: VoicePreset,
     signal?: AbortSignal,
-    opts?: { timeoutMs?: number; config?: Config; captions?: boolean },
+    opts?: { timeoutMs?: number; config?: Config; captions?: boolean; forceMandarin?: boolean; narration?: boolean },
   ): AsyncIterable<ProviderChunk> {
     if (!voice.speakerAudioPath) throw new Error(`音色 "${voice.name}" 缺少 speakerAudioPath（参考音频路径）`);
     if (!voice.promptAudioPath) throw new Error(`音色 "${voice.name}" 缺少 promptAudioPath（提示音频路径）`);
@@ -86,7 +112,10 @@ export class GsvProvider implements TTSProvider {
       prompt_audio: voice.promptAudioPath,
       prompt_text: voice.promptText,
       speed: cfg.gsvSpeed ?? 1,
-      stream_chunk: 25,
+      // Novel clips are played after assembly, so fewer, larger chunks reduce repeated vocoder work.
+      stream_chunk: opts?.narration ? 75 : 25,
+      ...(opts?.narration ? { boost_first_chunk: false } : {}),
+      ...(opts?.forceMandarin ? { force_mandarin: true } : {}),
       // 留空时不发送，交给引擎默认值，避免改变既有用户行为
       ...(typeof noiseScale === 'number' && Number.isFinite(noiseScale) && noiseScale >= 0 && noiseScale <= 2 ? { noise_scale: noiseScale } : {}),
       return_subtitles: opts?.captions ?? false,
@@ -97,13 +126,21 @@ export class GsvProvider implements TTSProvider {
     const signals = [signal, timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined];
     const operation = AbortSignal.any(signals.filter((item): item is AbortSignal => Boolean(item)));
 
-    const resp = await fetch(`${cfg.apiUrl.replace(/\/$/, '')}/tts/stream`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...this.opts.headers?.(cfg.apiUrl) },
-        body: JSON.stringify(body),
-        redirect: 'error',
-        signal: operation,
-      });
+    const send = () => fetch(`${cfg.apiUrl.replace(/\/$/, '')}/tts/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...this.opts.headers?.(cfg.apiUrl) },
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: operation,
+    });
+    let resp: Response;
+    try { resp = await send(); }
+    catch (error) {
+      if (!opts?.narration || !connectionRefused(error)) throw error;
+      operation.throwIfAborted();
+      if (!await this.opts.startNarrationEngine?.(cfg, operation, voice)) throw error;
+      resp = await send();
+    }
 
     if (!resp.ok) {
       const detail = await resp.text().catch(() => '');

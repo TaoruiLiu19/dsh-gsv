@@ -1,0 +1,25 @@
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// Derive the expected package from sources, independently of the packer's file
+// selection. A deleted or renamed module must not survive in a release archive.
+export function releaseFiles(root) {
+  const files = new Set([
+    'package.json', 'LICENSE', 'README.md', 'README_EN.md', 'CHANGELOG.md', 'CHANGELOG_EN.md',
+    'cordis.patch.yml', 'lib/client.js', 'lib/client.d.ts', 'docs/PUBLISHING.md', 'docs/VOICE_MARKET.md',
+    'docs/images/narration-ferry.webp', 'docs/voices.json', 'docs/images/welcome-zh-cn.mp3', 'docs/images/novel-three-voices.mp3',
+    'scripts/dsh_stream_api.py', 'scripts/gsv-lazy-featurizers.patch',
+    'scripts/gsv-constraints.txt', 'scripts/gsv-requirements.txt',
+  ]);
+  for (const path of globSync('**/*.ts', { cwd: join(root, 'src') })) {
+    if (path.endsWith('.d.ts')) continue;
+    const stem = path.replaceAll('\\', '/').slice(0, -3);
+    files.add('lib/' + stem + '.js');
+    files.add('lib/' + stem + '.d.ts');
+  }
+  for (const readme of ['README.md', 'README_EN.md']) {
+    const body = readFileSync(join(root, readme), 'utf8');
+    for (const [path] of body.matchAll(/docs\/images\/[\w.-]+\.(?:png|webp|jpg|svg|wav)/gu)) files.add(path);
+  }
+  return [...files].sort();
+}

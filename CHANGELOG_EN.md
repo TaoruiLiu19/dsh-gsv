@@ -2,6 +2,86 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0-beta.1] - 2026-12-12
+
+- Added DSH 0.3.0-rc.1 support alongside 0.2. Built with TypeScript 7.0.2. Requires Node.js `^24.22.3 || >=26.13.1`.
+- Redesigned voice settings, the marketplace and the floating player. Setup checks hardware, model files, ports and service status on demand. DSH handles installation approval.
+- Added per-role pace, prompt references, single-character presets and opt-in reading suggestions. GSV shortens long quiet gaps and clears residual decoder state after interruptions.
+- Refreshed both guides and the cover. Compare local recordings with and without pronunciation rules. Audition short lines and expressive prompts before rendering. Weights are separate.
+
+## [5.8.1] - 2026-12-12
+
+- Split editing, importing and the library into separate views that retain unsaved text during navigation. Added library search, waveform seeking, larger editor type and theme switching.
+- Review short Chinese lines of one to four characters in GSV, with original line numbers and individual audition buttons.
+- Allow up to 300 seconds for managed GSV startup and 60 seconds per manual voice warmup request. Show elapsed time while warming up.
+
+## [5.8.0] - 2026-12-12
+
+- Preview a cast, audition the bundled scene, restore the source, download a script or save a scene or book as a draft. The workspace adapts to mobile, desktop and dark mode.
+- Support ASCII and full-width pipes and brackets, English speech cues and curly single quotes. Report script errors by original line number.
+- Export speaker-labeled chapter SRT captions with pauses on the original timeline.
+- Limit transient peaks locally, smooth short utterances and reject near-silent clips.
+- Check the packaged file list and load both entry points. Exclude debug maps and two reference clips pending redistribution approval.
+
+## [5.8.0-rc.11]
+
+- Long books reuse cached file sizes and timestamps across lines. File count, byte limits and expiration still apply.
+- Listen to the three-voice sample in the README. Moving from clips to the full chapter keeps the current line highlighted and preserves the listening position.
+- Pronunciation edits reuse unchanged lines from later chapters. If a repeated line leaves the temporary cache, the renderer recovers it from the chapter in progress.
+- Choose **Generate and listen** when pasting text or importing a book. Playback starts with the first clip. Cancel the wait to keep generating in the background.
+- The workbench retries progress checks after a brief connection failure. **Reconnect** resumes the same task without resubmitting the book.
+- Edge groups more short lines by voice and reuses identical lines in the same batch. Each occurrence keeps its speaker, position and pause.
+- Manual and always-on GSV startup prepare the default voice earlier. The workbench can show playback progress while other voices are warming up.
+
+## [5.8.0-rc.10]
+
+- Start a book by pasting text, filling in a sample or importing a file. The workbench shows text and import controls side by side on desktop and gives each line of dialogue its own row on mobile.
+- Recognize Chinese speech tags with action beats in pasted passages and uploaded books. A new speaker introducing a quote with a comma no longer takes over the preceding complete sentence.
+- Add a character while reviewing a line and reuse the character on later lines. Switch chapters or download an earlier recording with a warning when edits are pending.
+- Fix managed GPT-SoVITS installation inside a Git project so it applies and checks the startup optimization patch.
+
+## [5.8.0-rc.9]
+
+- Continue listening from the same passage after correcting a speaker or voice. If the clip at the saved position changed, resume at the beginning of its updated audio.
+
+## [5.8.0-rc.8]
+
+- Local GPT-SoVITS loads both model checkpoints concurrently when CUDA memory permits to reduce cold-start latency.
+
+## [5.8.0-rc.7]
+
+- Book uploads recognize later characters with explicit speech cues and carry each character's assigned voice across chapters.
+- Limited voice catalogues prioritize distinct voices for named characters. When voices must be reused, new characters favor voices unused in their current chapter.
+
+## [5.8.0-rc.6]
+
+- A single file upload in the narration workbench queues up to 1,200 chapters. Reopen the book after a restart to continue unfinished chapters and keep completed audio.
+
+## [5.8.0-rc.5]
+
+- Edge narration bounds each request separately. Empty or stalled batches can retry as individual lines after a cooldown, preserving the selected voices and previously rendered audio.
+- Automatic Edge casting matches voices to the text language. Explicit cast assignments are preserved.
+
+## [5.8.0-rc.4]
+
+- Upload EPUB, TXT, or Markdown directly in the workbench to cast dialogue and generate an audiobook chapter by chapter. Continue a long book by choosing the same file again while keeping existing chapters and voices.
+
+## [5.8.0-rc.3]
+
+- Paste prose directly into the narration workbench or submit it through the chat tool to generate multi-speaker audio. Quotes without a clear speaker are flagged for review.
+- Resolve Chinese dialogue cues that name both the speaker and the listener, or place the speaker after a comma.
+
+## [5.8.0-rc.2]
+
+- Set one to four concurrent custom TTS requests per chapter in Voice Settings. When a later clip finishes first, its request slot can be reused while playback stays in script order.
+
+## [5.8.0-rc.1]
+
+- Narrate prose or a labeled script with a different voice for each character in DSH. Supports GPT-SoVITS, Edge, DeepSeek, and OpenAI-compatible speech services.
+- Import TXT, Markdown, or EPUB with voices, aliases, and pronunciation shared across chapters. The workbench supports line previews, corrections, resuming unfinished chapters, and restoring your listening position.
+- Download chapters, the original book audio, or an M4B audiobook with chapter markers and the EPUB cover. Book WAVs above 4 GiB use RF64.
+- Start local GPT-SoVITS on demand, during speaker analysis, or while prewarming selected voices in the workbench. Reuse reference features and previously rendered clips.
+
 ## [5.7.0] - 2026-12-08
 
 ### Chinese welcome demo and cancellable streaming inference
