@@ -58,6 +58,7 @@ jobs:
 
       - name: Check the npm archive
         if: matrix.node == 24
+        shell: bash
         run: |
           archive="$(npm pack --ignore-scripts --silent)"
           node scripts/test-package.mjs "$archive"
