@@ -3,11 +3,13 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { TextCleaner, MAX_TEXT_LENGTH, MAX_SEGMENTED_TEXT_LENGTH, SEGMENT_MAX_CHARS, FIRST_SEGMENT_MAX_CHARS } from './text-cleaner.js';
-import { splitIntoSegments } from './segmenter.js';
+import { speechSentences, splitIntoSegments } from './segmenter.js';
 import { float32ToInt16, wavHeader } from './wav-stream.js';
+import { decodeEdgeNarration, edgeNarrationCuts } from './edge-narration-audio.js';
+import { hasNarrationSignal, masterNarrationPcm, MAX_NARRATION_PCM_BYTES, shortenGsvPauses } from './narration-pcm.js';
 import { GsvProvider } from './providers/gsv.js';
 import { EdgeProvider } from './providers/edge.js';
-import { DeepseekProvider, parseWav } from './providers/deepseek.js';
+import { buildWav16, DeepseekProvider, parseWav } from './providers/deepseek.js';
 import { CustomSpeechProvider } from './providers/custom.js';
 import type { SpeechStats } from './speech-stats.js';
 import { SharedWork, waitWithSignal } from './shared-work.js';
@@ -27,7 +29,33 @@ export interface SpeechJob {
   voice: VoicePreset | string;
   automatic?: boolean;
   followText?: boolean;
+  strictVoice?: boolean;
+  forceMandarin?: boolean;
+  masterNarration?: boolean;
+  openingNarration?: boolean;
 }
+
+type NarrationReuse = (name: string) => Promise<{ data: Buffer; duration: number } | undefined>;
+type NarrationClip = SynthesizeResult & { duration: number };
+interface NarrationClipOptions {
+  reuse?: NarrationReuse;
+  masterAudio?: boolean;
+  opening?: boolean;
+}
+
+export interface NarrationLookahead {
+  text: string;
+  wanted(): boolean;
+}
+
+class EdgeNarrationRateLimitError extends Error {}
+class EdgeNarrationNoAudioError extends Error {}
+const EDGE_NARRATION_REQUEST_GAP = 650;
+const EDGE_NARRATION_RECOVERY_MS = 15_000;
+const EDGE_NARRATION_TRANSIENT_RECOVERY_MS = 6_000;
+const EDGE_NARRATION_TRANSPORT_ERROR = /timed?\s*out|WebSocket closed before|socket hang up|\b(?:ECONNRESET|ETIMEDOUT)\b/iu;
+const SPOKEN_TEXT = /[\p{L}\p{N}]/u;
+const SILENT_NARRATION = '语音端返回了静音，请重试本章';
 
 interface CompleteAudio {
   audioUrl: string;
@@ -60,6 +88,11 @@ function notify(progress: WavProgress): void {
 }
 
 export class TTSService {
+  private readonly edgeNarrationActive = new Map<string, Promise<void>>();
+  private readonly edgeNarrationOpenings = new Set<Promise<void>>();
+  private edgeNarrationNextStart = 0;
+  private edgeNarrationRetryAt = 0;
+  private edgeNarrationRecoveryUntil = 0;
   private readonly gsv: GsvProvider;
   private readonly edge: EdgeProvider;
   private readonly deepseek: DeepseekProvider;
@@ -99,6 +132,10 @@ export class TTSService {
     return this.provider(kind).listVoices();
   }
 
+  discoverCustomVoices(config: Config, signal: AbortSignal) {
+    return this.custom.discoverVoices(config, signal);
+  }
+
   health(kind?: ProviderKind): Promise<ProviderHealth> {
     return this.provider(kind).health();
   }
@@ -115,6 +152,18 @@ export class TTSService {
 
   warmupVoice(preset: VoicePreset): Promise<boolean> {
     return this.gsv.warmup(preset);
+  }
+
+  async warmupNarrationVoices(voices: readonly VoicePreset[], config: Config, signal: AbortSignal) {
+    const results: { voice: string; ok: boolean; elapsedMs: number }[] = [];
+    for (const voice of voices) {
+      signal.throwIfAborted();
+      const start = Date.now();
+      // An uncached reference loads the feature encoders even when the HTTP server is ready.
+      const ok = await this.gsv.warmup(voice, { config, signal, timeoutMs: 60_000, startEngine: true });
+      results.push({ voice: voice.name, ok, elapsedMs: Date.now() - start });
+    }
+    return results;
   }
 
   private prepareText(text: string, config: Config, limit: number): string {
@@ -171,14 +220,143 @@ export class TTSService {
     }
   }
 
+  async synthesizeNarrationPart(text: string, voice: string, config: Config, signal: AbortSignal,
+    { reuse, masterAudio, opening }: NarrationClipOptions = {}) {
+    const job = { ...this.prepareJob(text, voice, undefined, MAX_TEXT_LENGTH, config), strictVoice: true,
+      masterNarration: masterAudio, openingNarration: opening };
+    if (reuse) await this.restoreNarrationPart(this.cacheName(job, job.text, 'narration-part'), job.text, signal, reuse);
+    const part = await this.synthesizePart(job, job.text, signal).catch(error => {
+      if (config.provider !== 'gsv' || signal.aborted || !/no valid segments/u.test(String(error))
+        || !/\p{Script=Han}/u.test(job.text) || /[^\p{Script=Han}\p{P}\p{Z}\p{N}]/u.test(job.text)) throw error;
+      return this.synthesizePart({ ...job, forceMandarin: true }, job.text, signal);
+    });
+    return { ...part, duration: this.saved.get(part.filename)?.duration ?? part.audioLen };
+  }
+
+  private async restoreNarrationPart(name: string, text: string, signal: AbortSignal, reuse: NarrationReuse) {
+    if (this.saved.has(name) && this.audioStore.has(name)) return;
+    const archived = await reuse(name);
+    signal.throwIfAborted();
+    if (!archived) return;
+    if (name.endsWith('.wav') && SPOKEN_TEXT.test(text)) {
+      const wav = parseWav(archived.data);
+      if (!wav || !hasNarrationSignal(wav.data)) return;
+    }
+    this.saveNarrationAudio(name, archived.data, archived.duration);
+  }
+
+  private saveNarrationAudio(name: string, data: Buffer, duration: number) {
+    const saved = this.audioStore.saveRaw(name, data);
+    this.remember(name, { audioUrl: saved.url, bytes: data.length, duration, parts: 1 });
+  }
+
+  async synthesizeEdgeNarration(parts: readonly string[], voice: string, config: Config, signal: AbortSignal,
+    { reuse, masterAudio, opening = false, onClip, lookahead = [] }: NarrationClipOptions & {
+      onClip?: (index: number, clip: NarrationClip) => void;
+      lookahead?: readonly NarrationLookahead[];
+    } = {}) {
+    const prepare = (text: string, extra?: NarrationLookahead) => {
+      const job = { ...this.prepareJob(text, voice, 'edge', MAX_TEXT_LENGTH, config), masterNarration: masterAudio };
+      return { job, name: this.cacheName(job, job.text, 'narration-edge-wav', 'wav'), extra };
+    };
+    const jobs = parts.map(text => prepare(text));
+    const known = new Map<string, CompleteAudio>();
+    const needed = new Map(jobs.map(item => [item.name, item]));
+    const asClip = (filename: string, { audioUrl, duration }: CompleteAudio): NarrationClip =>
+      ({ filename, audioUrl, audioLen: duration, duration });
+    const publish = (name: string, audio: CompleteAudio) => {
+      known.set(name, audio);
+      if (onClip) for (const [index, item] of jobs.entries()) {
+        if (item.name === name) onClip(index, asClip(name, audio));
+      }
+    };
+    await Promise.all([...needed].map(async ([name, { job }]) => {
+      if (reuse) await this.restoreNarrationPart(name, job.text, signal, reuse);
+      const cached = this.find(name, 'edge');
+      if (cached) { publish(name, cached); needed.delete(name); }
+    }));
+    const fresh = [...needed.values()];
+    const render = async (group: typeof fresh, attemptBudget = 4): Promise<boolean> => {
+      const deadline = AbortSignal.timeout(Math.ceil(config.timeout));
+      const active = AbortSignal.any([signal, deadline]);
+      let sent = group;
+      const text = () => {
+        sent = group.filter(item => !item.extra || item.extra.wanted());
+        return sent.map(item => item.job.text).join('\n\n');
+      };
+      const { mp3, cues } = await this.edgeAudio(text, voice, active, true,
+        opening && group[0].name === jobs[0]?.name, attemptBudget).catch(error => {
+        signal.throwIfAborted();
+        if (!deadline.aborted) throw error;
+        const throttled = Date.now() < this.edgeNarrationRecoveryUntil;
+        throw new Error(throttled ? 'Edge 限流（429），等待语音超时' : 'Edge 语音生成超时', { cause: error });
+      });
+      const lines = sent.map(item => item.job.text);
+      const cuts = lines.length > 1 ? edgeNarrationCuts(lines, cues) : [];
+      if (!cuts) return false;
+      const clips = await decodeEdgeNarration(mp3, cuts, active);
+      if (!clips) return false;
+      let complete = true;
+      for (const [index, { job, name, extra }] of sent.entries()) {
+        active.throwIfAborted();
+        if (extra && !extra.wanted()) continue;
+        const pcm = masterAudio ? masterNarrationPcm(clips[index], 24000) : clips[index];
+        if (SPOKEN_TEXT.test(job.text) && !hasNarrationSignal(pcm)) {
+          if (sent.length === 1) throw new Error(SILENT_NARRATION);
+          complete = false;
+          continue;
+        }
+        this.saveNarrationAudio(name, buildWav16(pcm, 24000), pcm.length / 48000);
+        publish(name, this.saved.get(name)!);
+      }
+      return complete;
+    };
+    const renderGroup = async (group: typeof fresh, maySplit = false): Promise<void> => {
+      try {
+        if (await render(group, maySplit ? 2 : 4)) return;
+      } catch (error) {
+        if (maySplit && error instanceof EdgeNarrationRateLimitError) {
+          // Keep the shared cooldown, then spread the rejected batch across two smaller requests.
+          const middle = Math.ceil(group.length / 2);
+          await renderGroup(group.slice(0, middle));
+          await renderGroup(group.slice(middle));
+          return;
+        }
+        if (group.length === 1 || !(error instanceof EdgeNarrationNoAudioError)) throw error;
+      }
+      for (const item of group) {
+        if (!known.has(item.name) && !await render([item])) throw new Error('无法确定 Edge 音频分段边界');
+      }
+    };
+    if (fresh.length) {
+      const extras = new Map<string, (typeof fresh)[number]>();
+      for (const candidate of lookahead) {
+        if (!candidate.wanted()) continue;
+        let item: (typeof fresh)[number];
+        try { item = prepare(candidate.text, candidate); }
+        catch { continue; }
+        if (!needed.has(item.name) && !known.has(item.name) && !extras.has(item.name) && !this.find(item.name, 'edge')) {
+          extras.set(item.name, item);
+        }
+      }
+      if (extras.size) {
+        // A failed speculative batch must not turn queued lines into individual Edge requests.
+        try { await render([...fresh, ...extras.values()], 1); }
+        catch { signal.throwIfAborted(); }
+      }
+      const missing = fresh.filter(item => !known.has(item.name));
+      if (missing.length) await renderGroup(missing, missing.length > 1);
+    }
+    return jobs.map(({ name }) => asClip(name, known.get(name)!));
+  }
+
   planSegments(text: string): string[] {
     const config = this.getConfig();
     return this.split(this.prepareText(text, config, MAX_SEGMENTED_TEXT_LENGTH));
   }
 
   private split(text: string, followText = false): string[] {
-    if (followText) return Array.from(new Intl.Segmenter('zh', { granularity: 'sentence' }).segment(text))
-      .flatMap(({ segment }) => splitIntoSegments(segment.trim(), SEGMENT_MAX_CHARS, 0));
+    if (followText) return Array.from(speechSentences(text)).flatMap(segment => splitIntoSegments(segment, SEGMENT_MAX_CHARS, 0));
     return splitIntoSegments(text, SEGMENT_MAX_CHARS, FIRST_SEGMENT_MAX_CHARS);
   }
 
@@ -223,12 +401,14 @@ export class TTSService {
   private async synthesizePart(job: SpeechJob, text: string, signal?: AbortSignal): Promise<SynthesizeResult> {
     signal?.throwIfAborted();
     const { config, voice } = job;
-    const name = this.cacheName(job, text, config.provider === 'gsv' ? 'part' : 'speech');
+    const name = this.cacheName(job, text, job.strictVoice ? 'narration-part' : config.provider === 'gsv' ? 'part' : 'speech');
     const cached = this.find(name, job.config.provider);
     if (cached) return { audioUrl: cached.audioUrl, filename: name,
       audioLen: config.provider === 'edge' ? 0 : cached.duration, cues: cached.cues };
-    if (config.provider !== 'edge' && config.provider !== 'gsv') {
-      const saved = await this.wavFlight(name, active => this.pcm({ ...job, text }, active)).work.wait(signal);
+    if (config.provider !== 'edge' && (config.provider !== 'gsv' || job.strictVoice)) {
+      const segment = { ...job, text };
+      const saved = await this.wavFlight(name, active => job.masterNarration
+        ? this.narrationPcm(segment, active) : this.pcm(segment, active)).work.wait(signal);
       return { audioUrl: saved.audioUrl, filename: name, audioLen: saved.duration };
     }
     return this.shared(this.partsInFlight, name, active => this.renderPart(job, text, name, active)).wait(signal);
@@ -251,7 +431,7 @@ export class TTSService {
     if (config.provider === 'edge') {
       const operation = AbortSignal.timeout(Math.ceil(config.timeout));
       const combined = signal ? AbortSignal.any([signal, operation]) : operation;
-      const { mp3, cues } = await this.edgeAudio(text, String(voice), combined);
+      const { mp3, cues } = await this.edgeAudio(text, String(voice), combined, job.strictVoice, job.openingNarration);
       signal.throwIfAborted();
       const saved = this.audioStore.saveRaw(name, mp3);
       this.remember(name, { audioUrl: saved.url, bytes: mp3.length, duration: mp3.length * 8 / 48000, parts: 1, cues });
@@ -274,20 +454,23 @@ export class TTSService {
     return { audioUrl: saved.url, filename: saved.name, audioLen: duration, cues };
   }
 
-  private cacheName(job: SpeechJob, text: string, mode: string): string {
+  private cacheName(job: SpeechJob, text: string, mode: string, format?: 'mp3' | 'wav'): string {
     const c = job.config;
     const fingerprint = (path: string) => {
       if (!path) return '';
       try { const stat = statSync(path); return [path, stat.size, stat.mtimeMs]; } catch { return path; }
     };
     const provider = c.provider === 'gsv'
-      ? [c.apiUrl, c.gsvSpeed, fingerprint(c.gsvModelManifest), typeof job.voice === 'object'
-        ? [fingerprint(job.voice.speakerAudioPath), fingerprint(job.voice.promptAudioPath)] : []]
+      // Invalidate earlier narration masters without discarding cloud or regular speech caches.
+      ? [job.masterNarration ? 'pause-3' : 'onset-2', c.apiUrl, c.gsvSpeed, fingerprint(c.gsvModelManifest), typeof job.voice === 'object'
+        ? [fingerprint(job.voice.speakerAudioPath), fingerprint(job.voice.promptAudioPath),
+          Object.keys(job.voice.speakerMix ?? {}).map(fingerprint)] : []]
       : c.provider === 'custom'
         ? [c.customBaseUrl, c.customModel, c.customKeyRef, c.customInstructions, c.customFormat]
         : c.provider === 'deepseek' ? [process.env.DEEPSEEK_BASE_URL, c.deepseekApiKeyEnv, c.deepseekApiKey] : [];
-    const digest = createHash('sha256').update(JSON.stringify([1, mode, text, c.provider, job.voice, provider])).digest('hex');
-    return `speech_${digest}.${c.provider === 'edge' ? 'mp3' : 'wav'}`;
+    const digest = createHash('sha256')
+      .update(JSON.stringify([job.masterNarration ? 2 : 1, mode, text, c.provider, job.voice, provider])).digest('hex');
+    return `speech_${digest}.${format ?? (c.provider === 'edge' ? 'mp3' : 'wav')}`;
   }
 
   private find(name: string, provider: ProviderKind) {
@@ -323,21 +506,43 @@ export class TTSService {
     const { config, voice, text } = job;
     const local = config.provider === 'gsv';
     const chunks: AsyncIterable<ProviderChunk> = local
-      ? this.gsv.streamWithPreset(text, voice as VoicePreset, signal, { config, timeoutMs: 0 })
+      ? this.gsv.streamWithPreset(text, voice as VoicePreset, signal, { config, timeoutMs: 0,
+          forceMandarin: job.forceMandarin, narration: job.strictVoice })
       : config.provider === 'custom' ? this.custom.stream(text, voice as string, signal, config)
         : this.deepseek.stream(text, voice as string, signal, config, part =>
           this.opts.stats?.reserveDeepseek(part, Boolean(job.automatic), config.deepseekAutoCharsPerDay ?? null));
     let sampleRate: number | undefined;
+    // Mastered narration checks the assembled output after resampling and fades.
+    let hasSignal = !job.strictVoice || job.masterNarration || !SPOKEN_TEXT.test(text);
     for await (const chunk of chunks) {
       signal?.throwIfAborted();
       if (!chunk.mime.startsWith('audio/pcm') || !chunk.sampleRate || !chunk.data.length) continue;
       if (sampleRate && chunk.sampleRate !== sampleRate) throw new Error('朗读过程中音频采样率发生变化');
       sampleRate = chunk.sampleRate;
-      yield {
-        sampleRate,
-        data: local ? float32ToInt16(Buffer.from(chunk.data)) : Buffer.from(chunk.data),
-      };
+      const data = local ? float32ToInt16(Buffer.from(chunk.data)) : Buffer.from(chunk.data);
+      if (!hasSignal) hasSignal = data.some(byte => byte !== 0);
+      yield { sampleRate, data };
     }
+    if (sampleRate && !hasSignal) throw new Error(SILENT_NARRATION);
+  }
+
+  private async *narrationPcm(job: SpeechJob, signal: AbortSignal) {
+    const pieces: Buffer[] = [];
+    let bytes = 0;
+    let sourceRate = 0;
+    for await (const chunk of this.pcm(job, signal)) {
+      sourceRate = chunk.sampleRate;
+      bytes += chunk.data.length;
+      if (bytes > MAX_NARRATION_PCM_BYTES) throw new Error('该段音频过长，请拆成更短的台词');
+      pieces.push(chunk.data);
+    }
+    signal.throwIfAborted();
+    if (!pieces.length) return;
+    const sampleRate = job.config.provider === 'custom' ? 24000 : sourceRate;
+    const mastered = masterNarrationPcm(Buffer.concat(pieces, bytes), sourceRate, sampleRate);
+    const data = job.config.provider === 'gsv' ? shortenGsvPauses(mastered, sampleRate, job.text) : mastered;
+    if (SPOKEN_TEXT.test(job.text) && !hasNarrationSignal(data)) throw new Error(SILENT_NARRATION);
+    yield { sampleRate, data };
   }
 
   async synthesizeFullWav(text: string, voice: VoicePreset, signal?: AbortSignal): Promise<CompleteAudio> {
@@ -501,27 +706,106 @@ export class TTSService {
     }
   }
 
-  private async edgeAudio(text: string, voice: string, signal: AbortSignal): Promise<{ mp3: Buffer; cues: SpeechCue[] }> {
+  private async acquireNarrationEdge(signal: AbortSignal, voice: string, opening: boolean): Promise<() => void> {
+    const priority = opening ? changeSignal() : undefined;
+    if (priority) this.edgeNarrationOpenings.add(priority.promise);
+    const releaseOpening = () => {
+      if (priority && this.edgeNarrationOpenings.delete(priority.promise)) priority.resolve();
+    };
+    let acquired = false;
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        if (!opening && this.edgeNarrationOpenings.size) {
+          await waitWithSignal(Promise.race(this.edgeNarrationOpenings), signal);
+          continue;
+        }
+        const now = Date.now();
+        // A later voice can hit the upstream connection limit while the first clip is still arriving.
+        const parallel = opening || now < this.edgeNarrationRecoveryUntil ? 1 : 2;
+        const sameVoice = this.edgeNarrationActive.get(voice);
+        if (sameVoice || this.edgeNarrationActive.size >= parallel) {
+          await waitWithSignal(sameVoice ?? Promise.race(this.edgeNarrationActive.values()), signal);
+          continue;
+        }
+        const wait = Math.max(this.edgeNarrationNextStart, this.edgeNarrationRetryAt) - now;
+        if (wait > 0) {
+          await delay(wait, undefined, { signal });
+          continue;
+        }
+        const slot = changeSignal();
+        this.edgeNarrationActive.set(voice, slot.promise);
+        this.edgeNarrationNextStart = now + EDGE_NARRATION_REQUEST_GAP;
+        acquired = true;
+        return () => {
+          const completed = Date.now();
+          if (completed < this.edgeNarrationRecoveryUntil) {
+            this.edgeNarrationNextStart = Math.max(this.edgeNarrationNextStart, completed + EDGE_NARRATION_REQUEST_GAP);
+          }
+          this.edgeNarrationActive.delete(voice);
+          slot.resolve();
+          releaseOpening();
+        };
+      }
+    } finally {
+      if (!acquired) releaseOpening();
+    }
+  }
+
+  private async edgeAudio(text: string | (() => string), voice: string, signal: AbortSignal,
+    strictVoice = false, opening = false, attemptBudget = 4): Promise<{ mp3: Buffer; cues: SpeechCue[] }> {
     const fallback = defaultVoiceFor('edge') || 'zh-CN-XiaoxiaoNeural';
-    const attempts = voice === fallback ? [voice, voice, voice] : [voice, voice, voice, fallback];
+    const attempts = strictVoice ? Array<string>(attemptBudget).fill(voice)
+      : voice === fallback ? [voice, voice, voice] : [voice, voice, voice, fallback];
     let lastError: unknown;
+    let rejections = 0;
+    let recoverable = strictVoice;
     for (const [index, id] of attempts.entries()) {
       signal.throwIfAborted();
+      const release = strictVoice ? await this.acquireNarrationEdge(signal, id, opening) : undefined;
       const parts: Buffer[] = [];
       const cues: SpeechCue[] = [];
+      let rateLimited = false;
+      let noAudio = false;
       try {
-        for await (const chunk of this.edge.stream(text, id, signal)) {
+        const input = typeof text === 'function' ? text() : text;
+        // Leave time for a retry even if a single connection stops responding.
+        const timeoutMs = strictVoice ? (input.length <= 120 ? 7500 : 12000) : undefined;
+        for await (const chunk of this.edge.stream(input, id, signal, timeoutMs)) {
           if (chunk.mime === 'audio/mpeg' && chunk.data.length) parts.push(Buffer.from(chunk.data));
           if (chunk.cues) cues.push(...chunk.cues);
         }
         signal.throwIfAborted();
         if (parts.length) return { mp3: Buffer.concat(parts), cues };
+        lastError = undefined;
+        noAudio = true;
       } catch (error) {
         signal.throwIfAborted();
         lastError = error;
+        rateLimited = strictVoice && /\b429\b|rate\s*limit|throttl/iu.test(String(error));
+        if (rateLimited) {
+          const now = Date.now();
+          this.edgeNarrationRetryAt = Math.max(this.edgeNarrationRetryAt, now + 3500 * 2 ** index);
+          this.edgeNarrationRecoveryUntil = now + EDGE_NARRATION_RECOVERY_MS;
+          if (++rejections >= attemptBudget) throw new EdgeNarrationRateLimitError('Edge 暂时限流（429）', { cause: error });
+        } else {
+          noAudio = EDGE_NARRATION_TRANSPORT_ERROR.test(String(error));
+          recoverable &&= noAudio;
+        }
+      } finally {
+        if (strictVoice && noAudio) {
+          const now = Date.now();
+          this.edgeNarrationRetryAt = Math.max(this.edgeNarrationRetryAt, now + 900 * (index + 1));
+          this.edgeNarrationRecoveryUntil = Math.max(this.edgeNarrationRecoveryUntil, now + EDGE_NARRATION_TRANSIENT_RECOVERY_MS);
+        }
+        release?.();
       }
-      if (index < 2) await delay(400 * (index + 1), undefined, { signal });
+      if (!rateLimited && !(strictVoice && noAudio) && index < 2 && index + 1 < attempts.length) {
+        await delay(400 * (index + 1), undefined, { signal });
+      }
     }
-    throw new Error(`Edge 未返回音频数据${lastError ? `：${(lastError as Error).message}` : ''}`);
+    const message = `Edge 未返回音频数据${lastError instanceof Error ? `：${lastError.message}` : ''}`;
+    if (recoverable) throw new EdgeNarrationNoAudioError(message, { cause: lastError });
+    throw new Error(message, { cause: lastError });
   }
 }

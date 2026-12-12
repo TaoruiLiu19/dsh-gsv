@@ -1,9 +1,16 @@
+import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { TTS_API_PATH, type AudioStore } from './audio-store.js';
+import { serveAudioBytes, TTS_API_PATH, type AudioStore } from './audio-store.js';
 import { getProviderDescriptor, GSV_ENGINE, PROVIDER_CATALOG } from './catalog.js';
-import { enginePaths, type EngineManager } from './engine-manager.js';
+import { enginePaths, type EngineActionResult, type EngineManager } from './engine-manager.js';
+import { engineDiagnostics } from './engine-diagnostics.js';
+import { waitWithSignal } from './shared-work.js';
 import { HttpError, json, readJson, streamResponse } from './http.js';
 import { LiveSpeechQueue, type AssistantFrame } from './live-speech.js';
+import { readNovelStream } from './narration-import.js';
+import { resolveNarrationInput, resolveUploadedBook } from './narration-plan.js';
+import { narrationPage, narrationScript, narrationStyle, studioMark } from './narration-page.js';
+import type { NarrationTasks } from './narration-tasks.js';
 import { verifyModelManifest } from './model-manifest.js';
 import type { SpeechStats } from './speech-stats.js';
 import { parseLexicon, previewLexicon } from './lexicon.js';
@@ -11,6 +18,7 @@ import { type SpeechJob, type TTSService } from './tts.service.js';
 import type { Config, ProviderKind } from './types.js';
 import type { VoiceRegistryManager } from './voice-registry.js';
 import { selectVoice } from './voice-selection.js';
+import { defaultGsvVoice } from './voice-manager.js';
 
 interface SessionMessage {
   id?: string;
@@ -39,7 +47,7 @@ interface RoutesContext {
       register(route: {
         path: string;
         methods: Method[];
-        requestBody: 'buffered';
+        requestBody: 'buffered' | 'streaming';
         fetch(request: Request): Promise<Response>;
       }): void;
     };
@@ -52,8 +60,9 @@ interface Services {
   audio: AudioStore;
   engine: EngineManager;
   registry: VoiceRegistryManager;
+  narration: NarrationTasks;
   previewText: string;
-  prewarm(): Promise<void>;
+  startDefaultEngine(config: Config, signal: AbortSignal): Promise<EngineActionResult>;
   stats?: SpeechStats;
   writeVoiceSelection?(patch: ReturnType<typeof selectVoice>): Promise<void>;
 }
@@ -68,8 +77,19 @@ function speechText(message?: SessionMessage): string {
   return (message?.content ?? []).filter(part => part.type === 'text').map(part => part.text ?? '').join('');
 }
 
+async function* uploadedBytes(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield value;
+    }
+  } finally { reader.releaseLock(); }
+}
+
 export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): void {
-  const { config, tts, audio, engine, registry, previewText, prewarm, stats } = services;
+  const { config, tts, audio, engine, registry, previewText, stats } = services;
   const lifetime = new AbortController();
   const tickets = new Map<string, { job: SpeechJob; expires: number; attempt?: AbortSignal }>();
   const autoplay = new WeakMap<Session, LiveSpeechQueue>();
@@ -79,11 +99,12 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     tickets.clear();
   });
 
-  function route(path: string, methods: Method[], handler: (request: Request) => Response | Promise<Response>): void {
+  function route(path: string, methods: Method[], handler: (request: Request) => Response | Promise<Response>,
+    requestBody: 'buffered' | 'streaming' = 'buffered'): void {
     ctx.connection.fetch.register({
       path: TTS_API_PATH + path,
       methods,
-      requestBody: 'buffered',
+      requestBody,
       async fetch(request) {
         try {
           const active = new Request(request, { signal: AbortSignal.any([request.signal, lifetime.signal]) });
@@ -197,6 +218,129 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   }
 
   route('/audio', ['GET', 'HEAD'], request => audio.serve(request));
+  route('/narration', ['GET'], () => new Response(narrationPage, { headers: {
+    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
+  } }));
+  route('/narration.css', ['GET'], () => new Response(narrationStyle, { headers: {
+    'Content-Type': 'text/css; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
+  } }));
+  route('/narration.js', ['GET'], () => new Response(narrationScript, { headers: {
+    'Content-Type': 'text/javascript; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
+  } }));
+  route('/narration/mark.svg', ['GET'], () => new Response(studioMark, { headers: {
+    'Content-Type': 'image/svg+xml', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+  } }));
+  route('/narration/cover.webp', ['GET', 'HEAD'], async request => {
+    const cover = await readFile(new URL('../docs/images/narration-ferry.webp', import.meta.url));
+    return new Response(request.method === 'HEAD' ? null : cover, { headers: {
+      'Content-Type': 'image/webp', 'Content-Length': String(cover.length),
+      'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+    } });
+  });
+  route('/narration/demo.mp3', ['GET', 'HEAD'], async request => {
+    const clip = await readFile(new URL('../docs/images/novel-three-voices.mp3', import.meta.url));
+    const response = serveAudioBytes(request, clip.length, 'audio/mpeg', (start, end) =>
+      new Blob([clip.subarray(start, end + 1)]).stream());
+    response.headers.set('Cache-Control', 'private, max-age=86400');
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+    return response;
+  });
+  route('/narration/preview', ['POST'], async request => {
+    const input = await readJson(request);
+    const resolved = input.autoRoles === true ? resolveNarrationInput(input, () => undefined) : input;
+    return json(await services.narration.preview(resolved, request.signal));
+  });
+  route('/narration/start', ['POST'], async request => {
+    const input = await readJson(request);
+    const history = input.autoRoles === true && input.from !== undefined ? services.narration.speakerHistory(input.from) : undefined;
+    const resolved = input.autoRoles === true ? resolveNarrationInput(input, () => undefined, history) : input;
+    return json(await services.narration.submit(resolved, request.signal), 202);
+  });
+  route('/narration/book/upload', ['POST'], async request => {
+    const type = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+    if (type !== 'application/octet-stream') throw new HttpError(415, '请选择要上传的小说文件');
+    const query = new URL(request.url).searchParams;
+    const name = query.get('name');
+    if (!name?.trim() || name.length > 255 || /[\u0000-\u001f]/u.test(name) || !request.body) {
+      throw new HttpError(400, '请选择有效的小说文件');
+    }
+    const media = request.body;
+    const provider = query.get('provider') || undefined;
+    if (provider && !getProviderDescriptor(provider)) throw new HttpError(400, '无效的语音提供方');
+    const size = request.headers.get('content-length');
+    const from = query.get('from') || undefined;
+    const history = from ? services.narration.speakerHistory(from) : undefined;
+    const novel = await readNovelStream(name, () => uploadedBytes(media), request.signal, size === null ? undefined : Number(size));
+    const first = from ? services.narration.nextAttachmentChapter(from, novel.fingerprint) : 1;
+    if (first === undefined) throw new HttpError(409, '续导请选择原来的同一份小说文件');
+    if (first > novel.chapters.length) throw new HttpError(409, '此文件的全部章节已导入');
+    const chapters = resolveUploadedBook(novel.chapters, first, history);
+    const task = await services.narration.submitBook(chapters, { from, provider,
+      draft: !from && query.get('draft') === '1' ? true : undefined, bookTitle: from ? undefined : novel.bookTitle },
+      request.signal, { fingerprint: novel.fingerprint, chapter: first, total: novel.chapters.length, cover: novel.cover, automatic: true });
+    return json(task, 202);
+  }, 'streaming');
+  route('/narration/audition', ['POST'], async request => json(await services.narration.audition(await readJson(request), request.signal)));
+  route('/narration/status', ['GET'], async request => {
+    const query = new URL(request.url).searchParams;
+    const after = Number(query.get('after') ?? 0);
+    if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, '无效的播放位置');
+    const id = query.get('id');
+    if (query.get('wait') === '1') await services.narration.waitForProgress(id, after, request.signal);
+    return json(services.narration.status(id, after, query.get('details') !== '0' && after === 0));
+  });
+  route('/narration/cancel', ['POST'], async request => json(services.narration.cancel((await readJson(request)).id)));
+  route('/narration/listening', ['POST'], async request => json(services.narration.saveListeningProgress(await readJson(request))));
+  route('/narration/book/cancel', ['POST'], async request => json(services.narration.cancelBook((await readJson(request)).id)));
+  route('/narration/book/retry', ['POST'], async request => json(services.narration.retryBook((await readJson(request)).id), 202));
+  route('/narration/book/recast', ['POST'], async request => {
+    const { id, cast } = await readJson(request);
+    return json(services.narration.recastBook(id, cast), 202);
+  });
+  route('/narration/book/pronunciation', ['POST'], async request => {
+    const { id, pronunciation } = await readJson(request);
+    return json(services.narration.pronounceBook(id, pronunciation), 202);
+  });
+  route('/narration/book/publish', ['POST'], async request => {
+    const input = await readJson(request);
+    const edits = Object.fromEntries(['script', 'cast', 'provider', 'title', 'pauseMs', 'fallbackVoice', 'speed', 'pronunciation', 'directions']
+      .filter(key => Object.hasOwn(input, key)).map(key => [key, input[key]]));
+    return json(Object.keys(edits).length ? await services.narration.submitDraft(input.id, edits, request.signal)
+      : services.narration.publishBook(input.id), 202);
+  });
+  route('/narration/book', ['POST'], async request => {
+    const input = await readJson(request);
+    return json(await services.narration.exportBook(input.id, request.signal, input.format, input.speed));
+  });
+  route('/narration/book/encoding', ['GET'], request => {
+    const query = new URL(request.url).searchParams;
+    return json(services.narration.bookEncoding(query.get('id'), query.get('version'), query.get('speed')));
+  });
+  route('/narration/book/audio', ['GET', 'HEAD'], request => services.narration.serveBook(request));
+  route('/narration/library', ['GET'], () => json(services.narration.library()));
+  route('/narration/audio', ['GET', 'HEAD'], request => services.narration.serveArchivedAudio(request));
+  route('/narration/warmup', ['POST'], async request => {
+    const body = await readJson(request);
+    const snapshot = config();
+    if (body.defaultVoice === true) {
+      if (body.voices !== undefined) throw new HttpError(400, '默认音色和指定音色只能选择一种');
+      const voice = defaultGsvVoice(snapshot);
+      if (!voice) throw new HttpError(400, '请先在声音设置中添加 GSV 音色。');
+      return json({ results: await tts.warmupNarrationVoices([voice], snapshot, request.signal) });
+    }
+    const input = body.voices;
+    if (!Array.isArray(input) || !input.length || input.length > 20
+      || input.some(name => typeof name !== 'string' || !name.trim() || name.length > 128)) {
+      throw new HttpError(400, '请选择 1–20 个 GSV 角色音色');
+    }
+    const voices = [...new Set<string>(input)].map(name => {
+      const voice = snapshot.voices.find(preset => preset.name === name);
+      if (!voice) throw new HttpError(400, `找不到 GSV 音色“${name}”`);
+      return voice;
+    });
+    return json({ results: await tts.warmupNarrationVoices(voices, snapshot, request.signal) });
+  });
   route('/speak', ['POST'], async request => speak(request, await readSpeech(request)));
   route('/speak/stream', ['GET'], request => {
     const token = new URL(request.url).searchParams.get('token') ?? '';
@@ -212,6 +356,20 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   });
 
   route('/engine/status', ['GET'], async request => json(await engine.status(config(), request.signal)));
+  let checking = false;
+  route('/engine/diagnostics', ['GET'], async request => {
+    if (checking) throw new HttpError(429, '正在检查本机环境，请稍后再试。');
+    checking = true;
+    const deadline = AbortSignal.timeout(9000);
+    const active = AbortSignal.any([request.signal, deadline]);
+    try {
+      const report = await waitWithSignal(engineDiagnostics(config(), engine, active), active);
+      return json(report);
+    } catch {
+      if (deadline.aborted) throw new HttpError(504, '环境检查超时，请检查安装盘是否可用后重试。');
+      throw new HttpError(503, '无法完成环境检查，请核对引擎路径和地址后重试。');
+    } finally { checking = false; }
+  });
   route('/engine/model-integrity', ['GET'], async request => {
     const settings = config();
     try {
@@ -228,11 +386,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     stats?.record(provider as ProviderKind, 'firstAudio', firstAudioMs);
     return json({ ok: true });
   });
-  route('/engine/start', ['POST'], async request => {
-    const result = await engine.start(config(), request.signal);
-    if (result.ok) void prewarm();
-    return json(result);
-  });
+  route('/engine/start', ['POST'], async request => json(await services.startDefaultEngine(config(), request.signal)));
   route('/engine/stop', ['POST'], async () => json(await engine.stop()));
 
   const provider = (value: unknown, fallback = config().provider): ProviderKind =>

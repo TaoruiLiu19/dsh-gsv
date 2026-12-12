@@ -6,6 +6,7 @@ export const DEFAULT_INSTALL_DIR = './GSV-TTS-Lite';
 export const DEFAULT_VOICE_REGISTRY_URL = 'https://taoruiliu19.github.io/gsv-market/voices.json';
 /** 默认凭据引用名：与 Harness 的 DeepSeek 模型鉴权同名，因此可直接复用已保存的 Key。 */
 export const DEFAULT_DEEPSEEK_KEY_REF = 'DEEPSEEK_API_KEY';
+export const DEFAULT_CUSTOM_NARRATION_CONCURRENCY = 2;
 export const SCHEMA_VERSION = 1;
 
 /**
@@ -68,6 +69,8 @@ export function snapshotConfig(raw: unknown): Config {
   const list = Array.isArray(voices) ? voices : [];
   const timeout = readConfigValue(source.timeout, 30000);
   const budget = readConfigValue<number | null>(source.deepseekAutoCharsPerDay, null);
+  const customFormat = readConfigValue<string>(source.customFormat, 'pcm');
+  const customNarrationConcurrency = readConfigValue(source.customNarrationConcurrency, DEFAULT_CUSTOM_NARRATION_CONCURRENCY);
   const provider = resolveProviderKind(readConfigValue<unknown>(source.provider, undefined), list);
   const storedVoices = readConfigValue<Record<string, unknown>>(source.voiceByProvider, {});
   const voiceByProvider: Config['voiceByProvider'] = {};
@@ -95,7 +98,9 @@ export function snapshotConfig(raw: unknown): Config {
     customModel: String(readConfigValue(source.customModel, 'kokoro')),
     customKeyRef: String(readConfigValue(source.customKeyRef, '')),
     customInstructions: String(readConfigValue(source.customInstructions, '')),
-    customFormat: readConfigValue<string>(source.customFormat, 'pcm') === 'wav' ? 'wav' : 'pcm',
+    customFormat: customFormat === 'wav' || customFormat === 'mp3' ? customFormat : 'pcm',
+    customNarrationConcurrency: Number.isInteger(customNarrationConcurrency) && customNarrationConcurrency >= 1
+      && customNarrationConcurrency <= 4 ? customNarrationConcurrency : DEFAULT_CUSTOM_NARRATION_CONCURRENCY,
     gsvSpeed: Math.max(0.5, Math.min(2, Number(readConfigValue(source.gsvSpeed, 1)) || 1)),
     gsvModelManifest: String(readConfigValue(source.gsvModelManifest, '')),
     deepseekAutoCharsPerDay: typeof budget === 'number' && Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : null,

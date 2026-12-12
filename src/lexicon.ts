@@ -80,9 +80,12 @@ export function entriesForProvider(entries: readonly LexiconEntry[], provider?: 
 
 /** 应用词典：单次扫描、长词优先、同长度后者优先、Unicode 简单大小写折叠。 */
 export function applyLexicon(text: string, entries: readonly LexiconEntry[], provider?: ProviderKind): string {
-  if (!text) return text;
+  return text ? compileLexicon(entries, provider)(text) : text;
+}
+
+export function compileLexicon(entries: readonly LexiconEntry[], provider?: ProviderKind): (text: string) => string {
   const active = entriesForProvider(entries, provider).filter((e) => e.from);
-  if (active.length === 0) return text;
+  if (active.length === 0) return text => text;
 
   const ordered = active
     .map((entry, index) => ({ entry, index }))
@@ -92,7 +95,7 @@ export function applyLexicon(text: string, entries: readonly LexiconEntry[], pro
 
   const map = new Map(ordered.map((e) => [e.from.toLowerCase(), e.to]));
   const pattern = new RegExp(ordered.map((e) => escapeRegExp(e.from)).join('|'), 'giu');
-  return text.replace(pattern, (matched) => map.get(matched.toLowerCase()) ?? matched);
+  return text => text.replace(pattern, matched => map.get(matched.toLowerCase()) ?? matched);
 }
 
 /** 命中的规则（预览用）：返回实际会改写的条目，按输入顺序。 */

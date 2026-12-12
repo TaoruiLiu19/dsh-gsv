@@ -83,6 +83,23 @@ test('缓存隔离、原子发布、Range 与 TTL', async t => {
   assert.equal(a.serve(new Request(first.url)).status, 404);
 });
 
+test('连续写入音频时不重复扫描缓存目录，覆盖同名文件和清理旧片段后数量正确', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-gsv-cache-publish-'));
+  const store = new AudioStore(undefined, 'many clips', root);
+  t.after(() => { store.dispose(); return rm(root, { recursive: true, force: true }); });
+  const scans = t.mock.method(store, 'list');
+  for (let index = 0; index < 210; index++) store.saveRaw('line_' + index + '.wav', Buffer.from([index]));
+  const last = store.saveRaw('line_209.wav', Buffer.from([1, 2]));
+  assert.equal(scans.mock.callCount(), 0);
+  assert.equal(store.has(last.name), true);
+  assert.equal(store.stats().fileCount, 200);
+  assert.equal(scans.mock.callCount(), 1);
+  await rm(join(store.directory, last.name));
+  assert.equal(store.stats().fileCount, 199);
+  store.saveRaw('new.wav', Buffer.from([3]));
+  assert.equal(store.stats().fileCount, 200);
+});
+
 test('DeepSeek 在响应结束前产出 PCM，跨包样本完整，取消传到上游', async () => {
   let writer;
   let cancelled = false;

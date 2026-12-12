@@ -1,3 +1,4 @@
+import { speechSentences } from './segmenter.js';
 import { MAX_SEGMENTED_TEXT_LENGTH } from './text-cleaner.js';
 import type { Config } from './types.js';
 
@@ -25,9 +26,6 @@ interface Attempt {
   emitted: boolean;
   settings: Config;
 }
-
-const sentences = new Intl.Segmenter('zh', { granularity: 'sentence' });
-const ending = /[.!?。！？…][」』”’"'）)\]]*\s*$/u;
 
 export class LiveSpeechQueue {
   readonly items: PendingSpeech[] = [];
@@ -109,10 +107,9 @@ export class LiveSpeechQueue {
       return;
     }
     let consumed = 0;
-    for (const { segment, index } of sentences.segment(attempt.raw)) {
-      if (!final && !ending.test(segment) && index + segment.length === attempt.raw.length) break;
+    for (const segment of speechSentences(attempt.raw, !final)) {
       emit(segment);
-      consumed = index + segment.length;
+      consumed += segment.length;
     }
     attempt.raw = attempt.raw.slice(consumed);
   }

@@ -10,6 +10,7 @@ export const MAX_AUDIO_BYTES = 256 * 1024 * 1024;
 const TTL_MS = 24 * 60 * 60 * 1000;
 const FILE_RE = /^[A-Za-z0-9_-]+\.(wav|mp3|ogg)$/;
 const PENDING_RE = /^\.[A-Za-z0-9_-]+\.(wav|mp3|ogg)\.[a-f0-9-]+\.tmp$/;
+const BOOK_EXPORT_RE = /^\.book-(?:[a-f0-9]{64}\.m4b|[a-f0-9-]{36}\.(?:ffmeta|pending))$/;
 
 function mimeFor(name: string): string {
   if (name.endsWith('.mp3')) return 'audio/mpeg';
@@ -23,8 +24,43 @@ interface CachedFile {
   modified: number;
 }
 
-function remove(file: string): void {
-  try { unlinkSync(file); } catch { /* 正在使用的文件稍后再回收 */ }
+export function serveAudioBytes(request: Request, size: number, mime: string,
+  createBody: (start: number, end: number) => ReadableStream<Uint8Array>, attachment?: string): Response {
+  const headers = new Headers({
+    'Content-Type': mime,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'private, no-store',
+  });
+  if (attachment) headers.set('Content-Disposition', attachment);
+  const range = request.headers.get('range');
+  let start = 0;
+  let end = size - 1;
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (match && (match[1] || match[2])) {
+      if (match[1]) {
+        start = Number(match[1]);
+        end = match[2] ? Math.min(Number(match[2]), end) : end;
+      } else {
+        start = Math.max(0, size - Number(match[2]));
+      }
+    } else {
+      start = size;
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size) {
+      headers.set('Content-Range', `bytes */${size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+  }
+  headers.set('Content-Length', String(end - start + 1));
+  const body = request.method === 'HEAD' || size === 0 ? null : createBody(start, end);
+  return new Response(body, { status: range ? 206 : 200, headers });
+}
+
+function remove(file: string): boolean {
+  try { unlinkSync(file); return true; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
 }
 
 export interface AudioChunk {
@@ -35,6 +71,9 @@ export interface AudioChunk {
 export class AudioStore {
   readonly directory: string;
   readonly profileDirectory: string;
+  // Each instance owns a fresh directory. Keep the sizes already checked on
+  // publish instead of statting up to 200 files for every line of a book.
+  private readonly published = new Map<string, CachedFile>();
 
   constructor(
     private readonly originProvider?: string | (() => string | undefined),
@@ -67,9 +106,13 @@ export class AudioStore {
 
   publish(name: string, pending: string): { url: string; name: string } {
     if (!FILE_RE.test(name) || resolve(pending, '..') !== this.directory) throw new Error('无效的音频路径');
-    if (lstatSync(pending).size > MAX_AUDIO_BYTES) throw new Error('音频文件超过缓存容量');
-    renameSync(pending, join(this.directory, name));
-    this.prune(name);
+    const stat = lstatSync(pending);
+    if (!stat.isFile()) throw new Error('无效的音频文件');
+    if (stat.size > MAX_AUDIO_BYTES) throw new Error('音频文件超过缓存容量');
+    const path = join(this.directory, name);
+    renameSync(pending, path);
+    this.published.set(path, { path, size: stat.size, modified: stat.mtimeMs });
+    this.prune(path);
     return { url: this.urlFor(name), name };
   }
 
@@ -78,7 +121,10 @@ export class AudioStore {
     try {
       writeFileSync(pending, data, { flag: 'wx', mode: 0o600 });
       return this.publish(name, pending);
-    } finally { remove(pending); }
+    } catch (error) {
+      remove(pending);
+      throw error;
+    }
   }
 
   urlFor(name: string): string {
@@ -94,73 +140,43 @@ export class AudioStore {
   }
 
   stats(): { directory: string; fileCount: number } {
+    // Diagnostics also reconcile externally deleted files and modified timestamps.
+    this.published.clear();
+    for (const file of this.list(this.directory)) this.published.set(file.path, file);
     this.prune();
-    return { directory: this.directory, fileCount: this.list(this.directory).length };
+    return { directory: this.directory, fileCount: this.published.size };
   }
 
-  serve(request: Request): Response {
+  serve(request: Request, storage = { directory: this.directory, maxAge: TTL_MS }): Response {
     const name = new URL(request.url).searchParams.get('file') ?? '';
     if (!FILE_RE.test(name)) return new Response('not found', { status: 404 });
-    const file = join(this.directory, name);
+    const file = join(storage.directory, name);
     let size: number;
     try {
       const stat = lstatSync(file);
-      if (!stat.isFile() || Date.now() - stat.mtimeMs > TTL_MS) return new Response('not found', { status: 404 });
+      if (!stat.isFile() || Date.now() - stat.mtimeMs > storage.maxAge) return new Response('not found', { status: 404 });
       size = stat.size;
     } catch {
       return new Response('not found', { status: 404 });
     }
-    const headers = new Headers({
-      'Content-Type': mimeFor(name),
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': 'private, no-store',
-    });
-    const range = request.headers.get('range');
-    let start = 0;
-    let end = size - 1;
-    if (range) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-      if (match && (match[1] || match[2])) {
-        if (match[1]) {
-          start = Number(match[1]);
-          end = match[2] ? Math.min(Number(match[2]), end) : end;
-        } else {
-          start = Math.max(0, size - Number(match[2]));
-        }
-      } else {
-        start = size;
-      }
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size) {
-        headers.set('Content-Range', `bytes */${size}`);
-        return new Response(null, { status: 416, headers });
-      }
-      headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
-    }
-    headers.set('Content-Length', String(end - start + 1));
-    const body = request.method === 'HEAD' || size === 0 ? null
-      : Readable.toWeb(createReadStream(file, { start, end, signal: request.signal })) as ReadableStream<Uint8Array>;
-    return new Response(body, { status: range ? 206 : 200, headers });
+    return serveAudioBytes(request, size, mimeFor(name), (start, end) =>
+      Readable.toWeb(createReadStream(file, { start, end, signal: request.signal })) as ReadableStream<Uint8Array>);
   }
 
   dispose(): void {
+    this.published.clear();
     this.removeInstance(this.directory);
   }
 
   private prune(newFile?: string): void {
-    const files = this.list(this.directory).sort((a, b) => b.modified - a.modified);
-    let count = 0;
-    let size = 0;
+    const files = [...this.published.values()].sort((a, b) => b.modified - a.modified);
+    let count = newFile ? 1 : 0;
+    let size = newFile ? this.published.get(newFile)!.size : 0;
+    const now = Date.now();
     for (const file of files) {
-      if (file.path === join(this.directory, newFile ?? '')) {
-        count++;
-        size += file.size;
-        break;
-      }
-    }
-    for (const file of files) {
-      if (file.path === join(this.directory, newFile ?? '')) continue;
-      if (Date.now() - file.modified > TTL_MS || count >= MAX_FILES || size + file.size > MAX_AUDIO_BYTES) {
-        remove(file.path);
+      if (file.path === newFile) continue;
+      if (now - file.modified > TTL_MS || count >= MAX_FILES || size + file.size > MAX_AUDIO_BYTES) {
+        if (remove(file.path)) this.published.delete(file.path);
         continue;
       }
       count++;
@@ -171,7 +187,7 @@ export class AudioStore {
   private list(dir: string, pending = false): CachedFile[] {
     try {
       return readdirSync(dir).flatMap(name => {
-        if (!(FILE_RE.test(name) || (pending && PENDING_RE.test(name)))) return [];
+        if (!(FILE_RE.test(name) || (pending && (PENDING_RE.test(name) || BOOK_EXPORT_RE.test(name))))) return [];
         const path = join(dir, name);
         try {
           const stat = lstatSync(path);

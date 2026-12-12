@@ -1,7 +1,7 @@
 {
   "name": "dsh-gsv-tts",
-  "version": "5.7.0",
-  "description": "DSH plugin for read-aloud: local GSV-TTS-Lite cloning, Edge cloud voices, DeepSeek official TTS, lexicon, auto-read and settings panel",
+  "version": "5.9.0-beta.1",
+  "description": "DSH speech plugin with multi-speaker narration and EPUB audiobooks for GPT-SoVITS, Edge, DeepSeek and OpenAI-compatible TTS",
   "keywords": [
     "dsh-plugin",
     "tts",
@@ -9,6 +9,8 @@
     "voice-cloning",
     "text-to-speech",
     "speech-synthesis",
+    "audiobook",
+    "multi-speaker",
     "deepseek-harness"
   ],
   "license": "MIT",
@@ -35,14 +37,26 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "lib",
+    "lib/**/*.js",
+    "lib/**/*.d.ts",
     "scripts/dsh_stream_api.py",
     "scripts/gsv-constraints.txt",
     "scripts/gsv-requirements.txt",
+    "scripts/gsv-lazy-featurizers.patch",
     "cordis.patch.yml",
-    "docs/voices",
     "docs/voices.json",
-    "docs/images",
+    "docs/images/engine-running.png",
+    "docs/images/narration-studio.png",
+    "docs/images/narration-ferry.webp",
+    "docs/images/read-button.png",
+    "docs/images/settings-voice.png",
+    "docs/images/voice-market.png",
+    "docs/images/floating-player.png",
+    "docs/images/reading-before.wav",
+    "docs/images/reading-after.wav",
+    "docs/images/readme-cover.webp",
+    "docs/images/welcome-zh-cn.mp3",
+    "docs/images/novel-three-voices.mp3",
     "docs/PUBLISHING.md",
     "docs/VOICE_MARKET.md",
     "README.md",
@@ -66,28 +80,35 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "prepare": "node scripts/build.mjs",
+    "prepare": "node scripts/build.mjs && node scripts/verify-manifest.mjs",
     "test": "node --test \"tests/*.test.mjs\"",
     "verify": "node scripts/verify-manifest.mjs",
-    "prepublishOnly": "npm run verify",
+    "prepublishOnly": "node scripts/build.mjs && node scripts/verify-manifest.mjs",
     "clean": "node scripts/build.mjs clean",
+    "test:package": "node scripts/test-release.mjs --offline",
     "test:release": "node scripts/test-release.mjs"
   },
   "engines": {
-    "node": "^22.19.0 || >=24.0.0",
-    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0 || ^0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2"
+    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2 || ^0.3.0-rc.1"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "typescript": "^5.0.0"
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@types/node": "^24.0.0",
+    "@types/yauzl": "3.4.0",
+    "typescript": "7.0.2"
   },
   "packageManager": "pnpm@11.22.0+sha512.1ff870c4c6133dfd88fb2afc46dd13d47f09c9794b438c6fdb47ca98caf3bc16381ee0be93a091b8e3824cf01f889f46d7d9e20910fb0be1ab0fb5baa80dd621",
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.5",
     "edge-tts-universal": "^1.4.0",
-    "node-edge-tts": "1.2.12"
+    "mpg123-decoder": "1.0.3",
+    "node-edge-tts": "1.2.12",
+    "parse5": "8.1.1",
+    "saxes": "6.0.0",
+    "yauzl": "3.4.0"
   }
 }

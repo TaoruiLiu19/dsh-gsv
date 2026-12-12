@@ -1,6 +1,7 @@
-import { readFileSync, existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, existsSync, globSync, lstatSync } from 'node:fs'
+import { matchesGlob, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { releaseFiles } from './release-files.mjs'
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
@@ -9,6 +10,8 @@ const failures = []
 if (!pkg.dsh?.bundle?.patch) failures.push('dsh.bundle.patch is missing — plugin is not installable via dsh plugin add')
 if (!Array.isArray(pkg.keywords) || !pkg.keywords.includes('dsh-plugin')) failures.push('keywords must include "dsh-plugin" for marketplace discovery')
 if (!pkg.repository?.url) failures.push('repository.url is missing')
+if (!pkg.homepage) failures.push('homepage is missing')
+if (!pkg.bugs?.url) failures.push('bugs.url is missing')
 if (!pkg.license) failures.push('license is missing')
 
 // DSH 兼容性：宿主优先用 engines.dsh 判定，缺失会被当作无要求或直接禁用。
@@ -16,8 +19,8 @@ if (typeof pkg.engines?.dsh !== 'string' || pkg.engines.dsh.trim() === '') {
   failures.push('engines.dsh is missing — the host cannot verify this plugin against the running DSH version')
 }
 const dshTools = pkg.peerDependencies?.['@deepseek-ai/dsh-tools']
-if (typeof dshTools !== 'string' || !/^\^?0\.2\./.test(dshTools)) {
-  failures.push(`peerDependencies["@deepseek-ai/dsh-tools"] must target the DSH 0.2 line (found ${JSON.stringify(dshTools)})`)
+if (typeof dshTools !== 'string' || !dshTools.split(' || ').includes('^0.3.0-rc.1')) {
+  failures.push(`peerDependencies["@deepseek-ai/dsh-tools"] must include DSH 0.3 RC support (found ${JSON.stringify(dshTools)})`)
 }
 
 // 客户端 bundle 契约：platform=web、入口存在、inject 只列已存在的宿主包。
@@ -35,8 +38,17 @@ for (const file of ['client.js', 'client.d.ts']) {
     failures.push(`lib/${file} does not match its source — run the build again`);
   }
 }
-for (const asset of ['lib/index.js', 'scripts/dsh_stream_api.py', 'cordis.patch.yml', 'docs/voices.json']) {
-  if (!existsSync(resolve(root, asset))) failures.push(`${asset} is missing`);
+const expected = new Set(releaseFiles(root));
+for (const asset of expected) {
+  const stat = lstatSync(resolve(root, asset), { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.size === 0) failures.push(`${asset} is missing, empty or not a regular file`);
+  if (!['package.json', 'LICENSE'].includes(asset) && !pkg.files?.some(entry => matchesGlob(asset, entry))) {
+    failures.push(`${asset} is missing from package.json files`);
+  }
+}
+for (const asset of globSync(pkg.files, { cwd: root })) {
+  const file = asset.replaceAll('\\', '/');
+  if (!expected.has(file)) failures.push('Unexpected release file or directory: ' + file);
 }
 
 if (failures.length) {
@@ -44,4 +56,4 @@ if (failures.length) {
   for (const f of failures) console.error(`  - ${f}`)
   process.exit(1)
 }
-console.log(`[verify-manifest] OK: ${pkg.name}@${pkg.version} is publish-ready`)
+console.log(`[verify-manifest] OK: ${pkg.name}@${pkg.version} metadata and required files verified`)
