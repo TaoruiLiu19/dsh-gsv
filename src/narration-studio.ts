@@ -282,4 +282,3 @@ for (const name of ['dragenter', 'dragover', 'dragleave', 'drop']) {
   });
 }
 `;
-

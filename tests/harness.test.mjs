@@ -59,7 +59,7 @@ test('真实 DSH Web 验证小说工具调用、续章、认证音频路由与�
   let customCatalogueRequests = 0;
   const customVoices = {
     'fixture-a': await readFile(new URL('../docs/images/welcome-zh-cn.mp3', import.meta.url)),
-    'fixture-b': await readFile(new URL('../docs/voices/en-hebang.mp3', import.meta.url)),
+    'fixture-b': await readFile(new URL('../docs/images/novel-three-voices.mp3', import.meta.url)),
   };
   const provider = await localServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/v1/audio/voices') {
