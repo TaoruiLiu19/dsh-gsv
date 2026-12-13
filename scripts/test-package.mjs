@@ -13,15 +13,17 @@ const repo = resolve(import.meta.dirname, '..');
 const manifest = dir => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
 const source = manifest(repo);
 const options = { encoding: 'utf8', windowsHide: true };
+// Git Bash's GNU tar treats a Windows drive letter as a remote host.
+const tar = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
 const files = releaseFiles(repo);
-const list = execFileSync('tar', ['-tzf', archive], options).trim().split(/\r?\n/);
+const list = execFileSync(tar, ['-tzf', archive], options).trim().split(/\r?\n/);
 assert.deepEqual(list.sort(), files.map(file => 'package/' + file), 'Packed files do not match the release list');
-const entries = execFileSync('tar', ['-tvzf', archive], options).trim().split(/\r?\n/);
+const entries = execFileSync(tar, ['-tvzf', archive], options).trim().split(/\r?\n/);
 assert.ok(entries.length === files.length && entries.every(entry => entry.startsWith('-')), 'Expected regular files only');
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-gsv-smoke-'));
 try {
-  execFileSync('tar', ['-xzf', archive, '-C', root], options);
+  execFileSync(tar, ['-xzf', archive, '-C', root], options);
   const unpacked = join(root, 'package');
   const pkg = manifest(unpacked);
   for (const key of ['name', 'version', 'main', 'types', 'type', 'exports', 'dsh', 'engines', 'dependencies', 'peerDependencies']) {
