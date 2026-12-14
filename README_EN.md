@@ -28,15 +28,17 @@ Once installed, a speaker button appears next to messages; select any passage to
 
 ## Install
 
-For DSH 0.3, download [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz). You'll find it on the GitHub [release page](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3), together with SHA-256 checksums. The npm 5.7.0 release supports DSH 0.2 only — don't install that one on 0.3.
-
-In the folder that contains the download:
+For DSH 0.3, install the `next` prerelease from npm:
 
 ```bash
-dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.3.tgz
+dsh plugin --profile web add dsh-gsv-tts@next
 ```
 
 Use the `desktop` profile for the desktop app. Restart DSH and enable `dsh-gsv-tts` on the plugin page; the speaker button then appears next to messages.
+
+`next` is `5.9.0-beta.4` and supports DSH 0.3 RC. npm `latest` is still `5.7.0` for DSH 0.2, so plain `dsh-gsv-tts` installs the old version. If your DSH does not accept `@next`, pin it: `dsh-gsv-tts@5.9.0-beta.4`.
+
+The GitHub [preview release](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3) stays available as a fallback when npm cannot be used.
 
 Node 24.9 or newer; DSH 0.3 RC itself needs 24.22.3 or newer.
 

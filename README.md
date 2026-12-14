@@ -28,15 +28,17 @@
 
 ## 安装
 
-DSH 0.3 用户请下载 [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz)。这是 GitHub 上的预览包，[Release 页面](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3)同时提供 SHA-256 校验清单。npm 上的 5.7.0 只支持 DSH 0.2，不要装错。
-
-在下载文件所在的目录执行：
+DSH 0.3 用户从 npm 安装 `next` 预发布版：
 
 ```bash
-dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.3.tgz
+dsh plugin --profile web add dsh-gsv-tts@next
 ```
 
 桌面版把 `web` 换成 `desktop`。重启 DSH，在插件页启用 `dsh-gsv-tts`，消息旁就会出现朗读按钮。
+
+`next` 目前是 `5.9.0-beta.4`，支持 DSH 0.3 RC。npm 的 `latest` 仍是 `5.7.0`，只支持 DSH 0.2；直接写 `dsh-gsv-tts` 会装到旧版。如果你的 DSH 不认 `@next`，就写死版本：`dsh-gsv-tts@5.9.0-beta.4`。
+
+GitHub 上的[预览 Release](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3) 继续保留，作为 npm 不可用时的备用下载。
 
 Node 24.9 起步；DSH 0.3 RC 本身要求 24.22.3 或更高。
 

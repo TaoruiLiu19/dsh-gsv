@@ -2,6 +2,13 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0-beta.4] - 2026-12-14
+
+- Open the narration studio in a built-in desktop panel. Escape or the close button dismisses it; the studio's back button returns to DSH. The browser build still opens the page in the same window.
+- Start the panel below the desktop title bar so its close button no longer overlaps the window controls.
+- Rewrite server-provided audio, download and chapter URLs as same-origin relative URLs, so the `dsh-app://` page is not blocked by CSP or the session cookie.
+- Add the voice-plugin and audiobook-plugin wording to the README, npm metadata and the market's plugin page.
+
 ## [5.9.0-beta.3] - 2026-12-14
 
 - Batch long-book imports and asynchronous writes. Save a library index on clean shutdown and preview old recordings before removing superseded revisions.
