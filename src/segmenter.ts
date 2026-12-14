@@ -3,34 +3,54 @@
  *
  * 规则：
  * - 中文按句末标点（。！？…；;、）切分，标点保留在本段末尾（保证合成语调自然）；
- * - 英文按 `.!?;` 后跟空白/行尾切分（避免误拆小数如 3.14）；
- * - 单段不超过 maxChars：先按句拆成"原子"，再打包；单句超长时硬切。
+ * - 英文句点后有空白或到达行尾时切分，保留小数与常见缩写；
+ * - 打包保留句间空白，长句优先在标点或空格处切分。
  */
 
-const SENT = '\u0000';
-/** 缩写句点的暂存占位：分句时忽略这些句点，避免把 e.g. / Mr. 拆散。 */
-const DOT_HOLD = '\u0001';
-/** 常见英文缩写：其后紧跟空白/标点时，句点不作为句末边界。 */
-const ABBR = /\b(?:e\.g|i\.e|Mr|Mrs|Ms|Dr|St|Mt|Sr|Jr|vs|etc|approx|Fig|No|Dept|Jan|Feb|Mar|Apr|Aug|Sept|Sep|Oct|Nov|Dec)\.(?=[\s,;:)])/g;
+/** 常见英文缩写：其后的句点需要和后续语句一起处理。 */
+const ABBR = /\b(?:e\.g|i\.e|Mr|Mrs|Ms|Dr|St|Mt|Sr|Jr|vs|etc|approx|Fig|No|Dept|Jan|Feb|Mar|Apr|Aug|Sept|Sep|Oct|Nov|Dec)\.(?=[\s,;:)]|$)/g;
+const SENTENCE_END = /[。！？…；;!?、]+[”’」』»"）)】\]]*|\.[”’」』»"）)】\]]*(?=\s|$)/gu;
+const NATURAL_CUT = /[。！？…；;!?，,、]+[”’」』»"）)】\]]*/gu;
+const sentenceSegmenter = new Intl.Segmenter('zh', { granularity: 'sentence' });
+const completeSentence = /[.!?。！？…][」』”’"'）)\]]*\s*$/u;
 
-/** 句末标点（CJK 与半角）后插入切分哨兵。 */
-function markSentenceBoundaries(text: string): string {
-  return text
-    .replace(/([。！？…；;!?])/g, '$1' + SENT)
-    .replace(/([.])(?=\s|$)/g, '$1' + SENT)
-    .replace(/(、)/g, '$1' + SENT);
+function abbreviationDots(text: string) {
+  return new Set(Array.from(text.matchAll(ABBR), match => match.index + match[0].length - 1));
+}
+
+export function* speechSentences(text: string, partial = false) {
+  const abbreviations = abbreviationDots(text);
+  let start = 0;
+  for (const { segment, index } of sentenceSegmenter.segment(text)) {
+    const end = index + segment.length;
+    if (abbreviations.has(index + segment.trimEnd().length - 1)) continue;
+    if (partial && end === text.length && !completeSentence.test(segment)) return;
+    yield text.slice(start, end);
+    start = end;
+  }
+  if (!partial && start < text.length) yield text.slice(start);
+}
+
+function sentenceAtoms(text: string) {
+  const abbreviations = abbreviationDots(text);
+  const atoms: string[] = [];
+  let start = 0;
+  for (const match of text.matchAll(SENTENCE_END)) {
+    if (abbreviations.has(match.index)) continue;
+    const end = match.index + match[0].length;
+    atoms.push(text.slice(start, end));
+    start = end;
+  }
+  if (start < text.length) atoms.push(text.slice(start));
+  return atoms;
 }
 
 export function splitIntoSegments(text: string, maxChars = 800, firstMaxChars = 0): string[] {
   const t = (text ?? '').trim();
   if (!t) return [];
 
-  // 先保护缩写句点（不参与分句），分句完成后再还原
-  const held = t.replace(ABBR, (m) => m.replace(/\.$/, DOT_HOLD));
-  const atoms = markSentenceBoundaries(held)
-    .split(SENT)
-    .map((s) => s.replace(new RegExp(DOT_HOLD, 'g'), '.').trim())
-    .filter(Boolean);
+  if (t.length <= maxChars && (firstMaxChars <= 0 || t.length <= firstMaxChars)) return [t];
+  const atoms = sentenceAtoms(t);
 
   const segments: string[] = [];
   let buf = '';
@@ -47,8 +67,8 @@ export function splitIntoSegments(text: string, maxChars = 800, firstMaxChars = 
     let head = atoms.shift()!;
     if (head.length > firstMaxChars) {
       const cut = findNaturalCut(head, firstMaxChars);
-      const rest = head.slice(cut).trim();
-      head = head.slice(0, cut).trim();
+      const rest = head.slice(cut).trimStart();
+      head = head.slice(0, cut).trimEnd();
       if (rest) atoms.unshift(rest);
     } else {
       while (atoms.length > 0 && head.length + atoms[0].length <= firstMaxChars) {
@@ -59,30 +79,38 @@ export function splitIntoSegments(text: string, maxChars = 800, firstMaxChars = 
   }
 
   for (const atom of atoms) {
-    if (atom.length > maxChars) {
-      // 单句超长：先吐掉缓冲，再把这一句硬切
+    const sentence = atom.trimStart();
+    if (!sentence) continue;
+    if (sentence.length > maxChars) {
       flush();
-      for (let i = 0; i < atom.length; i += maxChars) {
-        segments.push(atom.slice(i, i + maxChars));
+      let remaining = sentence;
+      while (remaining.length > maxChars) {
+        const end = findNaturalCut(remaining, maxChars);
+        segments.push(remaining.slice(0, end).trimEnd());
+        remaining = remaining.slice(end).trimStart();
       }
+      if (remaining) segments.push(remaining);
       continue;
     }
     if (buf && buf.length + atom.length > maxChars) {
       flush();
     }
-    buf += atom;
+    buf += buf ? atom : sentence;
   }
   flush();
   return segments;
 }
 
-/** 在 limit 内找最靠后的自然停顿（逗号/分号等）；找不到或太靠前则硬切。 */
 function findNaturalCut(text: string, limit: number): number {
-  const window = text.slice(0, limit);
-  let cut = -1;
-  for (const ch of ['。', '！', '？', '…', '；', ';', '!', '?', '，', ',', '、']) {
-    const index = window.lastIndexOf(ch);
-    if (index >= 0) cut = Math.max(cut, index + 1);
+  const window = text.slice(0, Math.max(1, limit));
+  const punctuation = Array.from(window.matchAll(NATURAL_CUT)).at(-1);
+  const cut = punctuation ? punctuation.index + punctuation[0].length : 0;
+  if (cut >= 8) return cut;
+  const whitespace = /\s+\S*$/u.exec(window)?.index ?? 0;
+  if (whitespace >= Math.ceil(window.length * 0.6)) return whitespace;
+  // The size limit counts UTF-16 units. Keep a supplementary character whole at a hard boundary.
+  if (/\p{Surrogate}$/u.test(window) && /^[\uDC00-\uDFFF]/u.test(text.slice(window.length))) {
+    return window.length === 1 ? 2 : window.length - 1;
   }
-  return cut >= 8 ? cut : Math.min(limit, text.length);
+  return window.length;
 }

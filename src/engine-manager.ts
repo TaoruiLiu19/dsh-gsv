@@ -1,13 +1,16 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
+import { closeSync, createWriteStream, existsSync, mkdirSync, openSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
+import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { GSV_ENGINE } from './catalog.js';
 import { verifyModelManifest } from './model-manifest.js';
+import { SharedWork, waitWithSignal } from './shared-work.js';
+import type { GsvPromptReference } from './types.js';
 
 export interface EngineConfig {
   apiUrl: string;
@@ -18,6 +21,8 @@ export interface EngineConfig {
 export interface EngineStatus {
   running: boolean;
   port: number;
+  /** HTTP answered, but the service was not a usable DSH stream endpoint. */
+  unexpectedService?: boolean;
   message?: string;
   missingModels?: string[];
   diagnostics?: {
@@ -34,7 +39,13 @@ export interface EngineActionResult extends EngineStatus {
   message: string;
 }
 
+interface EngineStartOptions { startupTrial?: boolean; prompt?: GsvPromptReference; }
+
 const SCRIPT = fileURLToPath(new URL(`../${GSV_ENGINE.startScript}`, import.meta.url));
+const READY_LINE = 'DSH_GSV_READY';
+// Cold imports, manifest verification and loading both models can exceed two
+// minutes on Windows. Keep this budget separate from synthesis and health checks.
+const ENGINE_START_TIMEOUT_MS = 300_000;
 
 export function enginePaths(directory: string) {
   const root = resolve(directory);
@@ -56,10 +67,10 @@ function missingModels(directory: string): string[] {
   return GSV_ENGINE.models.filter(item => item.required && !existsSync(join(models, item.file))).map(item => item.file);
 }
 
-function managedPort(value: string): number {
+export function managedPort(value: string): number {
   const url = new URL(value);
   if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname)
-    || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    || url.username || url.password || url.pathname !== '/' || url.search || url.hash || url.port === '0') {
     throw new Error('托管引擎只支持本机 HTTP 端口。外部引擎请独立管理。');
   }
   return url.port ? Number(url.port) : 80;
@@ -67,7 +78,7 @@ function managedPort(value: string): number {
 
 export class EngineManager {
   private child: { process: ChildProcess; port: number; token: string } | undefined;
-  private operation: { promise: Promise<EngineActionResult>; cancel: AbortController } | undefined;
+  private operation: { work: SharedWork<EngineActionResult>; cancel: AbortController; apiUrl: string } | undefined;
   private readonly lifetime = new AbortController();
 
   constructor(private readonly getConfig: () => EngineConfig, private readonly script = SCRIPT) {}
@@ -84,6 +95,7 @@ export class EngineManager {
 
   async status(config = this.getConfig(), signal?: AbortSignal): Promise<EngineStatus> {
     let port = 0;
+    let responded = false;
     try {
       const url = new URL(config.apiUrl);
       port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
@@ -92,6 +104,7 @@ export class EngineManager {
         headers: this.headers(config.apiUrl), redirect: 'error',
         signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       });
+      responded = true;
       const info = response.ok ? await response.json() : undefined;
       if (info?.message === 'DSH-GSV-TTS Stream API') {
         const status: EngineStatus = { running: true, port };
@@ -106,22 +119,49 @@ export class EngineManager {
         return status;
       }
     } catch { /* 未就绪 */ }
+    if (responded) return { running: false, port, unexpectedService: true, missingModels: missingModels(config.installDir),
+      message: '当前地址已响应，但未识别到可用的 GSV 服务。请核对端口与访问权限。' };
     return { running: false, port, missingModels: missingModels(config.installDir), message: '未检测到 GSV 流式引擎' };
   }
 
-  start(config = this.getConfig(), signal = this.lifetime.signal): Promise<EngineActionResult> {
-    if (this.operation) return this.operation.promise;
+  async start(config = this.getConfig(), signal = this.lifetime.signal, options: EngineStartOptions = {}): Promise<EngineActionResult> {
+    this.lifetime.signal.throwIfAborted();
+    signal.throwIfAborted();
+    const pending = this.operation;
+    if (pending) {
+      if (pending.work.signal.aborted || pending.cancel.signal.aborted) {
+        await waitWithSignal(pending.work.result.catch(() => {}), signal);
+        return this.start(config, signal, options);
+      }
+      if (pending.apiUrl !== config.apiUrl) {
+        return { ok: false, running: false, port: 0, message: '已有 GSV 引擎正在启动，请等它完成后再切换地址。' };
+      }
+      return pending.work.wait(signal);
+    }
     const cancel = new AbortController();
-    const promise = this.startManaged(config, AbortSignal.any([signal, this.lifetime.signal, cancel.signal]))
-      .finally(() => { this.operation = undefined; });
-    this.operation = { promise, cancel };
-    return promise;
+    const work = new SharedWork(active => this.startManaged(config,
+      AbortSignal.any([active, this.lifetime.signal, cancel.signal]), options));
+    const operation = { work, cancel, apiUrl: config.apiUrl };
+    this.operation = operation;
+    const clear = () => { if (this.operation === operation) this.operation = undefined; };
+    void work.result.then(clear, clear);
+    return work.wait(signal);
   }
 
-  private async startManaged(config: EngineConfig, signal: AbortSignal): Promise<EngineActionResult> {
+  async startForNarration(config: EngineConfig, signal: AbortSignal, prompt?: GsvPromptReference) {
+    try { managedPort(config.apiUrl); }
+    catch { return false; }
+    const started = await this.start(config, signal, { prompt });
+    if (!started.ok) throw new Error(started.message);
+    return true;
+  }
+
+  private async startManaged(config: EngineConfig, signal: AbortSignal,
+    { startupTrial = false, prompt }: EngineStartOptions): Promise<EngineActionResult> {
     signal.throwIfAborted();
     const current = await this.status(config, signal);
     if (current.running) return { ...current, ok: true, message: '引擎已在运行' };
+    if (current.unexpectedService) return { ...current, ok: false, message: current.message! };
     let port: number;
     try {
       port = managedPort(config.apiUrl);
@@ -142,43 +182,82 @@ export class EngineManager {
         message: '缺少模型文件：' + missing.join('、') };
     }
 
-    const deadline = AbortSignal.timeout(120000);
+    const deadline = AbortSignal.timeout(ENGINE_START_TIMEOUT_MS);
     const waiting = AbortSignal.any([signal, deadline]);
+    const readyHint = new AbortController();
+    const polling = AbortSignal.any([waiting, readyHint.signal]);
     let launchError = '';
     try {
       waiting.throwIfAborted();
       if (!this.child) {
-        await verifyModelManifest(paths.models, config.gsvModelManifest ?? '', waiting);
+        const manifest = config.gsvModelManifest ?? '';
+        const verifyModels = Boolean(manifest.trim());
         mkdirSync(dirname(paths.log), { recursive: true });
         const fd = openSync(paths.log, 'a');
         const token = randomUUID();
         try {
-          const child = spawn(paths.python, ['-I', this.script, '--models_dir', paths.models, '--port', String(port)], {
+          const args = ['-I', this.script, '--models_dir', paths.models, '--port', String(port)];
+          if (!startupTrial) args.push('--skip-startup-trial');
+          if (verifyModels) args.push('--wait-for-model-verification');
+          const initialPrompt = prompt?.promptAudioPath && prompt.promptText
+            ? JSON.stringify([prompt.promptAudioPath, prompt.promptText]) : '';
+          const child = spawn(paths.python, args, {
             cwd: paths.source,
-            env: { ...process.env, DSH_GSV_ENGINE_TOKEN: token },
-            stdio: ['ignore', fd, fd],
+            env: { ...process.env, DSH_GSV_ENGINE_TOKEN: token,
+              DSH_GSV_INITIAL_PROMPT: initialPrompt.length <= 8192 ? initialPrompt : '',
+              DSH_GSV_REFERENCE_CACHE: join(paths.root, 'cache', 'reference-features') },
+            stdio: [verifyModels ? 'pipe' : 'ignore', 'pipe', fd],
             windowsHide: true,
           });
           this.child = { process: child, port, token };
-          const clearChild = () => { if (this.child?.process === child) this.child = undefined; };
-          child.once('error', error => { launchError = error.message; clearChild(); });
-          child.once('exit', code => { launchError = `退出码 ${code}`; clearChild(); });
+          const clearChild = () => {
+            if (this.child?.process === child) this.child = undefined;
+            readyHint.abort();
+          };
+          child.once('error', error => { launchError ||= error.message; clearChild(); });
+          child.once('exit', code => { launchError ||= `退出码 ${code}`; clearChild(); });
+          child.stdin?.on('error', error => { launchError ||= error.message; });
+          const stdout = child.stdout!;
+          const log = createWriteStream(paths.log, { flags: 'a' });
+          log.once('error', () => stdout.unpipe(log));
+          stdout.pipe(log);
+          const lines = createInterface({ input: stdout, crlfDelay: Infinity });
+          const onLine = (line: string) => {
+            if (line !== READY_LINE) return;
+            readyHint.abort();
+            lines.off('line', onLine);
+          };
+          lines.on('line', onLine);
+          lines.on('error', () => readyHint.abort());
         } finally {
           closeSync(fd);
+        }
+        if (verifyModels) {
+          // Let Python import its dependencies while checking the model files.
+          await verifyModelManifest(paths.models, manifest, waiting);
+          waiting.throwIfAborted();
+          this.child?.process.stdin?.end('1');
         }
       }
       while (this.child) {
         waiting.throwIfAborted();
+        const waitSignal = readyHint.signal.aborted ? waiting : polling;
         const status = await this.status(config, waiting);
         if (status.running) return { ...status, ok: true, message: '引擎已启动' };
-        await delay(500, undefined, { signal: waiting });
+        // A new engine notifies us as soon as its socket is listening. Older
+        // scripts still work through polling, and every start checks HTTP health.
+        await delay(200, undefined, { signal: waitSignal }).catch(error => {
+          if (!readyHint.signal.aborted || waiting.aborted) throw error;
+        });
       }
     } catch (error) {
       if (signal.aborted) {
         await this.terminate();
         signal.throwIfAborted();
       }
-      launchError ||= deadline.aborted ? '等待引擎就绪超时' : (error as Error).message;
+      launchError = deadline.aborted
+        ? `等待引擎就绪超时，已等待 ${ENGINE_START_TIMEOUT_MS / 1000} 秒`
+        : (error as Error).message;
       await this.terminate();
     }
     return { ok: false, running: false, port, message: `引擎启动失败（${launchError || '进程退出'}），日志：${paths.log}` };
@@ -195,7 +274,7 @@ export class EngineManager {
   async stop(): Promise<EngineActionResult> {
     const operation = this.operation;
     operation?.cancel.abort();
-    await operation?.promise.catch(() => {});
+    await operation?.work.result.catch(() => {});
     await this.terminate();
     const current = await this.status();
     return {
@@ -207,7 +286,7 @@ export class EngineManager {
 
   async dispose(): Promise<void> {
     this.lifetime.abort();
-    await this.operation?.promise.catch(() => {});
+    await this.operation?.work.result.catch(() => {});
     await this.terminate();
   }
 }

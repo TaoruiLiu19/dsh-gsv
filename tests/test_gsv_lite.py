@@ -1,31 +1,56 @@
 """Exercise the bundled inference worker without requiring model dependencies."""
 import ast
 import asyncio
+import json
+import logging
 import os
+import re
 import threading
 import time
 import unittest
 from collections import OrderedDict
-from concurrent.futures import TimeoutError as FutureTimeout
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from contextlib import closing, suppress
+from hashlib import sha256
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 source = Path(__file__).resolve().parents[1] / "scripts" / "dsh_stream_api.py"
-definitions = {"file_revision", "LiteInference", "example_audio"}
+definitions = {
+    "file_revision", "prompt_cache_label", "initial_prompt_uncached",
+    "ReferenceFeatureStore", "LiteInference", "example_audio",
+    "install_chinese_language_aliases", "retain_reference_encoders", "preload_primary_models", "RuntimeTTS",
+}
+
+
+class TTS:
+    def _empty_cache(self):
+        self.cleanup()
+
+    def _find_head_threshold_offsets(self, *args):
+        return self.trim_audio(*args)
+
+
+class SafetensorError(Exception):
+    pass
+
+
 tree = ast.parse(source.read_text(encoding="utf-8"))
 runner = ast.Module(body=[node for node in tree.body if getattr(node, "name", None) in definitions], type_ignores=[])
 exec(compile(runner, str(source), "exec"))
 EXAMPLE_SPEAKER, EXAMPLE_PROMPT = "laffey.mp3", "AnAn.ogg"
+DEFAULT_GPT_CKPT, DEFAULT_SOVITS_PTH = "s1v3.ckpt", "s2Gv2ProPlus.pth"
+logger = logging.getLogger("test_gsv_lite")
 
 
 def request(text="long", speaker="speaker.wav", prompt="prompt.wav", prompt_text="reference", noise=None):
     return SimpleNamespace(
         text=text, speaker_audio=speaker, prompt_audio=prompt, prompt_text=prompt_text, speed=1.2,
         stream_chunk=25, stream_mode="token", boost_first_chunk=True, return_subtitles=True, noise_scale=noise,
+        force_mandarin=False,
     )
 
 
@@ -49,6 +74,9 @@ class StubEngine:
             self.generated += 1
             yield SimpleNamespace(index=index, audio_data=Samples([1]))
 
+    def infer_short_clause(self, **options):
+        yield from self.infer_stream(**options)
+
 
 class Samples(list):
     def any(self):
@@ -56,6 +84,262 @@ class Samples(list):
 
 
 class InferenceTests(unittest.IsolatedAsyncioTestCase):
+    def test_model_preload_overlaps_and_retries_only_the_failed_weight(self):
+        workers_ready = threading.Barrier(2, timeout=5)
+        def load_gpt(path):
+            if engine.load_gpt_model.call_count == 1:
+                workers_ready.wait()
+                raise RuntimeError("temporary allocation failure")
+
+        engine = SimpleNamespace(tts_config=SimpleNamespace(device=SimpleNamespace(type="cuda")),
+                                 load_gpt_model=Mock(side_effect=load_gpt),
+                                 load_sovits_model=Mock(side_effect=lambda path: workers_ready.wait()))
+        cuda = SimpleNamespace(mem_get_info=lambda device: (8 * 1024 ** 3, 12 * 1024 ** 3))
+        with TemporaryDirectory() as temp, patch.object(os, "cpu_count", return_value=8):
+            root = Path(temp)
+            (root / DEFAULT_GPT_CKPT).touch()
+            (root / DEFAULT_SOVITS_PTH).touch()
+            preload_primary_models(engine, root, cuda)
+            self.assertEqual(engine.load_gpt_model.call_count, 2)
+            engine.load_gpt_model.assert_called_with(str(root / DEFAULT_GPT_CKPT))
+            engine.load_sovits_model.assert_called_once_with(str(root / DEFAULT_SOVITS_PTH))
+
+    def test_model_preload_stays_sequential_when_device_memory_is_limited(self):
+        for kind in ("cpu", "cuda"):
+            with self.subTest(device=kind), TemporaryDirectory() as temp, patch.object(os, "cpu_count", return_value=8):
+                root = Path(temp)
+                (root / DEFAULT_GPT_CKPT).mkdir()
+                (root / DEFAULT_SOVITS_PTH).touch()
+                device = SimpleNamespace(type=kind)
+                load = Mock()
+                engine = SimpleNamespace(tts_config=SimpleNamespace(device=device),
+                                         load_gpt_model=load, load_sovits_model=load)
+                cuda = SimpleNamespace(mem_get_info=Mock(return_value=(2 * 1024 ** 3, 4 * 1024 ** 3)))
+                preload_primary_models(engine, root, cuda)
+                self.assertEqual([entry.args[0] for entry in load.call_args_list],
+                                 [str(root / DEFAULT_GPT_CKPT), str(root / DEFAULT_SOVITS_PTH)])
+                if kind == "cpu":
+                    cuda.mem_get_info.assert_not_called()
+
+    def test_prompt_hint_uses_file_revision_and_migrates_legacy_features_without_reencoding(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            reference = root / "reference.wav"
+            reference.write_bytes(b"reference")
+            hint = json.dumps([str(reference), " 一条台词。 "])
+            label = prompt_cache_label(str(reference), "一条台词。")
+            legacy = root / (64 * "a" + ".safetensors")
+            current = legacy.with_name(f"{label}-{legacy.name}")
+            legacy.write_bytes(b"existing")
+            store = ReferenceFeatureStore(root, "test")
+            self.assertTrue(initial_prompt_uncached(root, hint))
+            with patch.dict(globals(), {"load_features": lambda data: {"prompt": Mock(numel=lambda: len(data))}}):
+                self.assertIsNotNone(store.read(current, ("prompt",), fallback=legacy))
+            self.assertEqual(current.read_bytes(), b"existing")
+            self.assertFalse(legacy.exists())
+            self.assertFalse(initial_prompt_uncached(root, hint))
+            self.assertTrue(initial_prompt_uncached(root, json.dumps([str(reference), "另一条台词。"])))
+            reference.write_bytes(b"updated reference")
+            self.assertTrue(initial_prompt_uncached(root, hint))
+            self.assertFalse(initial_prompt_uncached(root, '{"invalid": true}'))
+
+    def test_lazy_featurizer_package_keeps_existing_reference_cache_keys(self):
+        runtime = RuntimeTTS()
+        runtime.tts_config = SimpleNamespace(device="cuda:0", dtype="float16")
+        runtime.cnhubert_path = Path("hubert")
+        runtime.default_sovits_path = Path("sovits.pth")
+        runtime.sv_path = Path("speaker.ckpt")
+        torch_version = SimpleNamespace(__version__="2.10.0", version=SimpleNamespace(cuda="12.6"))
+        signatures = []
+        for lite_version in ("0.4.7", "0.4.7+dsh.1", "0.4.8"):
+            with patch.dict(globals(), {"torch": torch_version,
+                                        "version": lambda name: lite_version if name == "gsv-tts-lite" else "1"}):
+                runtime.enable_reference_cache("unused")
+                signatures.append(runtime.reference_features.signature)
+        self.assertEqual(signatures[0], signatures[1])
+        self.assertNotEqual(signatures[0], signatures[2])
+
+    def test_short_clause_minimum_does_not_affect_normal_decoding_after_cancel(self):
+        class Decoder:
+            def infer_stream(self, **options):
+                yield options.get("initial_suppression_steps", 10)
+
+            def infer(self, **options):
+                return options.get("initial_suppression_steps", 10)
+
+        decoder = Decoder()
+        runtime = RuntimeTTS()
+        runtime.gpt_models = {"default": SimpleNamespace(t2s_model=decoder)}
+        runtime.infer_stream = lambda **options: decoder.infer_stream(**options)
+        with closing(runtime.infer_short_clause(minimum_tokens=24)) as clips:
+            self.assertEqual(next(clips), 24)
+        self.assertNotIn("infer_stream", vars(decoder))
+        self.assertEqual(list(runtime.infer_stream()), [10])
+        runtime.infer = lambda **options: decoder.infer(**options)
+        self.assertEqual(list(runtime.infer_short_clause(minimum_tokens=24, whole_audio=True)), [24])
+        self.assertNotIn("infer", vars(decoder))
+        self.assertEqual(runtime.infer(), 10)
+
+    def test_interrupted_stream_does_not_crossfade_the_next_speakers_first_syllable(self):
+        runtime = RuntimeTTS()
+        encoder = SimpleNamespace(y_overlap=None)
+        runtime.sovits_models = {"active": SimpleNamespace(vq_model=SimpleNamespace(enc_p=encoder)),
+                                 "other": SimpleNamespace()}
+
+        def synthesize(text):
+            self.assertIsNone(encoder.y_overlap)
+            encoder.y_overlap = text
+            yield text
+            self.assertEqual(encoder.y_overlap, text)
+            if text == "error":
+                raise RuntimeError("decode failed")
+            yield text
+            encoder.y_overlap = None
+
+        with patch.object(TTS, "infer_stream", staticmethod(synthesize), create=True):
+            with closing(runtime.infer_stream(text="first speaker")) as clips:
+                self.assertEqual(next(clips), "first speaker")
+                self.assertEqual(encoder.y_overlap, "first speaker")
+            self.assertIsNone(encoder.y_overlap)
+            with self.assertRaisesRegex(RuntimeError, "decode failed"):
+                list(runtime.infer_stream(text="error"))
+            self.assertIsNone(encoder.y_overlap)
+            self.assertEqual(list(runtime.infer_stream(text="听")), ["听", "听"])
+
+    def test_quiet_opening_is_kept_even_when_the_end_of_the_clip_is_loud(self):
+        runtime = RuntimeTTS()
+        samples = Mock()
+        samples.numel.return_value = 72960
+        samples.__getitem__ = Mock(return_value=samples)
+        samples.abs.return_value.max.return_value.item.return_value = 0.05
+        runtime.trim_audio = Mock(side_effect=[64000, 1100])
+        self.assertEqual(runtime._find_head_threshold_offsets(samples), 1100)
+        self.assertEqual([call.args[1] for call in runtime.trim_audio.call_args_list], [0.02, 0.002])
+        runtime.trim_audio = Mock(return_value=0)
+        self.assertEqual(runtime._find_head_threshold_offsets(samples), 0)
+        self.assertEqual(runtime.trim_audio.call_count, 1)
+        samples.abs.return_value.max.return_value.item.return_value = 0.001
+        runtime.trim_audio = Mock(return_value=64000)
+        self.assertEqual(runtime._find_head_threshold_offsets(samples), 64000)
+        self.assertEqual(runtime.trim_audio.call_count, 1)
+
+    def test_disk_features_invalidate_on_audio_text_or_model_changes_and_recover_corruption(self):
+        class Tensor:
+            def numel(self):
+                return 1
+
+            def element_size(self):
+                return 4
+
+            def detach(self):
+                return self
+
+            cpu = contiguous = detach
+
+        values = {"prompt": Tensor()}
+
+        def decode(data):
+            if data != b"tensor":
+                raise SafetensorError("Bad cache payload")
+            return values
+
+        with TemporaryDirectory() as root:
+            cache = Path(root, "cache")
+            ref = Path(root, "reference.wav")
+            model = Path(root, "model.pth")
+            ref.write_bytes(b"first")
+            model.write_bytes(b"weights")
+            running_model = ReferenceFeatureStore(cache, "live-model", (model,))
+            store = ReferenceFeatureStore(cache, "test-version")
+            key = store.key("prompt", ref, model, "hello", "auto")
+            with patch.dict(globals(), load_features=decode, save_features=lambda tensors: b"tensor"):
+                store.write(key, values)
+                reopened = ReferenceFeatureStore(cache, "test-version")
+                self.assertEqual(reopened.read(key, ("prompt",)), values)
+                key.write_bytes(b"broken")
+                self.assertIsNone(reopened.read(key, ("prompt",)))
+                reopened.write(key, values)
+                self.assertEqual(reopened.read(key, ("prompt",)), values)
+                changed_prompt = reopened.key("prompt", ref, model, "new prompt", "auto")
+                self.assertNotEqual(changed_prompt, key)
+                self.assertIsNone(reopened.read(changed_prompt, ("prompt",)))
+                ref.write_bytes(b"second")
+                changed_ref = reopened.key("prompt", ref, model, "hello", "auto")
+                self.assertNotEqual(changed_ref, key)
+                model.write_bytes(b"new weights")
+                changed_model = reopened.key("prompt", ref, model, "hello", "auto")
+                self.assertNotEqual(changed_model, changed_ref)
+                self.assertIsNone(running_model.key("prompt", ref, model, "hello", "auto"))
+                reopened.max_files = 2
+                abandoned = cache / ".dsh-ref-interrupted.tmp"
+                abandoned.touch()
+                os.utime(abandoned, (1, 1))
+                os.utime(key, (1, 1))
+                reopened.write(changed_ref, values)
+                reopened.write(changed_model, values)
+                self.assertEqual(set(cache.glob("*.safetensors")), {changed_ref, changed_model})
+                self.assertEqual(list(cache.glob("*.tmp")), [])
+
+    def test_cuda_allocator_reuses_small_cache_with_device_headroom(self):
+        mib = 1024 ** 2
+        for kind, retain, free_mib, cached_mib, should_clear in [
+            ("cpu", False, None, 0, True), ("cuda", False, 8192, 0, True),
+            ("cuda", True, 8192, 400, False), ("cuda", True, 8192, 512, True),
+            ("cuda", True, 2500, 400, True), ("cuda", True, None, 400, True),
+        ]:
+            with self.subTest(kind=kind, retain=retain, free_mib=free_mib, cached_mib=cached_mib):
+                runtime = RuntimeTTS()
+                runtime.tts_config = SimpleNamespace(device=SimpleNamespace(type=kind))
+                runtime.always_load_sv = runtime.always_load_cnhubert = retain
+                runtime.cleanup = Mock()
+                cuda = Mock()
+                cuda.memory_reserved.return_value = (600 + cached_mib) * mib
+                cuda.memory_allocated.return_value = 600 * mib
+                if free_mib is None:
+                    cuda.mem_get_info.side_effect = RuntimeError("Memory info unavailable")
+                else:
+                    cuda.mem_get_info.return_value = (free_mib * mib, 11 * 1024 * mib)
+                with patch.dict(globals(), torch=SimpleNamespace(cuda=cuda)):
+                    runtime._empty_cache()
+                self.assertEqual(runtime.cleanup.call_count, int(should_clear))
+                if kind != "cuda" or not retain:
+                    cuda.mem_get_info.assert_not_called()
+
+    def test_reference_encoders_stay_loaded_only_with_enough_cuda_headroom(self):
+        for kind, gib, expected in [("cpu", None, False), ("cuda", 3, False), ("cuda", 7, True),
+                                    ("cuda", None, False)]:
+            with self.subTest(kind=kind, gib=gib):
+                device = SimpleNamespace(type=kind)
+                engine = SimpleNamespace(tts_config=SimpleNamespace(device=device),
+                                         always_load_sv=False, always_load_cnhubert=False)
+                get_memory = Mock()
+                if gib is None:
+                    get_memory.side_effect = RuntimeError("Memory info unavailable")
+                else:
+                    get_memory.return_value = (gib * 1024 ** 3, 8 * 1024 ** 3)
+                retain_reference_encoders(engine, SimpleNamespace(mem_get_info=get_memory))
+                if kind == "cpu":
+                    get_memory.assert_not_called()
+                else:
+                    get_memory.assert_called_once_with(device)
+                self.assertEqual(engine.always_load_sv, expected)
+                self.assertEqual(engine.always_load_cnhubert, expected)
+
+    def test_maps_unsupported_chinese_detections_before_the_segmenter_drops_them(self):
+        labels = {
+            "河里那团暗影靠近岸边": "wuu", "我哋聽日一齊去飲茶": "yue",
+            "靠近了": "zh", "Open Hall": "en", "まもなく": "ja", "안녕": "ko",
+            "Bonjour": "fr", "unrelated": "wuu",
+        }
+
+        class Segmenter:
+            _lang_classify = staticmethod(labels.__getitem__)
+            _is_chinese = staticmethod(lambda value: any("\u4e00" <= char <= "\u9fff" for char in value))
+
+        install_chinese_language_aliases(Segmenter)
+        actual = {value: Segmenter._lang_classify(value) for value in labels}
+        self.assertEqual(actual, {**labels, "河里那团暗影靠近岸边": "zh", "我哋聽日一齊去飲茶": "zh"})
+
     def test_startup_finds_examples_in_checkout(self):
         with TemporaryDirectory() as root:
             examples = Path(root, "engine-source", "examples")
@@ -83,6 +367,57 @@ class InferenceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(engine.prompt_audio_cache[str(first)], "edited")
             self.assertEqual(engine.spk_audio_cache[str(second)], "feature")
             self.assertEqual(engine.calls, [])
+
+    async def test_fused_references_batch_only_missing_paths_for_warmup_and_inference(self):
+        with TemporaryDirectory() as root:
+            paths = [str(Path(root, name + ".wav")) for name in ("a", "b", "c")]
+            for path in paths:
+                Path(path).touch()
+            voice = dict(zip(paths, (0.2, 0.3, 0.5)))
+            line = request(text="next", speaker=voice)
+            for warmup_first in (False, True):
+                with self.subTest(warmup=warmup_first):
+                    engine = StubEngine()
+                    engine.sovits_models = {"default": object()}
+                    batches = []
+
+                    def cache(*missing):
+                        batches.append(missing)
+                        engine.spk_audio_cache.update(dict.fromkeys(missing, "feature"))
+
+                    engine.cache_spk_audio = cache
+                    runtime = LiteInference(engine)
+                    if warmup_first:
+                        self.assertTrue(runtime.warmup(line))
+                        self.assertEqual(engine.calls, [])
+                    self.assertEqual([clip.index async for clip in runtime.stream(line, "reference")], [0])
+                    self.assertEqual(engine.calls[0]["spk_audio_path"], voice)
+                    self.assertEqual(batches, [tuple(paths)])
+                    self.assertTrue(runtime.warmup(line))
+                    self.assertEqual(batches, [tuple(paths)])
+                    Path(paths[1]).write_bytes(b"updated" if warmup_first else b"edit")
+                    self.assertEqual([clip.index async for clip in runtime.stream(line, "reference")], [0])
+                    self.assertEqual(batches, [tuple(paths), (paths[1],)])
+
+    def test_fused_reference_batch_restores_disk_hits_and_encodes_other_paths_together(self):
+        with TemporaryDirectory() as root:
+            paths = [str(Path(root, name + ".wav")) for name in ("a", "b", "c")]
+            model = str(Path(root, "model.pth"))
+            for path in [*paths, model]:
+                Path(path).touch()
+            engine = RuntimeTTS()
+            engine.sovits_models = {model: object()}
+            engine.tts_config = SimpleNamespace(device="cpu")
+            engine.spk_audio_cache, engine.prompt_audio_cache = {}, {}
+            store = engine.reference_features = ReferenceFeatureStore(root, "test")
+            store.key("speaker", paths[0], model).write_bytes(b"cached")
+            features = {key: SimpleNamespace(ndim=dims, numel=lambda: 1, is_floating_point=lambda: True,
+                                              to=lambda device: "restored") for key, dims in (("ge", 3), ("sv_emb", 2))}
+            with patch.dict(globals(), load_features=lambda data: features), patch.object(TTS, "cache_spk_audio", create=True) as encode:
+                runtime = LiteInference(engine)
+                runtime.prepare(request(speaker=dict.fromkeys(paths, 1)), "reference")
+                encode.assert_called_once_with(*paths[1:], sovits_model=model)
+                self.assertEqual(engine.spk_audio_cache[paths[0]]["ge"][model], "restored")
 
     async def test_cancel_releases_worker_without_finishing_remaining_chunks(self):
         engine = StubEngine()
@@ -119,6 +454,62 @@ class InferenceTests(unittest.IsolatedAsyncioTestCase):
 
         engine.infer_stream = infer
         runtime = LiteInference(engine)
-        actual = [clip.index async for clip in runtime.stream(request(text="next"), "reference")]
+        actual = [clip.index async for clip in runtime.stream(request(text="林乔说："), "reference")]
         self.assertEqual(actual, [-2, 0])
         self.assertEqual(attempts, 2)
+        self.assertEqual(engine.calls[0]["text"], "林乔说。")
+        self.assertEqual(engine.calls[0]["stream_mode"], "sentence")
+        self.assertFalse(engine.calls[0]["boost_first_chunk"])
+
+    async def test_silent_mandarin_passage_retries_the_same_text_and_voice(self):
+        text = "雨已经停了。灯笼放在门口，林乔接着说："
+        engine = StubEngine()
+        whole_calls = []
+
+        def silent(**options):
+            engine.calls.append(options)
+            yield SimpleNamespace(index=-1, audio_data=Samples([0]))
+
+        def whole(**options):
+            whole_calls.append(options)
+            yield SimpleNamespace(index=1, audio_data=Samples([1]))
+
+        engine.infer_stream = silent
+        engine.infer_short_clause = whole
+        runtime = LiteInference(engine)
+        actual = [clip.index async for clip in runtime.stream(request(text=text, speaker="same-voice.wav"), "reference")]
+        self.assertEqual(actual, [1])
+        self.assertEqual([call["text"] for call in engine.calls], [text, text, f"<zh>{text}</zh>"])
+        self.assertEqual(whole_calls[0]["text"], text)
+        self.assertEqual(whole_calls[0]["spk_audio_path"], "same-voice.wav")
+        self.assertEqual(whole_calls[0]["text_language"], "zh")
+        self.assertTrue(whole_calls[0]["whole_audio"])
+
+        mixed = "雨停了，Lucy 接着说："
+        actual = [clip.index async for clip in runtime.stream(request(text=mixed), "reference")]
+        self.assertEqual(actual, [1])
+        self.assertEqual([call["text"] for call in engine.calls[-2:]], [mixed, mixed])
+        self.assertEqual(len(whole_calls), 2)
+        self.assertEqual(whole_calls[1]["text"], mixed)
+        self.assertEqual(whole_calls[1]["text_language"], "auto")
+
+    async def test_silent_short_tag_recovers_with_longer_semantic_sequence(self):
+        engine = StubEngine()
+        attempts = []
+
+        def infer(**options):
+            attempts.append(options)
+            yield SimpleNamespace(index=len(attempts), audio_data=Samples([int(options.get("minimum_tokens") == 48)]))
+
+        engine.infer_stream = infer
+        engine.infer_short_clause = infer
+        runtime = LiteInference(engine)
+        actual = [clip.index async for clip in runtime.stream(request(text="陆川回答：", noise=0.45), "reference")]
+        self.assertEqual(actual, [8])
+        self.assertEqual([attempt["minimum_tokens"] for attempt in attempts[-2:]], [44, 48])
+        for attempt in attempts[-2:]:
+            self.assertEqual(attempt["text"], "陆川回答。")
+            self.assertEqual(attempt["spk_audio_path"], "speaker.wav")
+            self.assertEqual(attempt["prompt_audio_text"], "reference")
+            self.assertEqual(attempt["noise_scale"], 0.45)
+            self.assertTrue(attempt["whole_audio"])

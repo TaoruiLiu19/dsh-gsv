@@ -1,6 +1,8 @@
 // 4.0.0 Provider 单测：EdgeProvider（MP3 透传/精选音色/分层健康退避）+ TTSService 分发（.mp3/.wav 落盘）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { EdgeTTS } from 'node-edge-tts';
 import { EdgeProvider } from '../lib/providers/edge.js';
 import { TTSService } from '../lib/tts.service.js';
 import { AudioStore } from '../lib/audio-store.js';
@@ -46,6 +48,21 @@ test('EdgeProvider.stream：provider=edge 但默认音色是本地预设名时�
   const ep = new EdgeProvider({ Communicate: Capturing, listVoices: async () => [] });
   for await (const _ of ep.stream('你好', '拉菲')) { /* consume */ }
   assert.equal(usedVoice, 'zh-CN-XiaoxiaoNeural');
+});
+
+test('EdgeProvider.stream：连接无音频进度时按单次限时关闭连接', { timeout: 2000 }, async t => {
+  let closed = 0;
+  const socket = Object.assign(new EventEmitter(), {
+    readyState: 1,
+    send() {},
+    terminate() { closed++; this.emit('close'); },
+  });
+  t.mock.method(EdgeTTS.prototype, '_connectWebSocket', async () => socket);
+  const provider = new EdgeProvider();
+  await assert.rejects(async () => {
+    for await (const _ of provider.stream('先等一下。', 'zh-CN-YunxiNeural', undefined, 80)) assert.fail('The stalled socket should not yield audio');
+  }, /Timed out waiting for Edge TTS/u);
+  assert.equal(closed, 1);
 });
 
 test('EdgeProvider.listVoices：精选序优先 + zh-CN/en 兜底，日/韩等小众被过滤；中文音色显示官方中文名', async () => {
@@ -229,9 +246,43 @@ test('GsvProvider：无 speakerMix / noiseScale 时保持旧行为（单路径�
     }
     assert.equal(stub.captured[0].speaker_audio, 'a.wav');
     assert.ok(!('noise_scale' in stub.captured[0]), '未配置时不应发送该字段，避免改变既有用户行为');
+    assert.equal(stub.captured[0].stream_chunk, 25);
+    assert.equal(stub.captured[0].boost_first_chunk, undefined);
+    for await (const _chunk of provider.streamWithPreset('小说台词。', voice, undefined, { narration: true })) {
+      // 排空
+    }
+    assert.equal(stub.captured[1].stream_chunk, 75);
+    assert.equal(stub.captured[1].boost_first_chunk, false);
   } finally {
     stub.restore();
   }
+});
+
+test('GSV 角色预热串行准备参考音频，不发起合成', async t => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const deadlines = t.mock.method(AbortSignal, 'timeout', timeout);
+  const calls = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return Response.json({ ok: calls.length === 1 });
+  };
+  const audio = new AudioStore(undefined, 'gsv-cast-warmup-test');
+  const config = { ...baseConfig, provider: 'gsv', apiUrl: 'http://127.0.0.1:18880' };
+  const tts = new TTSService(() => config, audio);
+  const voices = ['first', 'second'].map(name => ({
+    name, speakerAudioPath: name + '.wav', promptAudioPath: name + '.wav', promptText: name,
+  }));
+  try {
+    const warmed = await tts.warmupNarrationVoices(voices, config, new AbortController().signal);
+    assert.ok(deadlines.mock.calls.some(call => call.arguments[0] === 60_000));
+    assert.deepEqual(warmed.map(({ voice, ok }) => [voice, ok]), [['first', true], ['second', false]]);
+    assert.deepEqual(calls.map(({ url, body }) => [url, body.speaker_audio, body.prompt_text]),
+      [['http://127.0.0.1:18880/warmup', 'first.wav', 'first'], ['http://127.0.0.1:18880/warmup', 'second.wav', 'second']]);
+    assert.ok(calls.every(({ body }) => !('text' in body)));
+    await assert.rejects(tts.warmupNarrationVoices(voices, config, AbortSignal.abort()), /aborted/i);
+    assert.equal(calls.length, 2);
+  } finally { globalThis.fetch = original; audio.dispose(); }
 });
 
 test('GsvProvider：融合权重归一化，非法权重与越界 noiseScale 被丢弃', async () => {

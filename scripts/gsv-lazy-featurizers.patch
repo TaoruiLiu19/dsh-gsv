@@ -1,0 +1,66 @@
+diff --git a/gsv_tts/GPT_SoVITS/Featurizer/cnhubert.py b/gsv_tts/GPT_SoVITS/Featurizer/cnhubert.py
+--- a/gsv_tts/GPT_SoVITS/Featurizer/cnhubert.py
++++ b/gsv_tts/GPT_SoVITS/Featurizer/cnhubert.py
+@@ -6,11 +6,6 @@ import logging
+ 
+ logging.getLogger("numba").setLevel(logging.WARNING)
+ 
+-from transformers import (
+-    Wav2Vec2FeatureExtractor,
+-    HubertModel,
+-)
+-
+ import torch.nn as nn
+ from ...Config import Config
+ 
+@@ -18,6 +13,8 @@ from ...Config import Config
+ class CNHubert(nn.Module):
+     def __init__(self, base_path, tts_config: Config):
+         super().__init__()
++        from transformers import HubertModel, Wav2Vec2FeatureExtractor
++
+         # 明确指定 dtype，确保 MPS 设备使用 float32
+         self.model = HubertModel.from_pretrained(base_path, local_files_only=True, torch_dtype=tts_config.dtype)
+         self.feature_extractor = Wav2Vec2FeatureExtractor.from_pretrained(base_path, local_files_only=True)
+diff --git a/gsv_tts/GPT_SoVITS/Featurizer/cnroberta.py b/gsv_tts/GPT_SoVITS/Featurizer/cnroberta.py
+--- a/gsv_tts/GPT_SoVITS/Featurizer/cnroberta.py
++++ b/gsv_tts/GPT_SoVITS/Featurizer/cnroberta.py
+@@ -3,7 +3,6 @@ import torch
+ import torch.nn as nn
+ import numpy as np
+ from ...Config import Config
+-from transformers import AutoModelForMaskedLM, AutoTokenizer
+ from typing import List
+ from pathlib import Path
+ 
+@@ -24,7 +23,8 @@ class CNRobertaONNX(nn.Module):
+         super().__init__()
+         self.tts_config = tts_config
+         self.base_path = Path(base_path) if isinstance(base_path, str) else base_path
+-        
++        from transformers import AutoTokenizer
++
+         self.tokenizer = AutoTokenizer.from_pretrained(str(self.base_path))
+         self.session = None
+         self._create_session()
+@@ -120,6 +120,8 @@ class CNRoberta(nn.Module):
+         if self.use_onnx:
+             self.model = CNRobertaONNX(base_path, tts_config)
+         else:
++            from transformers import AutoModelForMaskedLM, AutoTokenizer
++
+             self.tokenizer = AutoTokenizer.from_pretrained(base_path)
+             self.bert_model = AutoModelForMaskedLM.from_pretrained(base_path)
+             self.bert_model.eval()
+diff --git a/pyproject.toml b/pyproject.toml
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
+ 
+ [project]
+ name = "gsv-tts-lite"
+-version = "0.4.7"
++version = "0.4.7+dsh.1"
+ authors = [
+   { name="mahir0", email="2370950583@qq.com" },
+ ]

@@ -17,6 +17,8 @@ export interface VoicePreset {
   source?: 'user' | 'registry';
 }
 
+export type GsvPromptReference = Pick<VoicePreset, 'promptAudioPath' | 'promptText'>;
+
 export interface Config {
   apiUrl: string;
   voices: VoicePreset[];
@@ -45,7 +47,8 @@ export interface Config {
   customModel: string;
   customKeyRef: string;
   customInstructions: string;
-  customFormat: 'pcm' | 'wav';
+  customFormat: 'pcm' | 'wav' | 'mp3';
+  customNarrationConcurrency: number;
   gsvSpeed: number;
   gsvModelManifest: string;
   deepseekAutoCharsPerDay: number | null;

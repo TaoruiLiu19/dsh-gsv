@@ -14,7 +14,7 @@ interface EdgeCommunicateLike {
 }
 
 interface EdgeCommunicateCtor {
-  new (text: string, options?: { voice?: string; signal?: AbortSignal }): EdgeCommunicateLike;
+  new (text: string, options?: { voice?: string; signal?: AbortSignal; timeoutMs?: number }): EdgeCommunicateLike;
 }
 
 /** Edge 合法音色 id 形如 zh-CN-XiaoxiaoNeural / zh-CN-liaoning-XiaobeiNeural。 */
@@ -36,7 +36,7 @@ export interface EdgeLib {
  * 合成改走 node-edge-tts（新端点 + 握手失败会 reject），音色列表仍用原库。
  */
 class NodeEdgeCommunicate implements EdgeCommunicateLike {
-  constructor(private text: string, private options?: { voice?: string; signal?: AbortSignal }) {}
+  constructor(private text: string, private options?: { voice?: string; signal?: AbortSignal; timeoutMs?: number }) {}
 
   async *stream(): AsyncGenerator<EdgeStreamMessage, void, unknown> {
     const signal = this.options?.signal;
@@ -55,7 +55,7 @@ class NodeEdgeCommunicate implements EdgeCommunicateLike {
       }
     }({
       voice: this.options?.voice ?? 'zh-CN-XiaoxiaoNeural',
-      timeout: 30000,
+      timeout: this.options?.timeoutMs ?? 30000,
       saveSubtitles: true,
     });
     for await (const chunk of tts.streamAudio(this.text)) {
@@ -170,11 +170,11 @@ export class EdgeProvider implements TTSProvider {
     return out;
   }
 
-  async *stream(text: string, voice: string, signal?: AbortSignal): AsyncIterable<ProviderChunk> {
+  async *stream(text: string, voice: string, signal?: AbortSignal, timeoutMs?: number): AsyncIterable<ProviderChunk> {
     // 兼容旧配置：provider=edge 但 defaultVoice 还是本地音色名（如「拉菲」）。
     // 非法 id 会让 Edge 以 1007 关闭，这里回退到默认可用的晓晓。
     const voiceId = isValidVoiceId('edge', voice) ? voice : (defaultVoiceFor('edge') || EDGE_FALLBACK_VOICE);
-    const c = new this.lib.Communicate(text, { voice: voiceId, signal });
+    const c = new this.lib.Communicate(text, { voice: voiceId, signal, timeoutMs });
     const it = c.stream();
     try {
       while (true) {

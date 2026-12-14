@@ -4,10 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { copyFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { validateManifest, VoiceRegistryManager, fetchRetry, resolveBundledFile, MAX_FILE_BYTES, MAX_MANIFEST_BYTES } from '../lib/voice-registry.js';
+import { validateManifest, VoiceRegistryManager, fetchRetry, MAX_FILE_BYTES, MAX_MANIFEST_BYTES } from '../lib/voice-registry.js';
 import { VoiceManager } from '../lib/voice-manager.js';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -153,21 +154,46 @@ test('信任：远端清单 confirm 后完成安装并写回 id/source', async (
   assert.equal(vm.get('Test Voice').source, 'registry');
 });
 
-test('信任：包内离线清单（真实 docs/voices.json, trusted）免确认直落——本地素材离线安装成功', async () => {
+// Exercise the compiled registry against a disposable catalog. Neither the
+// release archive nor the source zip needs to redistribute the speaker recordings.
+async function registryFixture(local) {
+  const dir = freshInstallDir();
+  const lib = join(dir, 'lib');
+  const voices = join(dir, 'docs', 'voices');
+  mkdirSync(lib, { recursive: true });
+  mkdirSync(voices, { recursive: true });
+  const fixture = join(lib, 'voice-registry.mjs');
+  copyFileSync(new URL('../lib/voice-registry.js', import.meta.url), fixture);
+  writeFileSync(join(dir, 'docs', 'voices.json'), JSON.stringify(makeManifest([makePkg()])));
+  if (local) {
+    writeFileSync(join(voices, 's.wav'), speakerData);
+    writeFileSync(join(voices, 'p.ogg'), promptData);
+  }
+  return import(pathToFileURL(fixture).href);
+}
+
+test('信任：随包清单缺少本地录音时按需获取并按清单校验，不重复确认', async () => {
+  const { VoiceRegistryManager, resolveBundledFile } = await registryFixture(false);
+  assert.equal(resolveBundledFile(makePkg().speaker), null);
   const config = makeBaseConfig(freshInstallDir());
-  const writeLog = [];
-  const manifest = JSON.parse(readFileSync(new URL('../docs/voices.json', import.meta.url), 'utf8'));
-  assert.equal(manifest.trusted, true);
-  const mgr = makeManager({
-    config,
-    fetchers: {
-      fetchBinary: async () => { throw new Error('包内素材不应走网络下载'); },
-    },
-    writeLog,
+  const calls = [];
+  let corrupt = true;
+  const mgr = new VoiceRegistryManager({
+    getConfig: () => config,
+    writeConfig: async patch => Object.assign(config, patch),
+    fetchers: { fetchBinary: async url => {
+      calls.push(url);
+      return corrupt ? Buffer.from('corrupted') : url === makePkg().speaker ? speakerData : promptData;
+    } },
   });
-  const r = await mgr.install(manifest.voices[0].id, false);
-  assert.equal(r.needsConfirm, undefined, '包内可信清单不应需要确认');
-  assert.equal(r.ok, true, '包内素材应本地离线安装成功');
+  const failed = await mgr.install('test-voice', false);
+  assert.match(failed.message, /sha256/);
+  assert.equal(config.voices.length, 0);
+  corrupt = false;
+  const r = await mgr.install('test-voice', false);
+  assert.equal(r.needsConfirm, undefined);
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual(calls, [makePkg().speaker, makePkg().speaker, makePkg().prompt]);
   assert.equal(config.voices.length, 1);
 });
 
@@ -364,32 +390,28 @@ test('fetchRetry：连续失败抛回原错误；HTTP 4xx 不重试', async () =
   assert.equal(r.ok, false);
 });
 
-test('resolveBundledFile：包内素材 URL → 本地路径；未知文件 → null', () => {
-  const manifest = JSON.parse(readFileSync(new URL('../docs/voices.json', import.meta.url), 'utf8'));
-  const pkg = manifest.voices[0];
-  const p = resolveBundledFile(pkg.speaker);
-  assert.ok(p && existsSync(p), '包内素材应解析到本地文件');
+test('resolveBundledFile：本地素材解析到包内文件，其他名称不匹配', async () => {
+  const { resolveBundledFile } = await registryFixture(true);
+  const p = resolveBundledFile(makePkg().speaker);
+  assert.ok(p && existsSync(p));
   assert.equal(resolveBundledFile('https://example.com/nonexistent.mp3'), null);
 });
 
-test('包内素材离线安装：不触发任何下载（网络 TLS 故障也不影响）', async () => {
+test('包内素材离线安装不触发下载，保留两个预设文件', async () => {
+  const { VoiceRegistryManager } = await registryFixture(true);
   const config = makeBaseConfig(freshInstallDir());
   const writeLog = [];
   let downloadCalls = 0;
-  const mgr = makeManager({
-    config,
-    fetchers: {
-      fetchBinary: async () => { downloadCalls += 1; throw new Error('不应走网络下载'); },
-    },
-    writeLog,
+  const mgr = new VoiceRegistryManager({
+    getConfig: () => config,
+    writeConfig: async patch => { writeLog.push(patch); Object.assign(config, patch); },
+    fetchers: { fetchBinary: async () => { downloadCalls++; throw Error('不应走网络下载'); } },
   });
-  // 用真实包内清单的第一个音色（含本地素材）
-  const manifest = JSON.parse(readFileSync(new URL('../docs/voices.json', import.meta.url), 'utf8'));
-  const r = await mgr.install(manifest.voices[0].id, false);
+  const r = await mgr.install('test-voice', false);
   assert.equal(r.ok, true, r.message);
-  assert.equal(downloadCalls, 0, '包内素材必须零网络下载');
+  assert.equal(downloadCalls, 0);
   assert.equal(writeLog.length, 1);
   const voice = config.voices[0];
-  assert.ok(existsSync(voice.speakerAudioPath), 'speaker 应落盘');
-  assert.ok(existsSync(voice.promptAudioPath), 'prompt 应落盘');
+  assert.deepEqual(readFileSync(voice.speakerAudioPath), speakerData);
+  assert.deepEqual(readFileSync(voice.promptAudioPath), promptData);
 });

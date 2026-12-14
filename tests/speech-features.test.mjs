@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -39,6 +39,18 @@ test('实时朗读先发完整正文句，忽略推理和代码，重试撤销�
   assert.ok(queue.items[0].seq > first.seq);
 });
 
+test('实时朗读等到英文称谓后的句子完成再提交合成', () => {
+  const config = snapshotConfig({ autoPlay: true, liveReply: true });
+  const queue = new LiveSpeechQueue();
+  queue.accept({ type: 'start', attemptId: 'english' }, config);
+  const chunk = text => queue.accept({ type: 'chunk', attemptId: 'english', chunk: { type: 'text-delta', text } }, config);
+  chunk('Mr.');
+  chunk(' Smith will wait');
+  assert.equal(queue.items.length, 0);
+  chunk('. Please be quick.');
+  assert.deepEqual(queue.items.map(item => item.text.trim()), ['Mr. Smith will wait.', 'Please be quick.']);
+});
+
 test('兼容接口沿用 PCM 解码，使用独立的模型、指令和凭据', async () => {
   const config = snapshotConfig({ provider: 'custom', customBaseUrl: 'http://127.0.0.1:8880/v1',
     customInstructions: '温和', customModel: 'kokoro', customKeyRef: 'TEST_SPEECH' });
@@ -55,6 +67,73 @@ test('兼容接口沿用 PCM 解码，使用独立的模型、指令和凭据', 
   assert.deepEqual(seen[0].body, { model: 'kokoro', voice: 'af_sarah', input: '试播',
     response_format: 'pcm', instructions: '温和' });
   assert.equal(chunks[0].sampleRate, 24000);
+});
+
+test('兼容音色目录支持 Kokoro 的两种格式，并沿用合成的地址和凭据', async () => {
+  const config = snapshotConfig({ provider: 'custom', customBaseUrl: 'http://127.0.0.1:8880/v1/audio/speech/',
+    customKeyRef: 'TEST_SPEECH', defaultVoice: 'fallback' });
+  const provider = new CustomSpeechProvider(() => config, () => ({
+    async resolve(name) { assert.equal(name, 'TEST_SPEECH'); return { value: 'fixture-token' }; },
+  }), async (url, init) => {
+    assert.equal(String(url), 'http://127.0.0.1:8880/v1/audio/voices');
+    assert.equal(init.method, 'GET');
+    assert.equal(init.headers.Authorization, 'Bearer fixture-token');
+    assert.equal(init.redirect, 'error');
+    return Response.json({ voices: [{ id: 'zf_xiaoxiao', name: '晓晓' }, 'zm_yunxi',
+      { id: 'narrator', name: 'Narrator', gender: 'Female', locale: 'en-US' }, 'zm_yunxi', { id: 'bad\nvoice' }] });
+  });
+  assert.deepEqual(await provider.listVoices(), [
+    { id: 'zf_xiaoxiao', name: '晓晓', gender: 'Female', locale: 'zh-CN' },
+    { id: 'zm_yunxi', name: 'zm_yunxi', gender: 'Male', locale: 'zh-CN' },
+    { id: 'narrator', name: 'Narrator', gender: 'Female', locale: 'en-US' },
+  ]);
+  for (const handle of [() => new Response(null, { status: 404 }), () => new Response('not json'),
+    () => new Response(' '.repeat(128 * 1024 + 1))]) {
+    assert.deepEqual(await new CustomSpeechProvider(() => ({ ...config, customKeyRef: '' }), undefined, async () => handle()).listVoices(),
+      [{ id: 'fallback', name: 'fallback', gender: '', locale: '' }]);
+  }
+});
+
+test('兼容接口边收边解码 MP3，支持未声明媒体类型并可取消响应', async () => {
+  const mp3 = await readFile(new URL('../docs/images/welcome-zh-cn.mp3', import.meta.url));
+  const config = snapshotConfig({ provider: 'custom', customBaseUrl: 'http://127.0.0.1:8880/v1', customFormat: 'mp3' });
+  const controller = new AbortController();
+  let cancelled = false;
+  const provider = new CustomSpeechProvider(() => config, undefined, async (_url, init) => {
+    assert.equal(JSON.parse(init.body).response_format, 'mp3');
+    return new Response(new ReadableStream({
+      start(stream) { stream.enqueue(mp3.subarray(0, Math.ceil(mp3.length / 2))); },
+      cancel() { cancelled = true; },
+    }), { headers: { 'Content-Type': 'application/octet-stream' } });
+  });
+  const speech = provider.stream('试听', 'fixture-voice', AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]));
+  const first = await speech.next();
+  assert.equal(first.value.mime, 'audio/pcm-s16');
+  assert.equal(first.value.sampleRate, 24000);
+  assert.ok(first.value.data.length > 0);
+  controller.abort();
+  await assert.rejects(speech.next(), { name: 'AbortError' });
+  assert.equal(cancelled, true);
+});
+
+test('兼容接口可识别服务实际返回的 MP3，并按顺序解码跨包的编码帧', async () => {
+  const bytes = await readFile(new URL('../docs/images/welcome-zh-cn.mp3', import.meta.url));
+  const config = snapshotConfig({ provider: 'custom', customBaseUrl: 'http://127.0.0.1:8880/v1' });
+  const make = (size, content = bytes) => new CustomSpeechProvider(() => config, undefined, async (_url, init) => {
+    assert.equal(JSON.parse(init.body).response_format, 'pcm');
+    return new Response(new ReadableStream({
+      start(stream) {
+        for (let offset = 0; offset < content.length; offset += size) stream.enqueue(content.subarray(offset, offset + size));
+        stream.close();
+      },
+    }), { headers: { 'Content-Type': 'audio/mpeg; charset=binary' } });
+  });
+  const streams = await Promise.all([make(bytes.length), make(311)].map(provider => Array.fromAsync(provider.stream('试听', 'demo'))));
+  const wave = streams.map(chunks => Buffer.concat(chunks.map(chunk => chunk.data)));
+  assert.ok(wave[0].length > 24000);
+  assert.deepEqual(wave[0], wave[1]);
+  const corrupt = make(3, Buffer.from('not audio')).stream('试听', 'demo');
+  await assert.rejects(Array.fromAsync(corrupt), /可解码的 MP3|无法解码/u);
 });
 
 test('完整流式播放生成可复用下载，预算只在新 DeepSeek 请求前扣记', async t => {

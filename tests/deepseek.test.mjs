@@ -147,6 +147,91 @@ test('health：用 GET /models 免费探活（不合成音频、不花钱）', a
   assert.equal(calls[0].auth, 'Bearer sk-test');
 });
 
+test('DeepSeek 账号登录只为合成地址授权，免费检查和手填 Key 保持独立', async () => {
+  const baseUrl = 'https://voice.example/v1/';
+  const endpoint = 'https://voice.example/v1/tools/tts';
+  const fetchImpl = fakeFetch();
+  const lookups = [];
+  let settings = cfg({ deepseekApiKey: '', deepseekApiKeyEnv: 'DEEPSEEK_API_KEY' });
+  const accountAuth = {
+    candidates(request) {
+      lookups.push(['configured', request]);
+      return [{ configured: async () => true }];
+    },
+    async authorize(request) {
+      lookups.push(['authorize', request]);
+      return { kind: 'account', endpoint, headers: { 'x-dsh-auth-token': 'fixture-account' } };
+    },
+  };
+  const provider = new DeepseekProvider({ getConfig: () => settings, fetchImpl, baseUrl, env: {}, accountAuth: () => accountAuth });
+  assert.deepEqual(await provider.describeCredential(), { configured: true, source: 'account' });
+  assert.equal((await provider.health()).available, true);
+  assert.match((await provider.checkCredential()).message, /本机检查/u);
+  assert.equal(fetchImpl.calls.length, 0);
+  assert.ok(lookups.every(([kind]) => kind === 'configured'));
+
+  const charged = [];
+  const accountSpeech = await provider.stream('交给我。', 'tide', undefined, settings, part => charged.push(part)).next();
+  assert.equal(accountSpeech.value.mime, 'audio/pcm-s16');
+  assert.deepEqual(lookups.at(-1), ['authorize', { consumer: 'dsh-gsv-tts', accepts: ['account'], billing: 'account',
+    destination: { url: endpoint } }]);
+  assert.deepEqual(charged, ['交给我。']);
+  assert.equal(fetchImpl.calls[0].url, endpoint);
+  assert.equal(fetchImpl.calls[0].headers['x-dsh-auth-token'], 'fixture-account');
+
+  const accountLookups = lookups.length;
+  settings = cfg({ deepseekApiKeyEnv: 'DEEPSEEK_API_KEY' });
+  await provider.stream('拿好了。', 'stella').next();
+  assert.equal(lookups.length, accountLookups);
+  assert.equal(fetchImpl.calls[1].headers.Authorization, 'Bearer sk-test');
+  assert.equal(fetchImpl.calls[1].headers['x-dsh-auth-token'], undefined);
+
+  for (const ref of ['', 'PRIVATE_VOICE_KEY']) {
+    settings = cfg({ deepseekApiKey: '', deepseekApiKeyEnv: ref });
+    await assert.rejects(provider.stream('没有可用凭据。', 'stella').next(), /未找到 DeepSeek 凭据/u);
+    assert.equal(lookups.length, accountLookups);
+  }
+});
+
+test('DeepSeek 账号授权目标不一致时拦截，退出登录能取消音频，401 通知授权服务', async () => {
+  const revoked = new AbortController();
+  const endpoint = 'https://api.deepseek.com/v1/tools/tts';
+  let authorizedUrl = 'https://another.example/v1/tools/tts';
+  let mode = 'stream';
+  let requests = 0;
+  let rejected = 0;
+  let cancelled = false;
+  const provider = new DeepseekProvider({
+    getConfig: () => cfg({ deepseekApiKey: '', deepseekApiKeyEnv: 'DEEPSEEK_API_KEY' }),
+    env: {},
+    accountAuth: () => ({
+      async authorize() {
+        return { kind: 'account', endpoint: authorizedUrl, headers: {}, revoked: mode === 'stream' ? revoked.signal : undefined,
+          reject: async () => { rejected++; } };
+      },
+    }),
+    async fetchImpl() {
+      requests++;
+      if (mode === 'expired') return new Response('', { status: 401 });
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array([1, 2])); },
+        cancel() { cancelled = true; },
+      }), { headers: { 'Content-Type': 'audio/pcm' } });
+    },
+  });
+  await assert.rejects(provider.stream('错误授权目标。', 'tide').next(), /地址不匹配/u);
+  assert.equal(requests, 0);
+  authorizedUrl = endpoint;
+  const audio = provider.stream('播到一半。', 'tide');
+  assert.equal((await audio.next()).value.mime, 'audio/pcm-s16');
+  revoked.abort();
+  await assert.rejects(audio.next(), /账号已退出/u);
+  assert.equal(cancelled, true);
+  mode = 'expired';
+  await assert.rejects(provider.stream('旧登录。', 'stella').next(), /授权失效/u);
+  assert.equal(rejected, 1);
+});
+
 test('health：401 → 不可用并提示 Key 无效；网关缺 /models（404）不误报', async () => {
   const bad = new DeepseekProvider({
     getConfig: cfg,

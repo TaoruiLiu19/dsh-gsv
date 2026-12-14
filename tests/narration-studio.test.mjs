@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { AudioStore } from '../lib/audio-store.js';
+import { snapshotConfig } from '../lib/config.js';
+import { NarrationTasks } from '../lib/narration-tasks.js';
+import { registerPlaybackRoutes } from '../lib/playback-routes.js';
+import { narrationScript } from '../lib/narration-page.js';
+
+async function workbench(t) {
+  const root = await mkdtemp(join(tmpdir(), 'gsv-preflight-'));
+  const audio = new AudioStore(undefined, 'studio', root);
+  const config = () => snapshotConfig({ provider: 'edge' });
+  const narration = new NarrationTasks(config, {}, audio);
+  const routes = new Map();
+  const dispose = [];
+  registerPlaybackRoutes({ effect(fn) { dispose.push(fn()); }, on() {}, connection: {
+    fetch: { register(r) { routes.set(r.path, r); } }
+  } }, { config, audio, narration });
+  t.after(async () => {
+    dispose.forEach(fn => fn());
+    await narration.dispose();
+    audio.dispose();
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  return async (path, data, init = {}) => {
+    const url = new URL('http://localhost/api/dsh-gsv-tts/narration/' + path);
+    const upload = typeof data === 'string';
+    return routes.get(url.pathname).fetch(new Request(url, data === undefined ? init : {
+      method: 'POST', headers: { 'Content-Type': upload ? 'application/octet-stream' : 'application/json' },
+      body: upload ? data : JSON.stringify(data),
+    }));
+  };
+}
+
+test('预览与草稿分配相同三声，预览不会生成、写入书库或返回引擎配置', async t => {
+  const request = await workbench(t);
+  const data = { source: '男生开口：“船快到了。”女生反问，“你确定吗？”', autoRoles: true };
+  const preview = await (await request('preview', data)).json();
+  assert.deepEqual(Object.keys(preview).sort(), ['cast', 'provider', 'script', 'sharedVoices', 'total']);
+  assert.equal(new Set(Object.values(preview.cast)).size, 3);
+  assert.deepEqual(await (await request('library')).json(), []);
+  const draft = await (await request('start', { ...data, draft: true })).json();
+  assert.deepEqual(preview.cast, draft.cast);
+  assert.equal(preview.total, draft.total);
+  assert.equal(draft.status, 'draft');
+  assert.equal((await (await request('library')).json()).length, 1);
+  const failed = await request('preview', { script: 'A | Hi\nB | ' });
+  assert.equal(failed.status, 400);
+  assert.match((await failed.json()).message, /第 2 行/u);
+});
+
+test('导入书籍可以只建草稿，所有章节等待用户确认', async t => {
+  const request = await workbench(t);
+  const book = await request('book/upload?name=test.txt&draft=1', '第一章 抵达\n船靠岸了。\n\n第二章 清晨\n雨停了。');
+  assert.equal(book.status, 202);
+  const created = await book.json();
+  const detail = await (await request('status?id=' + created.id)).json();
+  assert.deepEqual(detail.chapters.map(c => c.status), ['draft', 'draft']);
+  assert.equal(detail.ready, 0);
+});
+
+test('工作台脚本可解析，安装包内三声样片可直接播放', async t => {
+  assert.doesNotThrow(() => new Function(narrationScript));
+  const request = await workbench(t);
+  const sample = await request('demo.mp3');
+  assert.equal(sample.headers.get('content-type'), 'audio/mpeg');
+  const full = Buffer.from(await sample.arrayBuffer());
+  assert.ok(full.byteLength > 20000);
+  const seek = await request('demo.mp3', undefined, { headers: { Range: 'bytes=345-567' } });
+  assert.equal(seek.status, 206);
+  assert.equal(seek.headers.get('content-range'), 'bytes 345-567/' + full.length);
+  assert.deepEqual(Buffer.from(await seek.arrayBuffer()), full.subarray(345, 568));
+  const head = await request('cover.webp', undefined, { method: 'HEAD' });
+  const cover = await request('cover.webp');
+  assert.equal(head.headers.get('content-type'), 'image/webp');
+  assert.equal(head.body, null);
+  const bytes = Buffer.from(await cover.arrayBuffer());
+  assert.equal(Number(head.headers.get('content-length')), bytes.length);
+  assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+  assert.equal((await request('mark.svg')).headers.get('content-type'), 'image/svg+xml');
+});

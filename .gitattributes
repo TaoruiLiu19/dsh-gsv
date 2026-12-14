@@ -1,0 +1,4 @@
+# The marketplace catalog references these files separately. Keep the original
+# recordings out of source downloads as well as the npm distribution.
+/docs/voices/cn-changhenge-female.mp3 export-ignore
+/docs/voices/en-hebang.mp3 export-ignore
