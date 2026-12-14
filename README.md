@@ -2,9 +2,9 @@
   <img src="docs/images/readme-cover.webp" width="100%" alt="暮色中的渡口，摊开的书页变成一条船">
 </p>
 
-# dsh-gsv-tts：DSH 语音插件与有声书插件
+# dsh-gsv-tts：DeepSeek Harness 的语音插件与有声书插件
 
-**一个 DSH 语音插件，也是一个有声书插件。**
+**DeepSeek Harness（DSH）的语音插件，也是有声书插件。**
 
 它能把 DSH 的回复读出来；同一套语音，也能把整本书做成多角色有声书。
 

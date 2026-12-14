@@ -2,9 +2,9 @@
   <img src="docs/images/readme-cover.webp" width="100%" alt="An open book turns into a ferry crossing at dusk">
 </p>
 
-# dsh-gsv-tts: a DSH voice plugin and audiobook plugin
+# dsh-gsv-tts: a DeepSeek Harness voice plugin and audiobook plugin
 
-**A DSH voice plugin, and an audiobook plugin.**
+**A voice plugin for DeepSeek Harness (DSH), and an audiobook plugin.**
 
 It reads DSH replies aloud; the same voices also turn whole books into multi-voice audiobooks.
 
