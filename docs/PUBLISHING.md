@@ -69,3 +69,11 @@ npm pack --dry-run
 ```
 
 检查通过并确认发布后，候选版使用 `npm publish --tag next`。正式版去掉版本号中的预发布后缀，重新运行全部检查，再执行 `npm publish --tag latest`。
+
+## 长书与运行时回归
+
+构建后用 `node tests/benchmark-book.mjs <本地.epub>` 测量解析、角色识别、草稿写盘和重开。脚本只操作临时作品库，不合成语音。最大间隔为 5 毫秒定时器相邻回调的最大间距，RSS 是独立进程的累计峰值。使用同一文件和相同运行时进行比较。
+
+5.9.0-beta.3 使用[古登堡计划《紅樓夢》](https://www.gutenberg.org/ebooks/24264)正文按长度重排为 1,200 份 XHTML，共 61,200 段。普通版以 p 标签排版，复杂版为每段增加 id、class、span、em 和 br。两版都要保存并重开 1,200 节。书籍和权重不随源码分发。另用 `tests/narration-epub-limits.test.mjs` 检查单文档、不同正文及重复引用三种额度。
+
+在 Node 24.9.0 搭配 DSH 0.2.2-rc.5、Node 24.22.3 搭配 DSH 0.3.0-rc.1 分别运行安装验收。构建环境使用后者或支持的更新版本。GitHub 预览包需与 README 的下载地址、包名、实际压缩包和校验和一致。

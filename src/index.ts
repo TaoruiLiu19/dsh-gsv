@@ -353,6 +353,7 @@ export function apply(ctx: any, config: any) {
       render(_args, value) { return [{ type: 'text', text: JSON.stringify(value, null, 2) }]; },
     },
     async execute(args, exec) {
+      await narration.ready();
       exec.signal.throwIfAborted();
       if (args.includeText && args.dialogueContext) throw new HttpError(400, '请选择原文或引语上下文');
       const { fileName, sourceMessageId, bookTitle, chapters, fingerprint } = await attachedNovel(exec, args.sourceMessageId, args.fileName);
@@ -449,6 +450,7 @@ export function apply(ctx: any, config: any) {
       },
     },
     async execute(args, exec) {
+      await narration.ready();
       exec.signal.throwIfAborted();
       const history = args.from !== undefined && (args.quoteRoles !== undefined || args.autoRoles)
         ? narration.speakerHistory(args.from) : undefined;
@@ -505,6 +507,7 @@ export function apply(ctx: any, config: any) {
       },
     },
     async execute(args, exec) {
+      await narration.ready();
       exec.signal.throwIfAborted();
       const useAttachment = args.attachment || args.fileName !== undefined;
       if (args.autoRoles && !useAttachment) throw new HttpError(400, '自动标注仅用于小说附件');
@@ -547,8 +550,9 @@ export function apply(ctx: any, config: any) {
       },
     },
     async execute(args, exec) {
+      await narration.ready();
       exec.signal.throwIfAborted();
-      const { id, viewUrl, chapterCount } = narration.publishBook(args.id);
+      const { id, viewUrl, chapterCount } = await narration.submitAllDrafts(args.id, exec.signal);
       return { id, viewUrl, chapterCount };
     },
   });
@@ -586,6 +590,7 @@ export function apply(ctx: any, config: any) {
       },
     },
     async execute(args, exec) {
+      await narration.ready();
       exec.signal.throwIfAborted();
       const { id, title, bookTitle, provider, viewUrl, status, script, chapter, cast, bookCast, aliases, chapters, pauseMs,
         fallbackVoice, unmapped, speed, pronunciation } = narration.context(args.id);

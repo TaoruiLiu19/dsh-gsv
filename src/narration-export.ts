@@ -146,7 +146,12 @@ export async function prepareNarrationBook(paths: readonly string[], format: 'mp
   return narrationAudio(sections, bytes, format, rate);
 }
 
-function narrationAudio(sections: { path: string; begin: number; end: number }[], bytes: number, format: 'mp3' | 'wav', rate: number) {
+export function serveNarrationPart(request: Request, path: string, format: 'wav' | 'mp3', part: NarrationAudioRange) {
+  return narrationAudio([{ path, begin: 0, end: part.length, offset: part.offset }],
+    part.length, format, part.sampleRate).serve(request);
+}
+
+function narrationAudio(sections: { path: string; begin: number; end: number; offset?: number }[], bytes: number, format: 'mp3' | 'wav', rate: number) {
   const sourceHeader = format === 'wav' ? 44 : 0;
   const header = sourceHeader ? bookWavHeader(rate, bytes) : Buffer.alloc(0);
   async function* read(start: number, end: number, signal: AbortSignal) {
@@ -157,8 +162,8 @@ function narrationAudio(sections: { path: string; begin: number; end: number }[]
       if (payloadEnd < section.begin) break;
       if (payloadStart >= section.end) continue;
       yield* createReadStream(section.path, {
-        start: sourceHeader + Math.max(0, payloadStart - section.begin),
-        end: sourceHeader + Math.min(section.end - 1, payloadEnd) - section.begin,
+        start: (section.offset ?? sourceHeader) + Math.max(0, payloadStart - section.begin),
+        end: (section.offset ?? sourceHeader) + Math.min(section.end - 1, payloadEnd) - section.begin,
         signal,
       });
     }

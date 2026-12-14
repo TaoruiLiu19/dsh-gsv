@@ -57,7 +57,7 @@ interface Task {
 }
 
 const MAX_ACTIVE = 3;
-const MAX_TASKS = 300;
+const MAX_TASKS = 48;
 const EDGE_WINDOW = 16;
 const EDGE_GROUP_CHARS = 480;
 const EDGE_GROUP_PARTS = 8;
@@ -132,29 +132,88 @@ export class NarrationTasks {
   private historyLoaded = false;
   private readonly archive: NarrationArchive;
   private readonly m4b: NarrationM4bExports;
+  private readonly releaseArchive: () => void;
   private readonly archivedParts = new Map<string, ArchivedClip>();
 
   constructor(private readonly config: () => Config, private readonly tts: TTSService, private readonly audio: AudioStore,
     private readonly origin: () => string | undefined = () => undefined, archiveDirectory?: string) {
     this.archive = new NarrationArchive(audio, archiveDirectory);
+    this.releaseArchive = audio.registerArchive((key, request) => {
+      let clip = this.archivedParts.get(key);
+      // An open chapter may outlive even the cross-book reuse cache.
+      if (!clip) for (const task of this.tasks.values()) {
+        const part = task.parts.find(part => part.archived?.key === key);
+        if (part?.archived && task.filename) {
+          clip = { file: task.filename, range: part.archived.range, duration: part.duration };
+          break;
+        }
+      }
+      if (!clip) return;
+      this.recentReads.set(clip.file.slice(6, -4), Date.now());
+      return this.archive.servePart(request, clip.file, clip.range);
+    });
     this.m4b = new NarrationM4bExports(join(this.archive.directory, 'exports'));
   }
 
-  private loadHistory() {
-    if (this.historyLoaded) return;
-    this.historyLoaded = true;
-    const recent: Task[] = [];
+  private loading?: Promise<void>;
+  private readonly recentReads = new Map<string, number>();
+  private cleanupRunning = false;
+  private readonly importing = new Set<string>();
+  private readonly pending = new Set<Promise<unknown>>();
+
+  // Only store chapter summaries. A record containing a script, configuration,
+  // or the complete list of clips is read lazily by lookup().
+  private catalog() {
+    return JSON.stringify([...this.books].map(([id, book]) => [id, {
+      ...book, chapters: [...book.chapters], latestByProvider: [...book.latestByProvider],
+    }]));
+  }
+
+  private restoreCatalog(text?: string) {
+    if (!text) return false;
+    try {
+      const books = new Map<string, BookEntry>(JSON.parse(text));
+      for (const [id, book] of books) {
+        if (!NARRATION_ID.test(id) || !NARRATION_ID.test(book.latest.id)) return false;
+        book.chapters = new Map(book.chapters);
+        book.latestByProvider = new Map(book.latestByProvider);
+        for (const entry of [book.latest, book.latestScript, ...book.chapters.values(), ...book.latestByProvider.values()]) {
+          if (entry?.status === 'queued' || entry?.status === 'rendering') entry.status = 'failed';
+        }
+      }
+      for (const [id, book] of books) this.books.set(id, book);
+      this.historyLoaded = true;
+      return true;
+    } catch { return false; }
+  }
+
+  // DSH routes and tools await this barrier before exposing any archive state.
+  ready(): Promise<void> {
+    if (this.historyLoaded) return Promise.resolve();
+    return this.loading ??= this.loadHistoryAsync().finally(() => { this.loading = undefined; });
+  }
+
+  private async loadHistoryAsync() {
+    if (this.restoreCatalog(await this.archive.catalogText())) return;
     const config = this.config();
-    for (const saved of this.archive.history<ArchivedTask>()) {
+    for await (const saved of this.archive.history<ArchivedTask>(true)) {
+      if (this.disposing) return;
+      if (this.tasks.has(saved.id) || this.queued.get(saved.book)?.has(saved.id)) continue;
       const task = this.restore(saved, config);
       if (!task) continue;
       this.noteChapter(task);
-      if (recent.length < MAX_TASKS) recent.push(task);
-    }
-    for (const task of recent.reverse()) {
-      this.tasks.set(task.id, task);
       this.indexAudio(task);
     }
+    this.historyLoaded = true;
+  }
+
+  private checkedCatalog = false;
+  private loadHistory() {
+    // Direct synchronous callers may load the snapshot, but a missing index
+    // must never suppress a subsequent asynchronous legacy migration.
+    if (this.historyLoaded || this.checkedCatalog) return;
+    this.checkedCatalog = true;
+    this.restoreCatalog(this.archive.readCatalog());
   }
 
   private async prepareSubmission(inputs: readonly Record<string, unknown>[], settings: Record<string, unknown>,
@@ -188,11 +247,13 @@ export class NarrationTasks {
   }
 
   async submit(input: Record<string, unknown>, signal: AbortSignal) {
+    await this.ready();
     const previous = input.from === undefined ? undefined : this.get(input.from);
     return this.start(input, await this.prepareSubmission([input], input, previous, signal));
   }
 
   start(input: Record<string, unknown>, submission?: NarrationSubmission) {
+    if (this.cleanupRunning) throw new HttpError(409, '正在检查旧版本，请稍后重试');
     this.loadHistory();
     const previous = input.from === undefined ? undefined : this.get(input.from);
     const draft = this.draftRequested(input, previous);
@@ -216,6 +277,7 @@ export class NarrationTasks {
   }
 
   async audition(input: Record<string, unknown>, signal: AbortSignal) {
+    await this.ready();
     signal.throwIfAborted();
     const line = input.line;
     if (line !== undefined && (typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1)) {
@@ -244,13 +306,34 @@ export class NarrationTasks {
 
   async submitBook(inputs: readonly Record<string, unknown>[], settings: Record<string, unknown>, signal: AbortSignal,
     attachment?: BookAttachment) {
+    await this.ready();
     const previous = settings.from === undefined ? undefined : this.get(settings.from);
     const latest = previous ? this.latestBookTask(previous.book) ?? previous : undefined;
-    return this.startBook(inputs, settings, await this.prepareSubmission(inputs, settings, latest, signal), attachment);
+    const submission = await this.prepareSubmission(inputs, settings, latest, signal);
+    if (previous && this.importing.has(previous.book)) {
+      await Promise.allSettled([...this.pending]);
+      signal.throwIfAborted();
+    }
+    const start = this.bookStart(inputs, settings, attachment);
+    const records = this.bookTasks(inputs, settings, start.previous, submission, attachment);
+    return this.saveMany(records, start.draft ? 'draft' : 'queued', signal, attachment?.cover);
   }
 
   startBook(inputs: readonly Record<string, unknown>[], settings: Record<string, unknown>, submission?: NarrationSubmission,
     attachment?: BookAttachment) {
+    const { previous, draft } = this.bookStart(inputs, settings, attachment);
+    const tasks = [...this.bookTasks(inputs, settings, previous, submission, attachment)];
+    this.saveBatch(tasks, draft ? 'draft' : 'queued');
+    if (attachment?.cover) {
+      try { this.archive.recordCover(tasks[0].book, attachment.cover); }
+      catch { /* Saving optional artwork must not change a successful chapter submission. */ }
+    }
+    return { ...this.summary(tasks[0]), chapterCount: tasks.length,
+      uncertain: tasks.flatMap(task => task.plan.uncertain),
+      unmapped: [...new Set(tasks.flatMap(task => task.plan.unmapped))] };
+  }
+
+  private bookStart(inputs: readonly Record<string, unknown>[], settings: Record<string, unknown>, attachment?: BookAttachment) {
     this.loadHistory();
     const limit = attachment?.total !== undefined ? MAX_WORKBENCH_UPLOAD_CHAPTERS
       : attachment?.automatic ? MAX_AUTOMATIC_BOOK_CHAPTERS : MAX_BOOK_BATCH_CHAPTERS;
@@ -265,7 +348,11 @@ export class NarrationTasks {
     }
     if (previous) previous = this.latestBookTask(previous.book) ?? previous;
     const draft = this.draftRequested(settings, previous);
-    const tasks: Task[] = [];
+    return { previous, draft };
+  }
+
+  private *bookTasks(inputs: readonly Record<string, unknown>[], settings: Record<string, unknown>,
+    previous: Task | undefined, submission?: NarrationSubmission, attachment?: BookAttachment) {
     const config = submission?.config ?? this.config();
     for (const [index, input] of inputs.entries()) {
       const merged = { ...settings, ...input, nextChapter: Boolean(previous) };
@@ -275,21 +362,80 @@ export class NarrationTasks {
         const task = this.prepareTask(merged, config, previous, {
           staged: index > 0, customVoices: submission?.customVoices, attachment: chapterAttachment,
         });
-        tasks.push(task);
+        yield task;
         previous = task;
       } catch (error) {
         if (error instanceof HttpError) throw new HttpError(error.status, `第 ${index + 1} 章：${error.message}`);
         throw error;
       }
     }
-    this.saveBatch(tasks, draft ? 'draft' : 'queued');
-    if (attachment?.cover) {
-      try { this.archive.recordCover(tasks[0].book, attachment.cover); }
-      catch { /* Saving optional artwork must not change a successful chapter submission. */ }
+  }
+
+  private saveMany(tasks: Iterable<Task>, status: 'draft' | 'queued', signal: AbortSignal, cover?: EpubCover) {
+    const work = this.writeMany(tasks, status, signal, cover);
+    this.pending.add(work);
+    return work.finally(() => this.pending.delete(work));
+  }
+
+  private async writeMany(tasks: Iterable<Task>, status: 'draft' | 'queued', signal: AbortSignal, cover?: EpubCover) {
+    if (this.cleanupRunning) throw new HttpError(409, '正在检查旧版本，请稍后重试');
+    const batch = Symbol();
+    const rows: { entry: ChapterEntry; config: Config; title: unknown; pronunciation?: BookPronunciation }[] = [];
+    const uncertain: string[] = [];
+    const unmapped = new Set<string>();
+    const written: string[] = [];
+    let first: Task | undefined;
+    let version: string | undefined;
+    let window: Task[] = [];
+    const flush = async () => {
+      const results = await Promise.allSettled(window.map(async task => {
+        await this.archive.recordAsync(task.id, this.serialized(task));
+        written.push(task.id);
+      }));
+      window = [];
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
+    };
+    try {
+      for (const task of tasks) {
+        signal.throwIfAborted();
+        if (this.disposing) throw new HttpError(409, '插件正在关闭');
+        if (!first) {
+          if (this.importing.has(task.book)) throw new HttpError(409, '这本书正在保存，请稍后再试');
+          this.importing.add(task.book);
+          first = task;
+          version = this.books.get(task.book)?.latest.id;
+        }
+        task.status = status;
+        rows.push({ entry: this.chapterEntry(task), config: task.plan.config, title: task.input.bookTitle,
+          pronunciation: task.bookPronunciation });
+        uncertain.push(...task.plan.uncertain);
+        for (const name of task.plan.unmapped) unmapped.add(name);
+        window.push(task);
+        if (window.length === 8) await flush();
+      }
+      if (!first) throw new HttpError(400, '整书章节数量无效');
+      if (window.length) await flush();
+      if (cover) await this.archive.recordArtwork(first.book, cover).catch(() => {});
+      signal.throwIfAborted();
+      if (this.disposing || this.books.get(first.book)?.latest.id !== version) throw new HttpError(409, '章节已更改，请重新提交');
+    } catch (error) {
+      await this.archive.rollback(written);
+      throw error;
+    } finally {
+      if (first) this.importing.delete(first.book);
     }
-    return { ...this.summary(tasks[0]), chapterCount: tasks.length,
-      uncertain: tasks.flatMap(task => task.plan.uncertain),
-      unmapped: [...new Set(tasks.flatMap(task => task.plan.unmapped))] };
+    // Publish the lightweight index only once every chapter is durable.
+    const book = first.book;
+    const waiting = status === 'queued' ? this.queued.get(book) ?? new Map<string, QueuedChapter>() : undefined;
+    if (waiting) this.queued.set(book, waiting);
+    for (const { entry, title, pronunciation, config } of rows) {
+      this.noteEntry(book, entry, title, pronunciation);
+      waiting?.set(entry.id, { batch, config, chapter: entry.chapter });
+    }
+    first.batch = batch;
+    this.cacheTask(first);
+    if (waiting) this.pumpQueue();
+    return { ...this.summary(first), chapterCount: rows.length, uncertain, unmapped: [...unmapped] };
   }
 
   private draftRequested(input: Record<string, unknown>, previous?: Task) {
@@ -305,12 +451,25 @@ export class NarrationTasks {
   }
 
   async submitDraft(id: unknown, edits: Record<string, unknown>, signal: AbortSignal) {
+    await this.ready();
     const previous = this.get(id);
     this.assertCurrentDraft(previous);
-    return this.publishBook(id, edits, await this.prepareSubmission([edits], edits, previous, signal));
+    const submission = await this.prepareSubmission([edits], edits, previous, signal);
+    return this.saveMany(this.draftTasks(id, edits, submission), 'queued', signal);
+  }
+
+  async submitAllDrafts(id: unknown, signal: AbortSignal) {
+    await this.ready();
+    return this.saveMany(this.draftTasks(id), 'queued', signal);
   }
 
   publishBook(id: unknown, edits?: Record<string, unknown>, submission?: NarrationSubmission) {
+    const tasks = [...this.draftTasks(id, edits, submission)];
+    this.saveBatch(tasks, 'queued');
+    return { ...this.summary(tasks[0]), chapterCount: tasks.length };
+  }
+
+  private *draftTasks(id: unknown, edits?: Record<string, unknown>, submission?: NarrationSubmission) {
     const selected = this.get(id);
     if (edits || selected.status === 'draft') this.assertCurrentDraft(selected);
     const drafts = this.bookChapters(selected.book).filter(chapter => chapter.status === 'draft');
@@ -318,7 +477,7 @@ export class NarrationTasks {
     const config = submission?.config ?? this.config();
     const adjusted = edits ? this.prepareTask(edits, config, selected, { customVoices: submission?.customVoices }) : undefined;
     let started = this.books.get(selected.book)?.latest.started ?? 0;
-    const tasks = drafts.map(chapter => {
+    for (const chapter of drafts) {
       const profile = adjusted?.plan.config.provider === chapter.provider ? adjusted.input : undefined;
       const task = adjusted && chapter.id === selected.id ? adjusted
         : this.prepareTask({ ...(profile ? { cast: profile.cast, fallbackVoice: profile.fallbackVoice ?? '' } : {}),
@@ -327,10 +486,8 @@ export class NarrationTasks {
           ...(edits?.speed === undefined ? {} : { speed: adjusted?.input.speed }) }, config, this.get(chapter.id));
       task.started = Math.max(task.started, started + 1);
       started = task.started;
-      return task;
-    });
-    this.saveBatch(tasks, 'queued');
-    return { ...this.summary(tasks[0]), chapterCount: tasks.length };
+      yield task;
+    }
   }
 
   retryBook(id: unknown) {
@@ -460,6 +617,7 @@ export class NarrationTasks {
   }
 
   private saveBatch(tasks: Task[], status: 'draft' | 'queued') {
+    if (this.cleanupRunning) throw new HttpError(409, '正在检查旧版本，请稍后重试');
     const written: string[] = [];
     try {
       for (const task of tasks) {
@@ -604,6 +762,10 @@ export class NarrationTasks {
   }
 
   private record(task: Task) {
+    this.archive.record(task.id, this.serialized(task));
+  }
+
+  private serialized(task: Task) {
     const { id, book, chapter, attachment, input, duration, started, renderStarted, ended, firstAudioMs, filename, status, error,
       format, masterAudio } = task;
     const { title, cast, parts, uncertain, sharedVoices, unmapped, fallbackVoice, config } = task.plan;
@@ -613,29 +775,39 @@ export class NarrationTasks {
       provider: config.provider, plan: { title, cast, parts, uncertain, sharedVoices, unmapped, fallbackVoice },
       parts: task.parts.map(part => ({ ...part, url: '' })),
     };
-    this.archive.record(id, value);
+    return value;
   }
 
-  private noteChapter(task: Task) {
+  private chapterEntry(task: Task): ChapterEntry {
     const { id, chapter, attachment, started, status, format, filename } = task;
     const entry: ChapterEntry = { id, chapter, attachment, started, status, format, filename,
       title: task.plan.title, provider: task.plan.config.provider, roles: Object.keys(task.plan.cast ?? {}),
       ...(task.plan.uncertain?.length ? { needsReview: true } : {}) };
-    const book: BookEntry = this.books.get(task.book) ?? { latest: entry, chapters: new Map(), latestByProvider: new Map() };
-    if (!task.pronunciationOnly && typeof task.input.bookTitle === 'string' && (!book.title || started >= book.title.started)) {
-      book.title = { value: task.input.bookTitle, started };
+    return entry;
+  }
+
+  private noteChapter(task: Task) {
+    this.noteEntry(task.book, this.chapterEntry(task), task.input.bookTitle, task.bookPronunciation, task.pronunciationOnly);
+  }
+
+  private noteEntry(bookId: string, entry: ChapterEntry, title: unknown,
+    pronunciation?: BookPronunciation, pronunciationOnly?: boolean) {
+    const { id, chapter, started } = entry;
+    const book: BookEntry = this.books.get(bookId) ?? { latest: entry, chapters: new Map(), latestByProvider: new Map() };
+    if (!pronunciationOnly && typeof title === 'string' && (!book.title || started >= book.title.started)) {
+      book.title = { value: title, started };
     }
-    if (task.bookPronunciation && (!book.pronunciation || task.bookPronunciation.started >= book.pronunciation.started)) {
-      book.pronunciation = task.bookPronunciation;
+    if (pronunciation && (!book.pronunciation || pronunciation.started >= book.pronunciation.started)) {
+      book.pronunciation = pronunciation;
     }
     const newerThan = (current?: ChapterEntry) => !current || id === current.id || started > current.started;
     if (newerThan(book.latest)) book.latest = entry;
     if (newerThan(book.chapters.get(chapter))) book.chapters.set(chapter, entry);
-    if (!task.pronunciationOnly) {
+    if (!pronunciationOnly) {
       if (newerThan(book.latestScript)) book.latestScript = entry;
       if (newerThan(book.latestByProvider.get(entry.provider))) book.latestByProvider.set(entry.provider, entry);
     }
-    this.books.set(task.book, book);
+    this.books.set(bookId, book);
   }
 
   private restore(saved: ArchivedTask, config = this.config(), waiting?: QueuedChapter): Task | undefined {
@@ -694,6 +866,7 @@ export class NarrationTasks {
     this.loadHistory();
     const task = this.lookup(file[1]);
     if (!task || task.filename !== filename) return new Response(null, { status: 404 });
+    this.recentReads.set(task.id, Date.now());
     if (task.status === 'complete') return this.archive.serve(request, filename);
     if (this.hasPreview(task)) return this.archive.serve(request, filename, task.parts.at(-1)?.archived?.range);
     return new Response(null, { status: 404 });
@@ -714,11 +887,73 @@ export class NarrationTasks {
   }
 
   private indexAudio(task: Task) {
-    for (const [key, clip] of this.chapterAudio(task)) {
-      this.archivedParts.delete(key);
-      this.archivedParts.set(key, clip);
-      if (this.archivedParts.size > 8192) this.archivedParts.delete(this.archivedParts.keys().next().value!);
+    for (const [key, clip] of this.chapterAudio(task)) this.rememberClip(key, clip);
+  }
+
+  private rememberClip(key: string, clip: ArchivedClip) {
+    this.archivedParts.delete(key);
+    this.archivedParts.set(key, clip);
+    if (this.archivedParts.size > 8192) this.archivedParts.delete(this.archivedParts.keys().next().value!);
+  }
+
+  async cleanHistory(confirm: unknown, signal: AbortSignal) {
+    await this.ready();
+    if (this.cleanupRunning || this.pending.size || this.active.size || this.queued.size) {
+      throw new HttpError(409, '请等导入或生成结束后再清理');
     }
+    this.cleanupRunning = true;
+    try {
+      const now = Date.now();
+      for (const [id, at] of this.recentReads) if (at <= now - 3600_000) this.recentReads.delete(id);
+      const before = now - 30 * 86400_000;
+      const candidates: { id: string; bytes: number; format: 'wav' | 'mp3'; signature: string }[] = [];
+      const retained = new Set<string>();
+      for (const [bookId, book] of this.books) {
+        const progress = this.archive.readProgress<ListeningProgress>(bookId);
+        if (progress) retained.add(progress.id);
+        for (const entry of [book.latest, book.latestScript, ...book.latestByProvider.values()]) {
+          if (entry) retained.add(entry.id);
+        }
+      }
+      for await (const record of this.archive.history<ArchivedTask>()) {
+        signal.throwIfAborted();
+        if (record.reuseFrom && record.status !== 'complete') retained.add(record.reuseFrom);
+        const book = this.books.get(record.book);
+        const current = book?.chapters.get(record.chapter);
+        // Only prune revisions superseded by a durable, finished chapter.
+        // Failed or unfinished chapters may depend on any previous recording.
+        if (!book || !current || current.id === record.id || current.status !== 'complete'
+          || record.status !== 'complete' || !Number.isFinite(record.chapter)
+          || current.filename !== 'novel_' + current.id + '.' + current.format || current.started <= record.started || record.started >= before
+          || retained.has(record.id)
+          || record.bookPronunciation?.started && record.bookPronunciation.started === book.pronunciation?.started
+          || (this.recentReads.get(record.id) ?? 0) > now - 3600_000) continue;
+        if (!await this.archive.hasReplacement(current.id, current.format)) continue;
+        const files = await this.archive.revisionFiles(record.id, record.format, before);
+        if (!files.length) continue;
+        candidates.push({ id: record.id, format: record.format, signature: JSON.stringify(files),
+          bytes: files.reduce((sum, file) => sum + file.bytes, 0) });
+      }
+      const revisions = candidates.filter(item => !retained.has(item.id));
+      const bytes = revisions.reduce((sum, item) => sum + item.bytes, 0);
+      revisions.sort((a, b) => a.id.localeCompare(b.id));
+      const token = createHash('sha256').update(JSON.stringify(revisions)).digest('hex');
+      if (confirm === undefined) return { count: revisions.length, bytes, token };
+      if (confirm !== token) throw new HttpError(409, '待清理内容已变动，请重新检查');
+      let removed = 0;
+      for (const item of revisions) {
+        signal.throwIfAborted();
+        if (this.pending.size || this.active.size || this.queued.size || this.disposing) break;
+        if ((this.recentReads.get(item.id) ?? 0) > now - 3600_000) continue;
+        if (!await this.archive.removeRevision(item.id, item.format, before, item.signature)) continue;
+        this.tasks.delete(item.id);
+        for (const [key, clip] of this.archivedParts) {
+          if (clip.file === 'novel_' + item.id + '.' + item.format) this.archivedParts.delete(key);
+        }
+        removed++;
+      }
+      return { removed };
+    } finally { this.cleanupRunning = false; }
   }
 
   library() {
@@ -786,6 +1021,7 @@ export class NarrationTasks {
 
   status(id: unknown, after = 0, includeScript = after === 0) {
     const task = this.get(id);
+    this.recentReads.set(task.id, Date.now());
     const voiceProfile = includeScript ? this.latestBookTask(task.book, task.plan.config.provider) ?? task : undefined;
     return { ...this.summary(task), firstAudioMs: task.firstAudioMs,
       elapsedMs: task.status === 'queued' || task.status === 'draft' ? 0
@@ -928,6 +1164,7 @@ export class NarrationTasks {
   }
 
   async exportBook(id: unknown, signal: AbortSignal, requestedFormat?: unknown, requestedSpeed?: unknown) {
+    await this.ready();
     if (requestedFormat !== undefined && requestedFormat !== 'm4b') throw new HttpError(400, '无效的全书导出格式');
     const task = this.get(id);
     const m4b = requestedFormat === 'm4b';
@@ -1001,9 +1238,14 @@ export class NarrationTasks {
   }
 
   async dispose() {
+    if (!this.historyLoaded && this.books.size && !this.loading) await this.ready().catch(() => {});
     this.disposing = true;
     for (const task of this.active) task.abort.abort();
-    await Promise.allSettled([this.m4b.dispose(), ...[...this.active].map(task => task.running)]);
+    await Promise.allSettled([...this.pending, this.loading, this.m4b.dispose(), ...[...this.active].map(task => task.running)]);
+    if (this.historyLoaded && this.books.size) {
+      await this.archive.saveCatalog(this.catalog()).catch(() => {});
+    }
+    this.releaseArchive();
     this.queued.clear();
     this.tasks.clear();
     this.books.clear();
@@ -1256,6 +1498,7 @@ export class NarrationTasks {
           task.firstAudioMs ??= Math.max(0, Date.now() - (task.renderStarted ?? task.started));
           task.duration += clip.duration + pauseBefore;
           task.parts.push({ ...part, ...checkpoint, url: clip.audioUrl });
+          this.rememberClip(clip.filename, { file: name, range, duration: clip.duration });
           this.notifyProgress(task);
         }
       });

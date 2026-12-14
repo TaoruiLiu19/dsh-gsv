@@ -74,6 +74,14 @@ export class AudioStore {
   // Each instance owns a fresh directory. Keep the sizes already checked on
   // publish instead of statting up to 200 files for every line of a book.
   private readonly published = new Map<string, CachedFile>();
+  private deferredPrune = false;
+  private readonly readers = new Map<string, number>();
+  private readonly resolvers = new Set<(name: string, request: Request) => Response | undefined>();
+
+  registerArchive(resolve: (name: string, request: Request) => Response | undefined) {
+    this.resolvers.add(resolve);
+    return () => this.resolvers.delete(resolve);
+  }
 
   constructor(
     private readonly originProvider?: string | (() => string | undefined),
@@ -151,30 +159,50 @@ export class AudioStore {
     const name = new URL(request.url).searchParams.get('file') ?? '';
     if (!FILE_RE.test(name)) return new Response('not found', { status: 404 });
     const file = join(storage.directory, name);
+    const missing = () => {
+      if (storage.directory === this.directory) for (const resolve of this.resolvers) {
+        const response = resolve(name, request);
+        if (response) return response;
+      }
+      return new Response('not found', { status: 404 });
+    };
     let size: number;
     try {
       const stat = lstatSync(file);
-      if (!stat.isFile() || Date.now() - stat.mtimeMs > storage.maxAge) return new Response('not found', { status: 404 });
+      if (!stat.isFile() || Date.now() - stat.mtimeMs > storage.maxAge) return missing();
       size = stat.size;
-    } catch {
-      return new Response('not found', { status: 404 });
-    }
-    return serveAudioBytes(request, size, mimeFor(name), (start, end) =>
-      Readable.toWeb(createReadStream(file, { start, end, signal: request.signal })) as ReadableStream<Uint8Array>);
+    } catch { return missing(); }
+    return serveAudioBytes(request, size, mimeFor(name), (start, end) => {
+      const stream = createReadStream(file, { start, end, signal: request.signal });
+      this.readers.set(file, (this.readers.get(file) ?? 0) + 1);
+      stream.once('close', () => {
+        const count = (this.readers.get(file) ?? 1) - 1;
+        if (count) this.readers.set(file, count);
+        else this.readers.delete(file);
+        if (this.deferredPrune) this.prune();
+      });
+      return Readable.toWeb(stream) as ReadableStream<Uint8Array>;
+    });
   }
 
   dispose(): void {
+    this.resolvers.clear();
     this.published.clear();
     this.removeInstance(this.directory);
   }
 
   private prune(newFile?: string): void {
     const files = [...this.published.values()].sort((a, b) => b.modified - a.modified);
-    let count = newFile ? 1 : 0;
-    let size = newFile ? this.published.get(newFile)!.size : 0;
+    let count = 0;
+    let size = 0;
+    for (const file of files) if (file.path === newFile || this.readers.has(file.path)) {
+      count++;
+      size += file.size;
+    }
+    this.deferredPrune = count > MAX_FILES || size > MAX_AUDIO_BYTES;
     const now = Date.now();
     for (const file of files) {
-      if (file.path === newFile) continue;
+      if (file.path === newFile || this.readers.has(file.path)) continue;
       if (now - file.modified > TTL_MS || count >= MAX_FILES || size + file.size > MAX_AUDIO_BYTES) {
         if (remove(file.path)) this.published.delete(file.path);
         continue;

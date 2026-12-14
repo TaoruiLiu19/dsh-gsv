@@ -2,6 +2,14 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0-beta.3] - 2026-12-14
+
+- Batch long-book imports and asynchronous writes. Save a library index on clean shutdown and preview old recordings before removing superseded revisions.
+- Preserve active cache readers and support seeking into archived audio at the original clip URL.
+- Scale EPUB limits with distinct spine documents, up to 1.5 million structural items per book and 50,000 per document.
+- Support Node 24.9 and the matching tools peer for DSH 0.2.2. DSH 0.3 RC retains its own runtime requirements.
+- Share model checks across setup and launch. Exit on loss of the host pipe and force-stop unresponsive managed children.
+
 ## [5.9.0-beta.2] - 2026-12-14
 
 - Apply per-document and book-wide limits while parsing EPUB markup, including navigation and XML metadata. Excessive structure returns HTTP 413.

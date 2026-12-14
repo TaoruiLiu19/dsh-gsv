@@ -83,6 +83,8 @@ export const narrationPage = `<!doctype html>
     <div class="editor-title"><h2>${icon('library')}作品库</h2>
       <input id="findBook" aria-label="查找作品" type="search" placeholder="搜索书名或章节" maxlength="120" hidden>
     </div>
+    <button type="button" id="cleanHistory">检查可清理的旧版本</button>
+    <p id="cleanState" role="status"></p>
     <ul id="books"></ul><p id="libraryState" role="status">正在读取作品…</p>
   </section>
   <form id="bookUpload" hidden>
@@ -263,6 +265,23 @@ async function request(path, input, signal) {
   }
   return response.json();
 }
+fields.cleanHistory.addEventListener('click', async () => {
+  fields.cleanHistory.disabled = true;
+  fields.cleanState.textContent = '正在检查历史版本…';
+  try {
+    const check = await request('/library/cleanup', {});
+    if (!check.count) {
+      fields.cleanState.textContent = '没有可以清理的历史版本。';
+      return;
+    }
+    const summary = check.count + ' 个旧版本，约 ' + (check.bytes / 1048576).toFixed(1) + ' MiB';
+    fields.cleanState.textContent = summary;
+    if (!confirm('永久删除已被完整新章节替代且超过 30 天的记录和音频？共 ' + summary + '。旧链接将失效，当前章节保留。')) return;
+    const result = await request('/library/cleanup', { confirm: check.token });
+    fields.cleanState.textContent = '已清理 ' + result.removed + ' 个历史版本。';
+  } catch (error) { fields.cleanState.textContent = error.message; }
+  finally { fields.cleanHistory.disabled = false; }
+});
 const selectedProvider = () => fields.provider.value || task?.provider || '';
 function supportsPause() { return task?.format !== 'mp3' || selectedProvider() !== task.provider; }
 function roleKey(provider, role) { return provider + '\0' + role; }

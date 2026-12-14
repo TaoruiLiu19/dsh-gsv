@@ -744,6 +744,42 @@ export function resolveNarrationBook(input: Record<string, unknown>, readUserMes
   });
 }
 
+// Keep split chapters together so dialogue attribution can cross a section.
+export async function resolveUploadInBatches(chapters: readonly ImportedChapter[], first: number,
+  signal: AbortSignal, history?: NarrationSpeakerHistory) {
+  const batch = chapters.slice(first - 1, first - 1 + MAX_WORKBENCH_UPLOAD_CHAPTERS);
+  if (batch.length <= 24) return resolveUploadedBook(chapters, first, history);
+  const groups: ImportedChapter[][] = [];
+  for (let i = 0; i < batch.length;) {
+    let end = Math.min(i + 24, batch.length);
+    const section = batch[end - 1].section;
+    if (section) while (end < batch.length && batch[end].section?.chapter === section.chapter) end++;
+    groups.push(batch.slice(i, end));
+    i = end;
+  }
+  const names = quoteSpeakerNames([], undefined, undefined, history);
+  const counts = new Map<string, number>();
+  let position = first;
+  for (const group of groups) {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    signal.throwIfAborted();
+    for (const { name, mentions } of scanNarrationSpeakers(group, position, names, MAX_BOOK_ROLES).candidates) {
+      if (!names.has(name)) counts.set(name, (counts.get(name) ?? 0) + mentions);
+    }
+    position += group.length;
+  }
+  const remaining = Math.max(0, MAX_BOOK_ROLES - 2 - new Set(names.values()).size);
+  const discovered = [...counts].sort((a, b) => b[1] - a[1]).slice(0, remaining).map(([name]) => name);
+  for (const [name, role] of quoteSpeakerNames(discovered)) names.set(name, role);
+  const marked: ReturnType<typeof automaticallyMarkedChapters> = [];
+  for (const group of groups) {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    signal.throwIfAborted();
+    marked.push(...automaticallyMarkedChapters(group, names));
+  }
+  return marked;
+}
+
 function preserveClipBoundaries(lines: readonly { role: string; text: string }[], text: string,
   cast: ReadonlyMap<string, string>, previous: NarrationRevision) {
   const oldText = previous.script.split(LINE_BREAK).map(line => scriptLine(line)?.text ?? '').join('');

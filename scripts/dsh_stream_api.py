@@ -78,8 +78,41 @@ def preload_transformers():
         logging.getLogger("dsh_stream_api").debug("提前加载 Transformers 失败: %s", error)
 
 
+def monitor_parent_pipe(verified, pipe_fd, windows=os.name == "nt"):
+    """A managed worker must not outlive the private pipe held by DSH."""
+    try:
+        if windows:
+            # A pending blocking read on this pipe can stall Windows DLL
+            # initialization during torch import. Read only bytes known ready.
+            import ctypes
+            import msvcrt
+            handle = ctypes.c_void_p(msvcrt.get_osfhandle(pipe_fd))
+            available = ctypes.c_ulong()
+        while True:
+            if windows:
+                if not ctypes.windll.kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(available), None):
+                    break
+                if not available.value:
+                    time.sleep(0.25)
+                    continue
+            data = os.read(pipe_fd, 1)
+            if not data:
+                break
+            if data == b"1":
+                verified.set()
+    except OSError:
+        pass
+    # A crashed owner cannot drain a busy inference loop or finish startup.
+    os._exit(0)
+
+
+parent_verified = None
 chinese_preload = None
 if __name__ == "__main__":
+    if os.environ.pop("DSH_GSV_PARENT_PIPE", "") == "1" and os.environ.get("DSH_GSV_ENGINE_TOKEN"):
+        parent_verified = threading.Event()
+        parent_pipe = os.dup(0)
+        threading.Thread(target=monitor_parent_pipe, args=(parent_verified, parent_pipe), daemon=True).start()
     chinese_preload = threading.Thread(target=preload_chinese_dictionaries, daemon=True)
     chinese_preload.start()
     threading.Thread(target=preload_transformers, daemon=True).start()
@@ -442,7 +475,7 @@ def preload_primary_models(engine, directory, cuda):
         ("GPT", getattr(engine, "load_gpt_model", None), directory / DEFAULT_GPT_CKPT),
         ("SoVITS", getattr(engine, "load_sovits_model", None), directory / DEFAULT_SOVITS_PTH),
     )
-    models = [model for model in candidates if callable(model[1]) and model[2].exists()]
+    models = [model for model in candidates if callable(model[1]) and model[2].is_file() and model[2].stat().st_size > 0]
 
     def load(model):
         _, loader, path = model
@@ -829,8 +862,11 @@ if __name__ == "__main__":
     parser.add_argument("--skip-startup-trial", action="store_true")
     parser.add_argument("--wait-for-model-verification", action="store_true")
     args = parser.parse_args()
-    if args.wait_for_model_verification and sys.stdin.buffer.read(1) != b"1":
-        raise SystemExit("未收到模型校验结果")
+    if args.wait_for_model_verification:
+        if parent_verified is not None:
+            parent_verified.wait()
+        elif sys.stdin.buffer.read(1) != b"1":
+            raise SystemExit("未收到模型校验结果")
     models_dir_global = Path(args.models_dir).resolve()
     run_startup_trial = not args.skip_startup_trial
 

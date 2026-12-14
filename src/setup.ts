@@ -5,7 +5,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { enginePaths, managedPort, type EngineConfig, type EngineManager } from './engine-manager.js';
-import { GSV_ENGINE } from './catalog.js';
+import { absentModels, hasFile } from './model-manifest.js';
+export { absentModels, hasFile } from './model-manifest.js';
 import type { HealthCheckResult, SetupResult, SetupStep } from './types.js';
 
 const command = promisify(execFile);
@@ -81,17 +82,6 @@ export function installationHint(stage: string, error: unknown): string {
   if (e?.killed) return '安装步骤超时。请检查网络与可用磁盘空间后重试。';
   if (e?.message === '托管引擎源码存在本地修改，请检查后重试。' || e?.message === 'GSV 构建补丁未生效，已停止安装。') return e.message;
   return stage + '失败。请在声音设置重新检查引擎环境，核对安装路径和依赖。';
-}
-
-export async function hasFile(path: string) {
-  const item = await stat(path).catch(() => null);
-  return Boolean(item?.isFile() && item.size);
-}
-
-export async function absentModels(models: string) {
-  const required = GSV_ENGINE.models.filter(model => model.required);
-  const present = await Promise.all(required.map(model => hasFile(join(models, model.file))));
-  return required.filter((_, i) => !present[i]).map(model => model.file);
 }
 
 // Inspection must not execute the configured venv, its site hooks or a user-supplied .pth script.
