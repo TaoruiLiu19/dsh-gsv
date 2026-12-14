@@ -1,16 +1,17 @@
 <p align="center">
-  <img src="docs/images/readme-cover.webp" width="100%" alt="DSH narration studio">
+  <img src="docs/images/readme-cover.webp" width="100%" alt="An open book turns into a ferry crossing at dusk">
 </p>
 
 # dsh-gsv-tts
 
-**Read replies aloud — and turn novels into multi-voice audiobooks — inside DeepSeek Harness.**
+**Have DSH read replies aloud — and cast whole novels with distinct voices.**
 
-Works with Edge, local GPT-SoVITS cloning, DeepSeek official speech, and any OpenAI-compatible TTS.
+Once installed, a speaker button appears next to messages; select any passage to hear just that. To read a whole book, open the narration studio from Settings → Voice Settings: paste text or import TXT / Markdown / EPUB, pick a voice for each character, review, then export subtitles or an audiobook.
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-gsv-tts"><img alt="npm version" src="https://img.shields.io/npm/v/dsh-gsv-tts"></a>
-  <a href="https://github.com/TaoruiLiu19/dsh-gsv/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/TaoruiLiu19/dsh-gsv/ci.yml?branch=master&amp;label=CI&amp;logo=github"></a>
+  <a href="https://www.npmjs.com/package/dsh-gsv-tts"><img alt="Total npm downloads" src="https://img.shields.io/npm/dt/dsh-gsv-tts"></a>
+  <a href="https://github.com/TaoruiLiu19/dsh-gsv/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/TaoruiLiu19/dsh-gsv/ci.yml?branch=master&amp;label=CI&amp;logo=github"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
@@ -21,27 +22,30 @@ Works with Edge, local GPT-SoVITS cloning, DeepSeek official speech, and any Ope
   <a href="README.md">中文</a>
 </p>
 
-**[▶ Listen to the three-voice sample](docs/images/novel-three-voices.mp3?raw=true)**
+**[▶ Hear a scene from The Ferry](docs/images/novel-three-voices.mp3?raw=true)**: a narrator and two characters, about nine seconds.
 
 ## Install
 
-Download [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz) (the [release page](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3) also lists SHA-256). In the folder that contains it, run:
+For DSH 0.3, download [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz). It lives on GitHub's [release page](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3), together with SHA-256 checksums. The npm 5.7.0 release supports DSH 0.2 only — don't install that one on 0.3.
+
+In the folder that contains the download:
 
 ```bash
 dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.3.tgz
 ```
 
-Use the `desktop` profile instead of `web` for the desktop app, then restart DSH and enable `dsh-gsv-tts` on the plugin page.
+Use the `desktop` profile for the desktop app. Restart DSH and enable `dsh-gsv-tts` on the plugin page; the speaker button then appears next to messages.
 
-Node 24.9+; DSH 0.3 RC needs 24.22.3+. The npm 5.7.0 release only supports DSH 0.2.
+Node 24.9 or newer; DSH 0.3 RC itself needs 24.22.3 or newer.
 
-## Features
+## What it does
 
-- **Read aloud**: speak selected text or a whole reply, with auto-read, sentence tracking, speed, sentence jumps, and downloads.
-- **Narration studio**: paste text or import TXT/Markdown/EPUB, auto-cast characters, review line by line, resume progress, and export SRT/M4B.
-- **Per-character voices**: a separate voice for every role, plus single-character voices and a book-wide pronunciation lexicon.
+- **Read aloud**: speak a whole reply or just the selected passage, with auto-read, sentence tracking, speed, sentence jumps and downloads.
+- **Audiobooks**: paste text or import TXT / Markdown / EPUB, auto-cast characters, review line by line, resume where you stopped, and export SRT subtitles or an M4B.
+- **Character voices**: a separate voice for every role, plus single-character voices and a book-wide pronunciation lexicon.
 - **Voice Market**: preview and install community voices.
-- **Four providers**: Edge, local GSV, DeepSeek, and custom OpenAI-compatible TTS.
+- **Four providers**: Edge, local GSV-TTS-Lite (voice cloning), DeepSeek's official speech, and any OpenAI-compatible service.
+- **Desktop panel**: in the desktop app the studio opens over the current window; in the browser it opens as a page in the same DSH service.
 
 ![Narration studio](docs/images/narration-studio.png)
 

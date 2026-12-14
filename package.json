@@ -1,7 +1,7 @@
 {
   "name": "dsh-gsv-tts",
   "version": "5.9.0-beta.3",
-  "description": "DSH speech plugin with multi-speaker narration and EPUB audiobooks for GPT-SoVITS, Edge, DeepSeek and OpenAI-compatible TTS",
+  "description": "Text-to-speech for DeepSeek Harness: read replies aloud, or turn text and EPUB files into multi-voice audiobooks with Edge, local GSV-TTS-Lite, DeepSeek or OpenAI-compatible voices",
   "keywords": [
     "dsh-plugin",
     "tts",

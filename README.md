@@ -1,15 +1,16 @@
 <p align="center">
-  <img src="docs/images/readme-cover.webp" width="100%" alt="DSH 配音工作台">
+  <img src="docs/images/readme-cover.webp" width="100%" alt="暮色中的渡口，摊开的书页变成一条船">
 </p>
 
 # dsh-gsv-tts
 
-**在 DeepSeek Harness 里朗读回复，也把小说读成多角色有声书。**
+**让 DSH 把回复读出来，也给小说配上旁白和角色。**
 
-支持 Edge、本地 GPT-SoVITS 克隆、DeepSeek 官方语音和 OpenAI 兼容 TTS。
+装好插件，消息旁边会多一个朗读按钮；选中一段文字，也能只读那一段。想读整本书，就从「设置 → 声音设置」打开配音工作台：贴原文、导入 TXT / Markdown / EPUB，给每个角色挑音色，校对完直接生成，字幕和有声书都能导出。
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-gsv-tts"><img alt="npm 版本" src="https://img.shields.io/npm/v/dsh-gsv-tts"></a>
+  <a href="https://www.npmjs.com/package/dsh-gsv-tts"><img alt="npm 总下载量" src="https://img.shields.io/npm/dt/dsh-gsv-tts"></a>
   <a href="https://github.com/TaoruiLiu19/dsh-gsv/actions/workflows/ci.yml"><img alt="构建状态" src="https://img.shields.io/github/actions/workflow/status/TaoruiLiu19/dsh-gsv/ci.yml?branch=master&amp;label=CI&amp;logo=github"></a>
   <a href="LICENSE"><img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
@@ -21,27 +22,30 @@
   <a href="README_EN.md">English</a>
 </p>
 
-**[▶ 试听《渡口》三声样片](docs/images/novel-three-voices.mp3?raw=true)**
+**[▶ 听一段《渡口》](docs/images/novel-three-voices.mp3?raw=true)**：旁白、男生和女生，约 9 秒。
 
 ## 安装
 
-下载 [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz)（[Release 页面](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3)，含 SHA-256）。在文件所在目录执行：
+DSH 0.3 用户请下载 [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz)。这是 GitHub 上的预览包，[Release 页面](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3)同时提供 SHA-256 校验清单。npm 上的 5.7.0 只支持 DSH 0.2，不要装错。
+
+在下载文件所在的目录执行：
 
 ```bash
 dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.3.tgz
 ```
 
-桌面版把 `web` 换成 `desktop`；重启 DSH 后在插件页启用 `dsh-gsv-tts`。
+桌面版把 `web` 换成 `desktop`。重启 DSH，在插件页启用 `dsh-gsv-tts`，消息旁就会出现朗读按钮。
 
-Node 24.9+；DSH 0.3 RC 需 24.22.3+。npm 上的 5.7.0 仅支持 DSH 0.2。
+Node 24.9 起步；DSH 0.3 RC 本身要求 24.22.3 或更高。
 
-## 功能
+## 能做什么
 
-- **朗读**：选中文字或整条回复朗读，支持自动朗读、逐句跟读、倍速/跳句和下载。
-- **小说工作台**：粘贴原文或导入 TXT/Markdown/EPUB，自动分角、逐句校对、续听，导出 SRT/M4B。
-- **多角色音色**：每个角色独立音色，支持单字音色和全书发音词典。
-- **音色市场**：在线试听并安装社区音色。
-- **四种语音**：Edge、本地 GSV、DeepSeek、自定义 OpenAI 兼容服务。
+- **朗读**：整条回复或选中一句都能读；自动朗读、逐句跟读、倍速、跳句和下载。
+- **有声书**：粘贴原文或导入 TXT / Markdown / EPUB，自动分角色，逐句校对，断点续听；完成后可导出 SRT 字幕或 M4B 有声书。
+- **角色音色**：每个角色单独选音色，支持单字换音和全书发音词典。
+- **音色市场**：在线试听、安装社区音色。
+- **四种语音**：Edge、本地 GSV-TTS-Lite（声音克隆）、DeepSeek 官方语音，以及任意 OpenAI 兼容服务。
+- **桌面内置面板**：桌面版从「设置 → 声音设置」打开工作台，会直接盖在当前窗口上；网页版则在同一个 DSH 服务里打开页面。
 
 ![配音工作台](docs/images/narration-studio.png)
 
