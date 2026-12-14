@@ -248,6 +248,10 @@ let audioVersion = 0;
 let pendingStart = id && initialUrl.hash === '${NARRATION_LISTEN_FRAGMENT}' ? { seconds: 0 } : undefined;
 let focusReview = initialUrl.hash === '#review';
 fields.backToDsh.addEventListener('click', () => {
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: 'dsh-gsv-close-studio' }, '*');
+    return;
+  }
   if (history.length > 1) history.back();
   else location.assign('/');
 });

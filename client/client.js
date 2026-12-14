@@ -16,6 +16,58 @@ window.__ModuleLoader__.load({
 		let jsx = require("react/jsx-runtime");
 		let primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 
+		// ─── 配音工作台：在 DSH 内置覆盖层中打开 ───
+		// shell.overlay 由宿主根布局分配全屏区域；iframe 与宿主同源，
+		// 通过 dsh-app 协议代理携带会话认证，因此不再依赖新窗口。
+		const studio = { open: false, listeners: new Set() };
+		let studioSlot = false;
+		function setStudio(open) {
+			if (studio.open === open) return;
+			studio.open = open;
+			for (const listener of studio.listeners) listener();
+		}
+		function useStudioOpen() {
+			const [open, setOpen] = react.useState(studio.open);
+			react.useEffect(() => {
+				const listener = () => setOpen(studio.open);
+				studio.listeners.add(listener);
+				listener();
+				return () => { studio.listeners.delete(listener); };
+			}, []);
+			return open;
+		}
+		const studioStyle = "._gs_studio_overlay{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111);font-family:inherit}._gs_studio_bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));background:var(--dsw-alias-bg-base,#fff)}._gs_studio_bar strong{font-size:13px;font-weight:600}._gs_studio_bar button{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.15));background:transparent;color:inherit;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer}._gs_studio_bar button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05))}._gs_studio_frame{flex:1;width:100%;border:0;background:#fff}body[data-ds-dark-theme] ._gs_studio_frame{background:#171c1d}";
+		function StudioOverlay() {
+			const open = useStudioOpen();
+			const frame = react.useRef(null);
+			react.useEffect(() => {
+				studioSlot = true;
+				return () => { studioSlot = false; };
+			}, []);
+			react.useEffect(() => {
+				if (!open) return undefined;
+				const onKey = (event) => { if (event.key === "Escape") setStudio(false); };
+				const onMessage = (event) => {
+					if (event.source === frame.current?.contentWindow && event.data?.type === "dsh-gsv-close-studio") setStudio(false);
+				};
+				window.addEventListener("keydown", onKey);
+				window.addEventListener("message", onMessage);
+				return () => {
+					window.removeEventListener("keydown", onKey);
+					window.removeEventListener("message", onMessage);
+				};
+			}, [open]);
+			if (!open) return null;
+			return jsx.jsxs("div", { className: "_gs_studio_overlay", role: "dialog", "aria-modal": "true", "aria-label": "配音工作台", children: [
+				jsx.jsx("style", { children: studioStyle }),
+				jsx.jsxs("div", { className: "_gs_studio_bar", children: [
+					jsx.jsx("strong", { children: "配音工作台" }),
+					jsx.jsx("button", { type: "button", onClick: () => setStudio(false), children: "关闭 (Esc)" })
+				]}),
+				jsx.jsx("iframe", { ref: frame, className: "_gs_studio_frame", src: "/api/dsh-gsv-tts/narration", title: "配音工作台", allow: "autoplay; clipboard-write" })
+			] });
+		}
+
 		// ─── 样式注入 ───
 		const css = "._gsv_action{width:28px;height:28px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:none;border-radius:28px;justify-content:center;align-items:center;padding:6px;display:inline-flex;font-size:14px}._gsv_action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}._gsv_action:disabled{cursor:default;opacity:.4}._gsv_failure{color:var(--dsw-alias-label-tertiary);font-size:12px;margin-left:6px}._gsv_action_active{color:var(--dsw-alias-brand,#6e56cf)!important;background:var(--dsw-alias-interactive-bg-hover)}._gsv_paused{opacity:.7}._gsv_controls{display:inline-flex;align-items:center;gap:2px}._gsv_progress{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-left:4px;font-variant-numeric:tabular-nums;white-space:nowrap}._gsv_turn_active{outline:1px solid var(--dsw-alias-brand,#6e56cf);outline-offset:2px;border-radius:8px;animation:_gsv_pulse 2s ease-in-out infinite}@keyframes _gsv_pulse{0%,100%{outline-color:var(--dsw-alias-brand,#6e56cf)}50%{outline-color:transparent}}";
 		const settingsStyle = `
@@ -2643,7 +2695,10 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				}
 			};
 			return jsx.jsx(GsvErrorBoundary, { children: jsx.jsxs("div", { className:"_gsv_console", children: [
-				jsx.jsxs("a", { className:"_gs_banner", href:"/api/dsh-gsv-tts/narration", children:[
+				jsx.jsxs("button", { type:"button", className:"_gs_banner", style:{width:"100%",textAlign:"left"}, onClick:() => {
+					if (studioSlot) setStudio(true);
+					else location.assign("/api/dsh-gsv-tts/narration");
+				}, children:[
 					jsx.jsxs("div",{children:[jsx.jsx("b",{children:t("narrationOpen")}), jsx.jsx("small",{children:t("narrationSummary")})]}),
 					jsx.jsx("i",{children:soundIcon("go",20)})
 				]}),
@@ -2802,6 +2857,13 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				locale: NS,
 				inject: () => ({ scope: bindSettingsScope(ctx), t: ctx.locale.bind(NS) })
 			}, EngineSection));
+			// 配音工作台：DSH 根布局的全屏覆盖层；同源 iframe 经宿主认证代理加载
+			ctx.slots.inject("shell.overlay", () => ctx.slots.register({
+				name: "shell.overlay",
+				id: "gsv-studio",
+				order: 40,
+				registrant: "dsh-gsv-tts"
+			}, StudioOverlay));
 			// 整段播放/下载面板 + 选中文字朗读浮钮（默认流式朗读，只有点「整段」才生成完整文件）
 			ctx.effect(() => {
 				const hasDocument = typeof document !== "undefined";
