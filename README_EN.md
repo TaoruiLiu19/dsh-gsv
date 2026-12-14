@@ -4,9 +4,9 @@
 
 # dsh-gsv-tts
 
-**Have DSH read replies aloud — and cast whole novels with distinct voices.**
+**Have DSH read replies aloud — and turn whole novels into multi-voice audiobooks.**
 
-Once installed, a speaker button appears next to messages; select any passage to hear just that. To read a whole book, open the narration studio from Settings → Voice Settings: paste text or import TXT / Markdown / EPUB, pick a voice for each character, review, then export subtitles or an audiobook.
+Once installed, a speaker button appears next to messages; select any passage to hear just that. The same voices also make audiobooks: open the narration studio from Settings → Voice Settings, paste text or import TXT / Markdown / EPUB, cast each character, review, then export subtitles or the finished audio.
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-gsv-tts"><img alt="npm version" src="https://img.shields.io/npm/v/dsh-gsv-tts"></a>
@@ -44,7 +44,7 @@ Node 24.9 or newer; DSH 0.3 RC itself needs 24.22.3 or newer.
 - **Audiobooks**: paste text or import TXT / Markdown / EPUB, auto-cast characters, review line by line, resume where you stopped, and export SRT subtitles or an M4B.
 - **Character voices**: a separate voice for every role, plus single-character voices and a book-wide pronunciation lexicon.
 - **Voice Market**: preview and install community voices.
-- **Four providers**: Edge, local GSV-TTS-Lite (voice cloning), DeepSeek's official speech, and any OpenAI-compatible service.
+- **Four providers**: Edge, local GSV-TTS-Lite (voice cloning), DeepSeek's official speech, and any OpenAI-compatible service — the same voices work for replies and audiobooks.
 
 ![Narration studio](docs/images/narration-studio.png)
 

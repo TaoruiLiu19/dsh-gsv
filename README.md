@@ -4,9 +4,9 @@
 
 # dsh-gsv-tts
 
-**让 DSH 把回复读出来，也给小说配上旁白和角色。**
+**让 DSH 把回复读出来，也能把整本书做成多角色有声书。**
 
-装好插件，消息旁边会多一个朗读按钮；选中一段文字，也能只读那一段。想读整本书，就从「设置 → 声音设置」打开配音工作台：贴原文、导入 TXT / Markdown / EPUB，给每个角色挑音色，校对完直接生成，字幕和有声书都能导出。
+装好插件，消息旁边会多一个朗读按钮；选中一段文字，也能只读那一段。同一套语音也能用来做有声书：从「设置 → 声音设置」打开配音工作台，贴原文或导入 TXT / Markdown / EPUB，给角色挑音色，校对完直接生成，字幕和整本音频一起导出。
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-gsv-tts"><img alt="npm 版本" src="https://img.shields.io/npm/v/dsh-gsv-tts"></a>
@@ -44,7 +44,7 @@ Node 24.9 起步；DSH 0.3 RC 本身要求 24.22.3 或更高。
 - **有声书**：粘贴原文或导入 TXT / Markdown / EPUB，自动分角色，逐句校对，断点续听；完成后可导出 SRT 字幕或 M4B 有声书。
 - **角色音色**：每个角色单独选音色，支持单字换音和全书发音词典。
 - **音色市场**：在线试听、安装社区音色。
-- **四种语音**：Edge、本地 GSV-TTS-Lite（声音克隆）、DeepSeek 官方语音，以及任意 OpenAI 兼容服务。
+- **四种语音**：Edge、本地 GSV-TTS-Lite（声音克隆）、DeepSeek 官方语音，以及任意 OpenAI 兼容服务；朗读和有声书用的是同一套音色。
 
 ![配音工作台](docs/images/narration-studio.png)
 
