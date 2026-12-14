@@ -2,6 +2,12 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0-beta.2] - 2026-12-14
+
+- Apply per-document and book-wide limits while parsing EPUB markup, including navigation and XML metadata. Excessive structure returns HTTP 413.
+- Validate GSV presets for every affected chapter before a pronunciation update. Preserve existing audio on missing or renamed voices and require the assigned preset during synthesis.
+- Link to the versioned GitHub tarball and document how to build it from source. Clarify the compatibility of npm 5.7.0.
+
 ## [5.9.0-beta.1] - 2026-12-12
 
 - Added DSH 0.3.0-rc.1 support alongside 0.2. Built with TypeScript 7.0.2. Requires Node.js `^24.22.3 || >=26.13.1`.

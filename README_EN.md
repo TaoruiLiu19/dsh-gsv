@@ -24,13 +24,15 @@
 
 ## Quick start
 
-**Install the local 5.9.0-beta.1 build.** Check `node -v` and `dsh --version`. This package requires Node.js `^24.22.3 || >=26.13.1` and supports the DSH 0.2 line from 0.2.2-rc.1 and the 0.3 line from 0.3.0-rc.1. See the [DSH 0.3 RC package metadata](https://registry.npmjs.org/@deepseek-ai/dsh/0.3.0-rc.1). TypeScript is a development dependency. Run this from the extracted folder and keep the tarball in place.
+**For DSH 0.3, download [dsh-gsv-tts-5.9.0-beta.2.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.2/dsh-gsv-tts-5.9.0-beta.2.tgz)** from the [contributor's GitHub pre-release](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.2). That page also offers a demo ZIP and SHA-256 checksums. The npm package at `5.7.0` supports DSH 0.2 only.
+
+Check `node -v` and `dsh --version`. This preview requires Node.js `^24.22.3 || >=26.13.1` and has been tested on DSH Web `0.2.2-rc.5` and `0.3.0-rc.1`. The prebuilt plugin works without TypeScript.
+
+Open a terminal in the download directory. If you downloaded the full ZIP, extract it first and change to the folder containing the tarball. Keep the `.tgz` in place and run
 
 ```bash
-dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.1.tgz
+dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.2.tgz
 ```
-
-For the current npm release, use `dsh plugin --profile web add dsh-gsv-tts`. It may differ from this preview build.
 
 Use `--profile desktop` if your desktop app uses that profile. Restart DSH, enable **dsh-gsv-tts** in Plugins, and click **🔊 Read aloud** next to an assistant message. Fresh installs start with Edge and need an internet connection.
 
@@ -41,15 +43,17 @@ Use `--profile desktop` if your desktop app uses that profile. Restart DSH, enab
 > **Try this first.** Ask DSH to describe your project in three sentences, then click 🔊. To hear a single sentence, select it and use the button next to the selection.
 
 <details>
-<summary>Installing from GitHub or upgrading an older setup</summary>
+<summary>Build this version from source or upgrade</summary>
+
+If you already have this version of the source, run these commands in the folder containing `package.json` and `pnpm-lock.yaml`.
 
 ```bash
-dsh plugin --profile web add "github:TaoruiLiu19/dsh-gsv"
+pnpm install --frozen-lockfile
+pnpm pack
+dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.2.tgz
 ```
 
-Git installs build via `prepare`. If pnpm blocks the build script, add the package it reports to `allowBuilds` in the profile's `pnpm-workspace.yaml` and retry. The npm package ships prebuilt files.
-
-Explicit provider choices carry forward. Older configurations with voice presets and no provider setting use GSV after the upgrade.
+Existing provider selections carry over. Older setups with local presets and no provider selected use GSV after the upgrade.
 
 </details>
 
@@ -108,6 +112,8 @@ In the workbench, choose an `.epub`, `.txt`, `.md`, or `.markdown` file under **
 
 You can also attach the file in DSH and ask the assistant to review dialogue attribution. Text files can be up to 8 MiB and use UTF-8, UTF-16 with a BOM, or GB18030. Unencrypted EPUB files can be up to 24 MiB and use the book's reading order and EPUB 2 or EPUB 3 navigation. Long chapters are divided into shorter sections in the original order.
 
+EPUB parsing limits structural items such as nodes and attributes to 50,000 per document and 500,000 per book, with up to 256 attributes per tag. Simplify the markup or split the book if it exceeds these limits.
+
 When dialogue uses quotation marks, ask DSH to find the characters from the speech tags and generate the book. The assistant can check candidate names against short excerpts and submit the book in the same request without a cast list from you. The plugin can label and queue up to 300 chapters in one submission and flags unresolved quotes for review. For longer books, the assistant can continue with the same attachment at the next chapter. Ask the assistant to review chapters individually when dialogue is unquoted or frequently has no speech tags.
 
 For paired quotation marks, the assistant can read dialogue with nearby context and request the full chapter when it needs more detail. Speech tags immediately before or after a quote can correct an assignment using character names from any chapter in the batch. They include Chinese and English tags such as `Alice said, “Wait.”` and `“I’ll stay,” replied Ben.` In `“Come in,” Alice said, “and close the door.”`, Alice reads both quotes and the narrator reads the tag. You can edit the speaker directly in the workspace. Synthesis uses the complete chapter text from the attachment.
@@ -129,6 +135,8 @@ For multi-chapter books, use **待确认对白** (Unconfirmed dialogue) in the c
 Select **试听台词** (Preview a line) next to a character to hear a short excerpt. In **校对台词** (Review lines), select **试听此行** (Preview this line) to hear the selected line. For long lines, the preview plays the opening excerpt. Previews use any unsaved speaker and voice changes. The workspace reuses an identical clip when available and uses the selected speech provider when it needs to synthesize audio.
 
 Open **本书发音词典** (Book pronunciation dictionary) and enter one `word=pronunciation` rule per line. Previews use the rules you are editing. Saving the draft makes the dictionary available to later chapters. On a completed chapter, select **应用读音到全书** (Apply pronunciation to the book) to regenerate only affected clips and chapters. The script, cast, and global dictionary stay intact. Book rules take precedence over global rules for the same term.
+
+Before a book-wide pronunciation update, GSV checks the presets used by affected chapters. A renamed or missing preset stops the update and preserves existing chapters and audio. Restore the preset or reassign the voice before retrying.
 
 Set **备用音色** (Fallback voice) to give characters without a cast assignment the same voice. The workspace lists those characters so you can assign individual voices later. Leave the fallback blank to let the plugin choose different voices where available and retain existing assignments across chapters. Script labels such as `male voice` or `Irene (female)` take priority when matching voices. To label a GSV preset, add `(male)` or `(female)` to its name. Custom TTS also prefers voices that match the text's language when the service provides a catalogue.
 
