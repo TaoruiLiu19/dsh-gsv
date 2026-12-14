@@ -26,7 +26,7 @@ Once installed, a speaker button appears next to messages; select any passage to
 
 ## Install
 
-For DSH 0.3, download [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz). It lives on GitHub's [release page](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3), together with SHA-256 checksums. The npm 5.7.0 release supports DSH 0.2 only — don't install that one on 0.3.
+For DSH 0.3, download [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz). You'll find it on the GitHub [release page](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3), together with SHA-256 checksums. The npm 5.7.0 release supports DSH 0.2 only — don't install that one on 0.3.
 
 In the folder that contains the download:
 
@@ -45,7 +45,6 @@ Node 24.9 or newer; DSH 0.3 RC itself needs 24.22.3 or newer.
 - **Character voices**: a separate voice for every role, plus single-character voices and a book-wide pronunciation lexicon.
 - **Voice Market**: preview and install community voices.
 - **Four providers**: Edge, local GSV-TTS-Lite (voice cloning), DeepSeek's official speech, and any OpenAI-compatible service.
-- **Desktop panel**: in the desktop app the studio opens over the current window; in the browser it opens as a page in the same DSH service.
 
 ![Narration studio](docs/images/narration-studio.png)
 
