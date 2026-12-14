@@ -60,6 +60,7 @@ Node 24.9 or newer; DSH 0.3 RC itself needs 24.22.3 or newer.
 
 ## Docs
 
+- [Plugin page](https://taoruiliu19.github.io/gsv-market/plugin.html): what the voice and audiobook plugin does
 - [Guide](GUIDE_EN.md): install, voice settings, narration studio, advanced options, troubleshooting
 - [Submit a voice](docs/VOICE_MARKET.md) · [Publishing and tests](docs/PUBLISHING.md) · [Changelog](CHANGELOG_EN.md)
 - [Voice Market](https://taoruiliu19.github.io/gsv-market/)

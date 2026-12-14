@@ -60,6 +60,7 @@ Node 24.9 起步；DSH 0.3 RC 本身要求 24.22.3 或更高。
 
 ## 文档
 
+- [插件介绍页](https://taoruiliu19.github.io/gsv-market/plugin.html)：语音插件与有声书插件能做什么
 - [使用指南](GUIDE.md)：安装、语音设置、小说工作台、高级参数、故障排查
 - [音色投稿](docs/VOICE_MARKET.md) · [发布与测试](docs/PUBLISHING.md) · [更新记录](CHANGELOG.md)
 - [在线音色市场](https://taoruiliu19.github.io/gsv-market/)
