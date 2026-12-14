@@ -2643,7 +2643,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				}
 			};
 			return jsx.jsx(GsvErrorBoundary, { children: jsx.jsxs("div", { className:"_gsv_console", children: [
-				jsx.jsxs("a", { className:"_gs_banner", href:"/api/dsh-gsv-tts/narration", target:"_blank", rel:"noopener", children:[
+				jsx.jsxs("a", { className:"_gs_banner", href:"/api/dsh-gsv-tts/narration", children:[
 					jsx.jsxs("div",{children:[jsx.jsx("b",{children:t("narrationOpen")}), jsx.jsx("small",{children:t("narrationSummary")})]}),
 					jsx.jsx("i",{children:soundIcon("go",20)})
 				]}),

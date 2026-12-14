@@ -29,7 +29,8 @@ export const narrationPage = `<!doctype html>
       <button type="button" aria-controls="bookUpload">${icon('upload')}整书导入</button>
       <button type="button" aria-controls="history" id="recentLink">${icon('library')}作品库</button>
     </nav>
-    <div class="tools"><a id="newSession" href="${TTS_API_PATH}/narration" target="_blank" rel="noopener">${icon('plus')}新建朗读</a>
+    <div class="tools"><button id="backToDsh" type="button" aria-label="返回 DSH">← 返回 DSH</button>
+      <a id="newSession" href="${TTS_API_PATH}/narration">${icon('plus')}新建朗读</a>
       <button id="theme" type="button" aria-label="切换明暗模式">${icon('moon')}${icon('sun')}</button>
     </div>
   </div></header>
@@ -246,6 +247,10 @@ let statusRequest;
 let audioVersion = 0;
 let pendingStart = id && initialUrl.hash === '${NARRATION_LISTEN_FRAGMENT}' ? { seconds: 0 } : undefined;
 let focusReview = initialUrl.hash === '#review';
+fields.backToDsh.addEventListener('click', () => {
+  if (history.length > 1) history.back();
+  else location.assign('/');
+});
 if (focusReview) fields.chapterScope.value = 'review';
 if (pendingStart) {
   initialUrl.hash = '';
