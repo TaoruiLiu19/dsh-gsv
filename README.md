@@ -28,17 +28,19 @@
 
 ## 安装
 
-DSH 0.3 用户从 npm 安装 `next` 预发布版：
+DSH 0.2.2 和 0.3 RC 用同一版，直接装：
 
 ```bash
-dsh plugin --profile web add dsh-gsv-tts@next
+dsh plugin --profile web add dsh-gsv-tts
 ```
 
-桌面版把 `web` 换成 `desktop`。重启 DSH，在插件页启用 `dsh-gsv-tts`，消息旁就会出现朗读按钮。
+桌面版把 `web` 换成 `desktop`。安装前先完全退出 DSH；桌面版需要先在应用菜单里装好 `dsh` 命令。装完重启 DSH，在插件页启用 `dsh-gsv-tts`，消息旁就会出现朗读按钮。
 
-`next` 目前是 `5.9.0-beta.4`，支持 DSH 0.3 RC。npm 的 `latest` 仍是 `5.7.0`，只支持 DSH 0.2；直接写 `dsh-gsv-tts` 会装到旧版。如果你的 DSH 不认 `@next`，就写死版本：`dsh-gsv-tts@5.9.0-beta.4`。
+当前 npm 上是 `5.9.0-beta.4`。它的 `engines.dsh` 同时覆盖 DSH 0.2.2 和 0.3 RC，所以不用为了 0.3 改包名或装两个版本。想锁定版本时可以写 `dsh-gsv-tts@5.9.0-beta.4`。
 
 GitHub 上的[预览 Release](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3) 继续保留，作为 npm 不可用时的备用下载。
+
+更新时重跑同一句安装命令；卸载用 `dsh plugin --profile desktop remove dsh-gsv-tts`。
 
 Node 24.9 起步；DSH 0.3 RC 本身要求 24.22.3 或更高。
 
