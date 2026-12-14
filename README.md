@@ -2,11 +2,13 @@
   <img src="docs/images/readme-cover.webp" width="100%" alt="暮色中的渡口，摊开的书页变成一条船">
 </p>
 
-# dsh-gsv-tts
+# dsh-gsv-tts：DSH 语音插件与有声书插件
 
-**让 DSH 把回复读出来，也能把整本书做成多角色有声书。**
+**一个 DSH 语音插件，也是一个有声书插件。**
 
-装好插件，消息旁边会多一个朗读按钮；选中一段文字，也能只读那一段。同一套语音也能用来做有声书：从「设置 → 声音设置」打开配音工作台，贴原文或导入 TXT / Markdown / EPUB，给角色挑音色，校对完直接生成，字幕和整本音频一起导出。
+它能把 DSH 的回复读出来；同一套语音，也能把整本书做成多角色有声书。
+
+装好插件，消息旁边会多一个朗读按钮；选中一段文字，也能只读那一段。想做书，就从「设置 → 声音设置」打开配音工作台：贴原文或导入 TXT / Markdown / EPUB，给角色挑音色，校对完直接生成，字幕和整本音频一起导出。
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-gsv-tts"><img alt="npm 版本" src="https://img.shields.io/npm/v/dsh-gsv-tts"></a>
@@ -47,6 +49,14 @@ Node 24.9 起步；DSH 0.3 RC 本身要求 24.22.3 或更高。
 - **四种语音**：Edge、本地 GSV-TTS-Lite（声音克隆）、DeepSeek 官方语音，以及任意 OpenAI 兼容服务；朗读和有声书用的是同一套音色。
 
 ![配音工作台](docs/images/narration-studio.png)
+
+## 常见问题
+
+**这是语音插件吗？** 是。它把 DSH 的回复或选中段落读出来，支持 Edge、本地 GSV-TTS-Lite、DeepSeek 官方语音和 OpenAI 兼容服务。
+
+**能做有声书吗？** 能。工作台支持 TXT、Markdown、EPUB，自动分角色、逐句校对、断点续听，最后可以导出 SRT 字幕或 M4B 有声书。
+
+**一定要本地显卡吗？** 用 Edge、DeepSeek 或自定义 OpenAI 兼容服务不需要；本地 GSV 声音克隆建议有 NVIDIA 显卡，并准备好模型文件。
 
 ## 文档
 

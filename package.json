@@ -1,17 +1,26 @@
 {
   "name": "dsh-gsv-tts",
   "version": "5.9.0-beta.3",
-  "description": "Text-to-speech for DeepSeek Harness: read replies aloud, or turn text, Markdown and EPUB into multi-voice audiobooks with Edge, local GSV-TTS-Lite, DeepSeek or OpenAI-compatible voices",
+  "description": "DSH voice plugin and audiobook plugin: read replies aloud, or turn text, Markdown and EPUB into multi-voice audiobooks with Edge, local GSV-TTS-Lite, DeepSeek or OpenAI-compatible voices",
   "keywords": [
+    "dsh",
     "dsh-plugin",
+    "语音插件",
+    "有声书",
+    "有声书插件",
     "tts",
     "voice",
     "voice-cloning",
     "text-to-speech",
     "speech-synthesis",
     "audiobook",
+    "audiobook-generator",
+    "epub",
+    "srt",
+    "m4b",
     "multi-speaker",
-    "deepseek-harness"
+    "deepseek-harness",
+    "deepseek"
   ],
   "license": "MIT",
   "repository": {

@@ -2,11 +2,13 @@
   <img src="docs/images/readme-cover.webp" width="100%" alt="An open book turns into a ferry crossing at dusk">
 </p>
 
-# dsh-gsv-tts
+# dsh-gsv-tts: a DSH voice plugin and audiobook plugin
 
-**Have DSH read replies aloud — and turn whole novels into multi-voice audiobooks.**
+**A DSH voice plugin, and an audiobook plugin.**
 
-Once installed, a speaker button appears next to messages; select any passage to hear just that. The same voices also make audiobooks: open the narration studio from Settings → Voice Settings, paste text or import TXT / Markdown / EPUB, cast each character, review, then export subtitles or the finished audio.
+It reads DSH replies aloud; the same voices also turn whole books into multi-voice audiobooks.
+
+Once installed, a speaker button appears next to messages; select any passage to hear just that. To make a book, open the narration studio from Settings → Voice Settings, paste text or import TXT / Markdown / EPUB, cast each character, review, then export subtitles or the finished audio.
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-gsv-tts"><img alt="npm version" src="https://img.shields.io/npm/v/dsh-gsv-tts"></a>
@@ -47,6 +49,14 @@ Node 24.9 or newer; DSH 0.3 RC itself needs 24.22.3 or newer.
 - **Four providers**: Edge, local GSV-TTS-Lite (voice cloning), DeepSeek's official speech, and any OpenAI-compatible service — the same voices work for replies and audiobooks.
 
 ![Narration studio](docs/images/narration-studio.png)
+
+## Questions
+
+**Is this a voice plugin?** Yes. It reads DSH replies or a selected passage aloud with Edge, local GSV-TTS-Lite, DeepSeek's official speech or an OpenAI-compatible service.
+
+**Can it make audiobooks?** Yes. The studio imports TXT, Markdown and EPUB, casts characters, supports line-by-line review and resume, and exports SRT subtitles or an M4B.
+
+**Do I need a GPU?** Not for Edge, DeepSeek or OpenAI-compatible services. Local GSV voice cloning works best with an NVIDIA GPU and the model files.
 
 ## Docs
 
