@@ -40,7 +40,10 @@ window.__ModuleLoader__.load({
 			}, []);
 			return open;
 		}
-		const studioStyle = "._gs_studio_overlay{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111);font-family:inherit}._gs_studio_bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));background:var(--dsw-alias-bg-base,#fff)}._gs_studio_bar strong{font-size:13px;font-weight:600}._gs_studio_bar button{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.15));background:transparent;color:inherit;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer}._gs_studio_bar button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05))}._gs_studio_frame{flex:1;width:100%;border:0;background:#fff}body[data-ds-dark-theme] ._gs_studio_frame{background:#171c1d}";
+		// Keep the panel below the desktop caption so its close button never
+		// overlaps the window controls; the frame exposes its top clearance as
+		// --dsh-frame-overlay-top.
+		const studioStyle = "._gs_studio_overlay{position:fixed;top:var(--dsh-frame-overlay-top,0px);right:0;bottom:0;left:0;z-index:1000;display:flex;flex-direction:column;min-height:0;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111);font-family:inherit}._gs_studio_bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));background:var(--dsw-alias-bg-base,#fff)}._gs_studio_bar strong{font-size:13px;font-weight:600}._gs_studio_bar button{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.15));background:transparent;color:inherit;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer}._gs_studio_bar button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05))}._gs_studio_frame{flex:1;width:100%;min-height:0;border:0;background:#fff}body[data-ds-dark-theme] ._gs_studio_frame{background:#171c1d}";
 		function StudioOverlay() {
 			const open = useStudioOpen();
 			const frame = react.useRef(null);
