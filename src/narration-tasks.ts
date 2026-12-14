@@ -1,4 +1,4 @@
-import { alternateVoice, directedConfig, parseDirections } from './narration-delivery.js';
+import { alternateVoice, directedConfig, parseDirections, requireNarrationPreset } from './narration-delivery.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { TTS_API_PATH, type AudioStore } from './audio-store.js';
@@ -437,8 +437,19 @@ export class NarrationTasks {
 
   private pronunciationRevision(previous: Task, config: Config, pronunciation: unknown, started: number): Task {
     const { book, chapter, attachment, format, masterAudio } = previous;
-    // A pronunciation edit reuses the old plan. Check its named references
-    // against the current catalog before queuing any chapter in the book.
+    // Recheck this chapter's actual assignments, not the cumulative cast of
+    // the entire book. Validation must finish before saveBatch changes any chapter.
+    if (config.provider === 'gsv') {
+      const { cast, parts, fallbackVoice } = previous.plan;
+      if (fallbackVoice) requireNarrationPreset(config, fallbackVoice, `第 ${chapter} 章备用音色设置`);
+      for (const [role, name] of Object.entries(cast)) {
+        requireNarrationPreset(config, name, `第 ${chapter} 章的角色「${role}」`);
+      }
+      // A short answer or an older archive can override the role's regular voice.
+      for (const { role, voice } of parts) {
+        if (voice !== cast[role]) requireNarrationPreset(config, voice, `第 ${chapter} 章的角色「${role}」`);
+      }
+    }
     const directions = parseDirections(previous.input.directions, config, previous.plan.cast);
     return {
       id: randomUUID(), book, chapter, attachment, format, masterAudio, pronunciationOnly: true,

@@ -13,9 +13,18 @@ type Pace = keyof typeof DELIVERY_PACES;
 interface Direction { pace: Pace; prompt: string; singleVoice?: string }
 type Directions = Record<string, Direction>;
 
+/** Once a chapter is cast, its voice names must never follow a changed default. */
+export function requireNarrationPreset(config: Config, name: string, context = '朗读片段') {
+  const preset = typeof name === 'string' && name.trim() ? config.voices.find(item => item.name === name) : undefined;
+  if (!preset) {
+    throw new HttpError(400, context + '指定的 GSV 音色「' + (name || '未指定') + '」不可用，请恢复原预设或重新选择音色');
+  }
+  return preset;
+}
+
 function reference(config: Config, name: string) {
-  const voice = config.voices.find(item => item.name === name);
-  if (!voice?.promptAudioPath || !voice.promptText?.trim()) {
+  const voice = requireNarrationPreset(config, name, '语气设置');
+  if (!voice.promptAudioPath?.trim() || !voice.promptText?.trim()) {
     throw new HttpError(400, '语气参考缺少音频或提示文本，请在声音设置中检查音色「' + name + '」');
   }
   return voice;

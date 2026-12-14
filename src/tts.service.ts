@@ -6,6 +6,7 @@ import { TextCleaner, MAX_TEXT_LENGTH, MAX_SEGMENTED_TEXT_LENGTH, SEGMENT_MAX_CH
 import { speechSentences, splitIntoSegments } from './segmenter.js';
 import { float32ToInt16, wavHeader } from './wav-stream.js';
 import { decodeEdgeNarration, edgeNarrationCuts } from './edge-narration-audio.js';
+import { requireNarrationPreset } from './narration-delivery.js';
 import { hasNarrationSignal, masterNarrationPcm, MAX_NARRATION_PCM_BYTES, shortenGsvPauses } from './narration-pcm.js';
 import { GsvProvider } from './providers/gsv.js';
 import { EdgeProvider } from './providers/edge.js';
@@ -222,7 +223,10 @@ export class TTSService {
 
   async synthesizeNarrationPart(text: string, voice: string, config: Config, signal: AbortSignal,
     { reuse, masterAudio, opening }: NarrationClipOptions = {}) {
-    const job = { ...this.prepareJob(text, voice, undefined, MAX_TEXT_LENGTH, config), strictVoice: true,
+    // Resolve before prepareJob can apply the ordinary speech fallback or
+    // derive a cache key for another speaker.
+    const selected = config.provider === 'gsv' ? requireNarrationPreset(config, voice) : voice;
+    const job = { ...this.prepareJob(text, selected, undefined, MAX_TEXT_LENGTH, config), strictVoice: true,
       masterNarration: masterAudio, openingNarration: opening };
     if (reuse) await this.restoreNarrationPart(this.cacheName(job, job.text, 'narration-part'), job.text, signal, reuse);
     const part = await this.synthesizePart(job, job.text, signal).catch(error => {

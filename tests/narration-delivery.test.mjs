@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -136,7 +136,7 @@ async function fixture(t) {
       assert.equal(state.status, 'complete', state.error);
       return state;
     };
-    return { tasks, post, finished, close: async () => { await tasks.dispose(); audio.dispose(); } };
+    return { tasks, tts, post, finished, close: async () => { await tasks.dispose(); audio.dispose(); } };
   };
   let current = open();
   t.after(async () => { await current.close(); await rm(root, { recursive: true, force: true }); });
@@ -217,4 +217,90 @@ test('整书改读音前检查已删的预设，不回退默认声线，恢复�
   assert.deepEqual(updated.directions, directions);
   assert.equal(updated.script, chapter.script);
   assert.deepEqual(requests.slice(initial).map(r => [r.text, r.speaker_audio]), [['号。', 'private/speaker-2.wav']]);
+});
+
+test('重启后整书改读音先检查每个受影响章节，后章缺失预设时不提交前章、不改原音频', async t => {
+  for (const [label, settings, renamed] of [
+    ['角色音色改名', { cast: { 乙: '轻声' } }, true],
+    ['角色只说单字时也检查原声线', { cast: { 乙: '轻声' }, directions: { 乙: { singleVoice: '短答' } } }, false],
+    ['卸载备用音色', { fallbackVoice: '轻声' }, false],
+    ['备用音色仅存在于设置中', { cast: { 乙: '本声' }, fallbackVoice: '轻声' }, false],
+    ['卸载语气参考', { cast: { 乙: '本声' }, directions: { 乙: { prompt: '轻声' } } }, false],
+    ['单字音色改名', { cast: { 乙: '本声' }, directions: { 乙: { singleVoice: '轻声' } } }, true],
+  ]) {
+    await t.test(label, async t => {
+      const run = await fixture(t);
+      const { post, finished } = run.current;
+      const first = await finished((await post('start', { script: '甲｜好天气。', cast: { 甲: '本声' } })).id);
+      const second = await finished((await post('start', { from: first.id, nextChapter: true, script: '乙｜好。', ...settings })).id);
+      const initial = run.requests.length;
+      if (renamed) run.cfg.voices[1].name = '新名字';
+      else run.cfg.voices.splice(1, 1);
+      // Neither a valid replacement default nor a stale default resolving to the
+      // first preset may change the chapter's original voice assignment.
+      run.cfg.defaultVoice = renamed ? '短答' : '轻声';
+      const restored = await run.reopen();
+      const snapshot = async () => Promise.all((await readdir(run.archive)).sort().map(async name =>
+        [name, await readFile(join(run.archive, name))]));
+      const before = await snapshot();
+      const result = await restored.post('book/pronunciation', { id: first.id, pronunciation: '好=号' }, 400);
+      assert.match(result.message, /轻声/u);
+      assert.doesNotMatch(result.message, /private\/|私有录音文本/u);
+      const current = restored.tasks.status(first.id);
+      assert.deepEqual(current.chapters.map(c => [c.id, c.status]), [[first.id, 'complete'], [second.id, 'complete']]);
+      assert.equal(current.pronunciation, '');
+      assert.equal(run.requests.length, initial);
+      assert.deepEqual(await snapshot(), before);
+    });
+  }
+});
+
+test('归档中自动分配的默认声线按原名匹配，修改默认项后仍用原声，卸载后不回退', async t => {
+  const run = await fixture(t);
+  run.cfg.defaultVoice = '轻声';
+  const first = await run.current.finished((await run.current.post('start', { script: '旁白｜门开了。' })).id);
+  assert.equal(first.cast.旁白, '轻声');
+  run.cfg.defaultVoice = '本声';
+  const restored = await run.reopen();
+  const updated = await restored.finished((await restored.post('book/pronunciation', {
+    id: first.id, pronunciation: '门=们',
+  })).id);
+  assert.equal(updated.cast.旁白, '轻声');
+  assert.deepEqual(run.requests.map(r => r.speaker_audio), ['private/speaker-1.wav', 'private/speaker-1.wav']);
+  run.cfg.voices.splice(1, 1);
+  await restored.post('book/pronunciation', { id: updated.id, pronunciation: '' }, 400);
+  assert.equal(run.requests.length, 2);
+  assert.equal(restored.tasks.status(first.id).chapters[0].id, updated.id);
+});
+
+test('不需要改读音的章节即使预设已卸载，也不影响其他章节的有效修订', async t => {
+  const run = await fixture(t);
+  const { post, finished } = run.current;
+  const first = await finished((await post('start', { script: '甲｜门开了。', cast: { 甲: '轻声' } })).id);
+  const second = await finished((await post('start', {
+    from: first.id, nextChapter: true, script: '乙｜我知道。', cast: { 乙: '短答' },
+  })).id);
+  assert.equal(second.bookCast.甲, '轻声');
+  run.cfg.voices.splice(1, 1);
+  const restored = await run.reopen();
+  const revision = await restored.post('book/pronunciation', { id: second.id, pronunciation: '知=之' });
+  assert.equal(revision.chapterCount, 1);
+  const updated = await restored.finished(revision.id);
+  assert.deepEqual(updated.chapters.map(c => c.id), [first.id, updated.id]);
+  assert.deepEqual(run.requests.slice(2).map(r => [r.text, r.speaker_audio]), [['我之道。', 'private/speaker-2.wav']]);
+});
+
+test('GSV 叙事片段先精确匹配预设，再查缓存；普通朗读保留默认和首个预设回退', async t => {
+  const { cfg, requests, current: { tts } } = await fixture(t);
+  const signal = AbortSignal.timeout(10000);
+  for (const [preferred, expected] of [['轻声', '轻声'], ['已卸载', '本声'], ['', '本声']]) {
+    cfg.defaultVoice = preferred;
+    assert.equal(tts.prepareJob('你好。', '不存在').voice.name, expected);
+    assert.equal(tts.prepareJob('你好。').voice.name, expected);
+    for (const name of ['不存在', '']) {
+      await assert.rejects(tts.synthesizeNarrationPart('你好。', name, cfg, signal,
+        { reuse: () => assert.fail('不能按其他音色查询归档缓存') }), { status: 400 });
+    }
+  }
+  assert.equal(requests.length, 0);
 });
