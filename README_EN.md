@@ -24,14 +24,14 @@
 
 ## Quick start
 
-**For DSH 0.3, download [dsh-gsv-tts-5.9.0-beta.2.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.2/dsh-gsv-tts-5.9.0-beta.2.tgz)** from the [contributor's GitHub pre-release](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.2). That page also offers a demo ZIP and SHA-256 checksums. The npm package at `5.7.0` supports DSH 0.2 only.
+**For DSH 0.3, download [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz)** from the [contributor's GitHub pre-release](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3). That page also offers a demo ZIP and SHA-256 checksums. The npm package at `5.7.0` supports DSH 0.2 only.
 
-Check `node -v` and `dsh --version`. This preview requires Node.js `^24.22.3 || >=26.13.1` and has been tested on DSH Web `0.2.2-rc.5` and `0.3.0-rc.1`. The prebuilt plugin works without TypeScript.
+Check `node -v` and `dsh --version`. DSH 0.2.2 supports Node 24.x from 24.9.0. DSH 0.3 RC requires `^24.22.3 || >=26.13.1`. This preview has been tested on DSH Web `0.2.2-rc.5` and `0.3.0-rc.1`. The prebuilt plugin works without TypeScript.
 
 Open a terminal in the download directory. If you downloaded the full ZIP, extract it first and change to the folder containing the tarball. Keep the `.tgz` in place and run
 
 ```bash
-dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.2.tgz
+dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.3.tgz
 ```
 
 Use `--profile desktop` if your desktop app uses that profile. Restart DSH, enable **dsh-gsv-tts** in Plugins, and click **🔊 Read aloud** next to an assistant message. Fresh installs start with Edge and need an internet connection.
@@ -50,7 +50,7 @@ If you already have this version of the source, run these commands in the folder
 ```bash
 pnpm install --frozen-lockfile
 pnpm pack
-dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.2.tgz
+dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.3.tgz
 ```
 
 Existing provider selections carry over. Older setups with local presets and no provider selected use GSV after the upgrade.
@@ -112,7 +112,13 @@ In the workbench, choose an `.epub`, `.txt`, `.md`, or `.markdown` file under **
 
 You can also attach the file in DSH and ask the assistant to review dialogue attribution. Text files can be up to 8 MiB and use UTF-8, UTF-16 with a BOM, or GB18030. Unencrypted EPUB files can be up to 24 MiB and use the book's reading order and EPUB 2 or EPUB 3 navigation. Long chapters are divided into shorter sections in the original order.
 
-EPUB parsing limits structural items such as nodes and attributes to 50,000 per document and 500,000 per book, with up to 256 attributes per tag. Simplify the markup or split the book if it exceeds these limits.
+EPUB parsing limits structural items such as nodes and attributes to 50,000 per document and 500,000 per book plus 1,000 per additional distinct spine document, up to 1,500,000 total, with up to 256 attributes per tag. Simplify the markup or split the book if it exceeds these limits.
+
+The studio assigns roles and saves chapters in batches. A clean shutdown saves a library index. The first open after an upgrade or interrupted session rebuilds a missing index in batches. Archived audio supports seeking when the temporary clip cache rolls over.
+
+In the library, select “检查可清理的旧版本” to preview the count and disk space. Confirmation permanently deletes completed revisions over 30 days old that have a newer completed recording for the same chapter. Current chapters, drafts, bookmarked versions and versions accessed within the last hour are retained. Links to deleted versions expire.
+
+Managed GSV workers launched by this version exit when the host pipe closes. A shutdown timeout triggers a forced stop of the managed child only. Stop older or independently launched services from their original launcher. Setup and startup both require nonempty model files. A configured manifest adds SHA-256 verification.
 
 When dialogue uses quotation marks, ask DSH to find the characters from the speech tags and generate the book. The assistant can check candidate names against short excerpts and submit the book in the same request without a cast list from you. The plugin can label and queue up to 300 chapters in one submission and flags unresolved quotes for review. For longer books, the assistant can continue with the same attachment at the next chapter. Ask the assistant to review chapters individually when dialogue is unquoted or frequently has no speech tags.
 

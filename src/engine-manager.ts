@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { GSV_ENGINE } from './catalog.js';
-import { verifyModelManifest } from './model-manifest.js';
+import { absentModels, hasFile, verifyModelManifest } from './model-manifest.js';
 import { SharedWork, waitWithSignal } from './shared-work.js';
 import type { GsvPromptReference } from './types.js';
 
@@ -60,11 +60,6 @@ export function enginePaths(directory: string) {
     models: modelDirs.find(path => existsSync(path)) ?? modelDirs[0],
     log: join(root, 'logs', 'engine.log'),
   };
-}
-
-function missingModels(directory: string): string[] {
-  const { models } = enginePaths(directory);
-  return GSV_ENGINE.models.filter(item => item.required && !existsSync(join(models, item.file))).map(item => item.file);
 }
 
 export function managedPort(value: string): number {
@@ -119,9 +114,10 @@ export class EngineManager {
         return status;
       }
     } catch { /* 未就绪 */ }
-    if (responded) return { running: false, port, unexpectedService: true, missingModels: missingModels(config.installDir),
+    const missingModels = await absentModels(enginePaths(config.installDir).models);
+    if (responded) return { running: false, port, unexpectedService: true, missingModels,
       message: '当前地址已响应，但未识别到可用的 GSV 服务。请核对端口与访问权限。' };
-    return { running: false, port, missingModels: missingModels(config.installDir), message: '未检测到 GSV 流式引擎' };
+    return { running: false, port, missingModels, message: '未检测到 GSV 流式引擎' };
   }
 
   async start(config = this.getConfig(), signal = this.lifetime.signal, options: EngineStartOptions = {}): Promise<EngineActionResult> {
@@ -173,10 +169,13 @@ export class EngineManager {
     }
 
     const paths = enginePaths(config.installDir);
-    if (!existsSync(paths.python) || !existsSync(join(paths.source, 'pyproject.toml')) || !existsSync(this.script)) {
+    if (!(await Promise.all([paths.python, join(paths.source, 'pyproject.toml'), this.script].map(hasFile))).every(Boolean)) {
       return { ...current, ok: false, message: '本地引擎尚未安装，请先运行 tts_setup_engine。' };
     }
-    const missing = missingModels(config.installDir);
+    const missing = await absentModels(paths.models);
+    if (config.gsvModelManifest?.trim() && !await hasFile(config.gsvModelManifest.trim())) {
+      return { ...current, ok: false, message: '未找到已配置的校验清单，请检查清单路径。' };
+    }
     if (missing.length) {
       return { ...current, ok: false, running: false, port, missingModels: missing,
         message: '缺少模型文件：' + missing.join('、') };
@@ -203,10 +202,10 @@ export class EngineManager {
             ? JSON.stringify([prompt.promptAudioPath, prompt.promptText]) : '';
           const child = spawn(paths.python, args, {
             cwd: paths.source,
-            env: { ...process.env, DSH_GSV_ENGINE_TOKEN: token,
+            env: { ...process.env, DSH_GSV_ENGINE_TOKEN: token, DSH_GSV_PARENT_PIPE: '1',
               DSH_GSV_INITIAL_PROMPT: initialPrompt.length <= 8192 ? initialPrompt : '',
               DSH_GSV_REFERENCE_CACHE: join(paths.root, 'cache', 'reference-features') },
-            stdio: [verifyModels ? 'pipe' : 'ignore', 'pipe', fd],
+            stdio: ['pipe', 'pipe', fd],
             windowsHide: true,
           });
           this.child = { process: child, port, token };
@@ -214,7 +213,7 @@ export class EngineManager {
             if (this.child?.process === child) this.child = undefined;
             readyHint.abort();
           };
-          child.once('error', error => { launchError ||= error.message; clearChild(); });
+          child.on('error', error => { launchError ||= error.message; if (!child.pid) clearChild(); });
           child.once('exit', code => { launchError ||= `退出码 ${code}`; clearChild(); });
           child.stdin?.on('error', error => { launchError ||= error.message; });
           const stdout = child.stdout!;
@@ -236,7 +235,7 @@ export class EngineManager {
           // Let Python import its dependencies while checking the model files.
           await verifyModelManifest(paths.models, manifest, waiting);
           waiting.throwIfAborted();
-          this.child?.process.stdin?.end('1');
+          this.child?.process.stdin?.write('1');
         }
       }
       while (this.child) {
@@ -266,9 +265,20 @@ export class EngineManager {
   private async terminate(): Promise<void> {
     const child = this.child?.process;
     if (!child) return;
-    const exit = once(child, 'close', { signal: AbortSignal.timeout(5000) });
-    child.kill();
-    await exit.catch(() => {});
+    const exited = () => child.exitCode !== null || child.signalCode !== null;
+    const stop = async (signal: NodeJS.Signals, timeout: number) => {
+      if (exited()) return;
+      const exit = once(child, 'exit', { signal: AbortSignal.timeout(timeout) }).catch(() => {});
+      child.kill(signal);
+      await exit;
+    };
+    // Only signal the handle we spawned. Never trust a PID found on disk or a port owner.
+    await stop('SIGTERM', 5000);
+    if (!exited()) {
+      child.stdin?.destroy();
+      await stop('SIGKILL', 2000);
+    }
+    if (!exited()) throw new Error('托管引擎未能退出，请检查引擎日志后重试。');
   }
 
   async stop(): Promise<EngineActionResult> {

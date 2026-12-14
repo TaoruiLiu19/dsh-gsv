@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { appendFile, open } from 'node:fs/promises';
+import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFile, open, mkdir, readFile, readdir, rename, unlink, writeFile, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AudioStore } from './audio-store.js';
 import type { EpubCover } from './narration-epub.js';
-import { serveNarrationPrefix, type NarrationAudioRange } from './narration-export.js';
+import { serveNarrationPart, serveNarrationPrefix, type NarrationAudioRange } from './narration-export.js';
 import { wavHeader } from './wav-stream.js';
 
 export const NARRATION_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
@@ -22,24 +22,87 @@ export class NarrationArchive {
     catch { return undefined; }
   }
 
-  *history<T extends { started: number }>(): Iterable<T> {
+  // Disposable summary only. Old installations and interrupted sessions rebuild
+  // asynchronously from the authoritative chapter records.
+  private get catalog() { return join(this.directory, 'library-v1.index'); }
+  private dirty = false;
+
+  private invalidate() {
+    if (this.dirty) return;
+    try { unlinkSync(this.catalog); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    this.dirty = true;
+  }
+
+  readCatalog(): string | undefined {
+    try { return readFileSync(this.catalog, 'utf8'); } catch { return undefined; }
+  }
+
+  async catalogText() {
+    return readFile(this.catalog, 'utf8').catch(() => undefined);
+  }
+
+  async saveCatalog(text: string) {
+    if (text.length > 16 * 1024 * 1024) return;
+    await this.writeAsync('library-v1.index', text);
+    this.dirty = false;
+  }
+
+  async *history<T extends { id: string; started: number }>(): AsyncIterable<T> {
+    const entries = await readdir(this.directory, { withFileTypes: true }).catch(error => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    const files = entries.filter(file => file.isFile() && file.name.endsWith('.json')
+      && NARRATION_ID.test(file.name.slice(0, -5)));
+    for (let i = 0; i < files.length; i += 8) {
+      const group = await Promise.all(files.slice(i, i + 8).map(async file => {
+        try {
+          const value = JSON.parse(await readFile(join(this.directory, file.name), 'utf8')) as T;
+          if (value.id + '.json' === file.name && Number.isFinite(value.started)) return value;
+        } catch { /* A damaged record cannot invalidate the rest of the shelf. */ }
+      }));
+      for (const item of group) if (item) yield item;
+    }
+  }
+
+  private async writeAsync(filename: string, data: string | Buffer) {
+    if (!this.initialized) {
+      await mkdir(this.directory, { recursive: true, mode: 0o700 });
+      this.initialized = true;
+    }
+    const pending = join(this.directory, '.' + filename + '-' + randomUUID() + '.tmp');
     try {
-      const files = readdirSync(this.directory, { withFileTypes: true })
-        .filter(file => file.isFile() && file.name.endsWith('.json') && NARRATION_ID.test(file.name.slice(0, -5)))
-        .flatMap(file => {
-          try { return [{ id: file.name.slice(0, -5), time: statSync(join(this.directory, file.name)).mtimeMs }]; }
-          catch { return []; }
-        })
-        .sort((first, second) => second.time - first.time);
-      for (const file of files) {
-        const item = this.read<T>(file.id);
-        if (item && Number.isFinite(item.started)) yield item;
-      }
-    } catch { /* A new profile may not have an archive yet. */ }
+      await writeFile(pending, data, { flag: 'wx', mode: 0o600 });
+      await rename(pending, join(this.directory, filename));
+    } catch (error) {
+      this.initialized = false;
+      await unlink(pending).catch(() => {});
+      throw error;
+    }
+  }
+
+  async recordAsync(id: string, value: object) {
+    if (!NARRATION_ID.test(id)) throw new Error('无效的小说记录编号');
+    this.invalidate();
+    await this.writeAsync(id + '.json', JSON.stringify(value));
+  }
+
+  async rollback(ids: readonly string[]) {
+    for (let i = 0; i < ids.length; i += 8) {
+      await Promise.all(ids.slice(i, i + 8).filter(id => NARRATION_ID.test(id))
+        .map(id => unlink(join(this.directory, id + '.json')).catch(() => {})));
+    }
+  }
+
+  async recordArtwork(book: string, cover: EpubCover) {
+    if (!NARRATION_ID.test(book) || this.cover(book)) return;
+    await this.writeAsync('cover-' + book + '.' + cover.extension, cover.data);
   }
 
   record(id: string, value: object): void {
     if (!NARRATION_ID.test(id)) throw new Error('无效的小说记录编号');
+    this.invalidate();
     this.writeRecord(`${id}.json`, value);
   }
 
@@ -86,6 +149,47 @@ export class NarrationArchive {
       try { unlinkSync(pending); } catch { /* Failed before the temporary file was created. */ }
       throw error;
     }
+  }
+
+  async hasReplacement(id: string, format: 'mp3' | 'wav') {
+    if (!NARRATION_ID.test(id) || !['mp3', 'wav'].includes(format)) return false;
+    const filename = 'novel_' + id + '.' + format;
+    try {
+      const info = await lstat(join(this.directory, filename));
+      const record = JSON.parse(await readFile(join(this.directory, id + '.json'), 'utf8'));
+      return info.isFile() && info.size > (format === 'wav' ? 44 : 0)
+        && record.id === id && record.status === 'complete' && record.filename === filename;
+    } catch { return false; }
+  }
+
+  // Paths come exclusively from a validated record id, never from the request
+  // or a filename embedded in a legacy JSON record. Do not follow symlinks.
+  async revisionFiles(id: string, format: 'mp3' | 'wav', before: number) {
+    if (!NARRATION_ID.test(id) || !['mp3', 'wav'].includes(format)) return [];
+    const paths = [id + '.json', id + '.parts.ndjson', 'novel_' + id + '.' + format];
+    const files: { path: string; bytes: number; modified: number }[] = [];
+    for (const name of paths) {
+      const path = join(this.directory, name);
+      const info = await lstat(path).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return undefined;
+      });
+      if (!info) {
+        if (name === paths[0]) return [];
+        continue;
+      }
+      if (!info.isFile() || info.mtimeMs >= before) return [];
+      files.push({ path, bytes: info.size, modified: info.mtimeMs });
+    }
+    return files;
+  }
+
+  async removeRevision(id: string, format: 'mp3' | 'wav', before: number, expected: string) {
+    const files = await this.revisionFiles(id, format, before);
+    if (!files.length || JSON.stringify(files) !== expected) return false;
+    this.invalidate();
+    for (const { path } of files.reverse()) await unlink(path);
+    return true;
   }
 
   discard(id: string): void {
@@ -145,6 +249,13 @@ export class NarrationArchive {
         return Buffer.concat([header, data]);
       } finally { await file.close(); }
     } catch { signal.throwIfAborted(); return undefined; }
+  }
+
+  servePart(request: Request, filename: string, part: NarrationAudioRange) {
+    const match = NARRATION_FILE.exec(filename);
+    if (!match || !NARRATION_ID.test(match[1]) || !Number.isSafeInteger(part.offset) || part.offset < 0
+      || !Number.isSafeInteger(part.length) || part.length < 1 || part.offset + part.length > this.audioSize(filename)) return;
+    return serveNarrationPart(request, join(this.directory, filename), match[2] === 'wav' ? 'wav' : 'mp3', part);
   }
 
   serve(request: Request, filename: string, prefix?: NarrationAudioRange): Response {

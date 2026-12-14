@@ -115,6 +115,8 @@ test('统一启动器在含空格的目录启动，拒绝无凭据请求并停�
     const missing = await engine.start(undefined, t.signal);
     assert.equal(missing.ok, false);
     assert.deepEqual(missing.missingModels, ['s1v3.ckpt', 's2Gv2ProPlus.pth']);
+    await writeFile(join(paths.models, missing.missingModels[0]), '');
+    assert.deepEqual((await engine.start()).missingModels, missing.missingModels);
     await Promise.all(missing.missingModels.map(file => writeFile(join(paths.models, file), 'stub model')));
     const first = engine.start(undefined, t.signal);
     const [started, joined] = await Promise.all([first, engine.start()]);
@@ -244,4 +246,21 @@ test('统一启动器在含空格的目录启动，拒绝无凭据请求并停�
     await engine?.dispose();
     await rm(root, { recursive: true, force: true, maxRetries: 2 });
   }
+});
+
+test('托管子进程拒绝正常退出时强制终止并等待退出确认', async () => {
+  const { EventEmitter } = await import('node:events');
+  const engine = new EngineManager(() => ({}));
+  const signals = [];
+  const child = Object.assign(new EventEmitter(), {
+    exitCode: null, signalCode: null,
+    kill(signal) {
+      signals.push(signal);
+      if (signal === 'SIGTERM') this.emit('error', new Error('ignored'));
+      else { this.signalCode = signal; this.emit('exit', null, signal); }
+    },
+  });
+  engine.child = { process: child };
+  await engine.terminate();
+  assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
 });

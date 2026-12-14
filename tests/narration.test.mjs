@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, utimes, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -1988,6 +1988,7 @@ test('从归档恢复超过 300 章的目录，全书可续写并按章序导出
     }
     // A revision that finished writing late must not replace a newer chapter start.
     await save(randomUUID(), count, 1, -5);
+    await tasks.ready();
     const listing = tasks.status(previous).chapters;
     assert.equal(listing.length, count);
     assert.equal(listing[0].id, book);
@@ -2431,7 +2432,21 @@ test('第一段可在后续段尚未完成时播放，取消同时终止在途�
     assert.equal(current.ready, 1);
     const playable = audio.serve(new Request(new URL(current.parts[0].url, 'http://localhost')));
     assert.equal(playable.status, 200);
-    assert.ok((await playable.arrayBuffer()).byteLength > 44);
+    const original = Buffer.from(await playable.arrayBuffer());
+    assert.ok(original.length > 44);
+    const src = new URL(current.parts[0].url, 'http://localhost');
+    const pinned = audio.serve(new Request(src));
+    for (let i = 0; i < 205; i++) audio.saveRaw('other_' + i + '.wav', original);
+    assert.ok(audio.has(src.searchParams.get('file')));
+    assert.deepEqual(Buffer.from(await pinned.arrayBuffer()), original);
+    await delay(30);
+    for (let i = 0; i < 8; i++) audio.saveRaw('tail_' + i + '.wav', original);
+    assert.ok(!audio.has(src.searchParams.get('file')));
+    for (const [start, end] of [[0, 49], [50, 120]]) {
+      const resumed = audio.serve(new Request(src, { headers: { Range: 'bytes=' + start + '-' + end } }));
+      assert.equal(resumed.status, 206);
+      assert.deepEqual(Buffer.from(await resumed.arrayBuffer()), original.subarray(start, end + 1));
+    }
     assert.equal(current.audioUrl, undefined);
     const terminal = tasks.waitForProgress(id, current.ready, watcher.signal);
     tasks.cancel(id);
@@ -2549,6 +2564,7 @@ test('强制关闭后仅恢复已保存的台词，整书续做保留已完成�
     } };
     audio = new AudioStore(undefined, 'narration-crash', temp);
     tasks = new NarrationTasks(() => config, new TTSService(() => config, audio, { custom }), audio, undefined, archive);
+    await tasks.ready();
     const middle = tasks.status(second);
     assert.equal(middle.status, 'failed');
     assert.equal(tasks.status(third).status, 'failed');
@@ -2704,4 +2720,42 @@ test('GSV 分句误判时以同一角色重试原文，成品不重复已合成�
     const file = await tasks.serveArchivedAudio(new Request(new URL(result.audioUrl, 'http://localhost'))).arrayBuffer();
     assert.equal(parseWav(Buffer.from(file)).data.length, 512);
   } finally { await tasks.dispose(); audio.dispose(); await rm(temp, { recursive: true, force: true }); }
+});
+
+test('清理只删除已被成品替代的旧版本，并保护收听、未完成和近期版本', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'book-retention-'));
+  const audio = new AudioStore(undefined, 'retention', root);
+  const config = snapshotConfig({ provider: 'custom' });
+  const tasks = new NarrationTasks(() => config, new TTSService(() => config, audio, {}), audio, undefined, root);
+  const book = randomUUID();
+  const old = new Date(Date.now() - 40 * 86400_000);
+  async function add(offset, status = 'complete', recent = false) {
+    const id = randomUUID();
+    const filename = 'novel_' + id + '.wav';
+    const cast = { 旁白: 'test' };
+    const data = { id, chapter: 1, started: +old + offset, filename, book, provider: 'custom', format: 'wav', status,
+      input: { provider: 'custom', cast, script: '旁白｜小节。' }, parts: [], plan: { parts: [], cast, title: '第一章' } };
+    await writeFile(join(root, filename), buildWav16(Buffer.alloc(64), 24000));
+    await writeFile(join(root, id + '.json'), JSON.stringify(data));
+    if (!recent) for (const name of [filename, id + '.json']) await utimes(join(root, name), old, old);
+    return id;
+  }
+  try {
+    const stale = await add(1);
+    const playing = await add(2);
+    const failed = await add(3, 'failed');
+    const recent = await add(4, 'complete', true);
+    const current = await add(5);
+    const signal = AbortSignal.timeout(10000);
+    const preview = await tasks.cleanHistory(undefined, signal);
+    assert.equal(preview.count, 2);
+    tasks.status(playing);
+    await assert.rejects(tasks.cleanHistory(preview.token, signal), { status: 409 });
+    const next = await tasks.cleanHistory(undefined, signal);
+    assert.equal(next.count, 1);
+    assert.deepEqual(await tasks.cleanHistory(next.token, signal), { removed: 1 });
+    for (const name of [stale + '.json', 'novel_' + stale + '.wav']) await assert.rejects(readFile(join(root, name)), { code: 'ENOENT' });
+    for (const id of [playing, failed, recent, current]) assert.ok((await readFile(join(root, id + '.json'))).length);
+    assert.equal(tasks.library()[0].id, current);
+  } finally { await tasks.dispose(); audio.dispose(); await rm(root, { recursive: true, force: true }); }
 });

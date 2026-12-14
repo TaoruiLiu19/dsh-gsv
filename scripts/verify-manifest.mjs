@@ -18,9 +18,12 @@ if (!pkg.license) failures.push('license is missing')
 if (typeof pkg.engines?.dsh !== 'string' || pkg.engines.dsh.trim() === '') {
   failures.push('engines.dsh is missing — the host cannot verify this plugin against the running DSH version')
 }
+if (pkg.engines?.node !== '^24.9.0 || >=26.13.1') {
+  failures.push('engines.node must support Node 24.9.0 for DSH 0.2.2 and newer DSH runtimes')
+}
 const dshTools = pkg.peerDependencies?.['@deepseek-ai/dsh-tools']
-if (typeof dshTools !== 'string' || !dshTools.split(' || ').includes('^0.3.0-rc.1')) {
-  failures.push(`peerDependencies["@deepseek-ai/dsh-tools"] must include DSH 0.3 RC support (found ${JSON.stringify(dshTools)})`)
+if (typeof dshTools !== 'string' || !['^0.2.2-rc.1', '^0.3.0-rc.1'].every(range => dshTools.split(' || ').includes(range))) {
+  failures.push(`peerDependencies["@deepseek-ai/dsh-tools"] must include DSH 0.2.2 and 0.3 RC support (found ${JSON.stringify(dshTools)})`)
 }
 
 // 客户端 bundle 契约：platform=web、入口存在、inject 只列已存在的宿主包。

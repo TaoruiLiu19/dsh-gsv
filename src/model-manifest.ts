@@ -1,11 +1,24 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readFile, realpath } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { GSV_ENGINE } from './catalog.js';
+
+export async function hasFile(path: string) {
+  const item = await stat(path).catch(() => null);
+  return Boolean(item?.isFile() && item.size);
+}
+
+export async function absentModels(models: string) {
+  const required = GSV_ENGINE.models.filter(model => model.required);
+  const present = await Promise.all(required.map(model => hasFile(join(models, model.file))));
+  return required.filter((_, i) => !present[i]).map(model => model.file);
+}
 
 export async function verifyModelManifest(models: string, manifest: string, signal?: AbortSignal) {
   if (!manifest.trim()) return { verified: false, version: '', checked: 0 };
+  const missing = await absentModels(models);
+  if (missing.length) throw new Error('缺少或无效的模型文件：' + missing.join('、'));
   const root = await realpath(models);
   const document = JSON.parse(await readFile(resolve(manifest), 'utf8')) as { version?: unknown; files?: Record<string, unknown> };
   if (typeof document?.version !== 'string' || !document.version.trim() || !document.files ||

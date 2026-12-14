@@ -77,3 +77,15 @@ test('EPUB 各文档独立限额，全书对重复阅读顺序共享累计限额
   assert.equal((await read(book({ body, repeat: 2 }))).chapters.length, 2);
   await assert.rejects(read(book({ body, repeat: 11 })), tooComplex);
 });
+
+test('独立正文文档获得额外结构额度，允许超过五十万项的复杂长书', async () => {
+  const ids = Array.from({ length: 11 }, (_, i) => 'part' + i);
+  const epub = zipFixture([
+    ['META-INF/container.xml', '<container><rootfile full-path="book.opf"/></container>'],
+    ['book.opf', '<package><manifest>'
+      + ids.map(id => '<item id="' + id + '" href="' + id + '.xhtml" media-type="application/xhtml+xml"/>').join('')
+      + '</manifest><spine>' + ids.map(id => '<itemref idref="' + id + '"/>').join('') + '</spine></package>'],
+    ...ids.map(id => [id + '.xhtml', '<html><body><p>' + id + '</p>' + '<!-- -->'.repeat(46_000) + '</body></html>']),
+  ]);
+  assert.equal((await read(epub)).chapters.length, ids.length);
+});

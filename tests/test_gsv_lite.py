@@ -5,6 +5,8 @@ import json
 import logging
 import os
 import re
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -20,7 +22,7 @@ from unittest.mock import Mock, patch
 
 source = Path(__file__).resolve().parents[1] / "scripts" / "dsh_stream_api.py"
 definitions = {
-    "file_revision", "prompt_cache_label", "initial_prompt_uncached",
+    "monitor_parent_pipe", "file_revision", "prompt_cache_label", "initial_prompt_uncached",
     "ReferenceFeatureStore", "LiteInference", "example_audio",
     "install_chinese_language_aliases", "retain_reference_encoders", "preload_primary_models", "RuntimeTTS",
 }
@@ -97,19 +99,52 @@ class InferenceTests(unittest.IsolatedAsyncioTestCase):
         cuda = SimpleNamespace(mem_get_info=lambda device: (8 * 1024 ** 3, 12 * 1024 ** 3))
         with TemporaryDirectory() as temp, patch.object(os, "cpu_count", return_value=8):
             root = Path(temp)
-            (root / DEFAULT_GPT_CKPT).touch()
-            (root / DEFAULT_SOVITS_PTH).touch()
+            (root / DEFAULT_GPT_CKPT).write_bytes(b"weight")
+            (root / DEFAULT_SOVITS_PTH).write_bytes(b"weight")
             preload_primary_models(engine, root, cuda)
             self.assertEqual(engine.load_gpt_model.call_count, 2)
             engine.load_gpt_model.assert_called_with(str(root / DEFAULT_GPT_CKPT))
             engine.load_sovits_model.assert_called_once_with(str(root / DEFAULT_SOVITS_PTH))
 
+    def test_parent_pipe_requires_verification_and_exits_on_owner_loss(self):
+        for data, expected in [([b"1", b""], True), ([b""], False), ([OSError("closed")], False)]:
+            verified = threading.Event()
+            with patch.object(os, "read", side_effect=data), patch.object(os, "_exit") as stop:
+                monitor_parent_pipe(verified, 0, windows=False)
+                self.assertEqual(verified.is_set(), expected)
+                stop.assert_called_once_with(0)
+
+    def test_managed_worker_exits_when_real_pipe_closes(self):
+        watcher = next(node for node in runner.body if node.name == "monitor_parent_pipe")
+        script = ("import os, threading, time\n" + ast.unparse(watcher) + "\n"
+                  "verified = threading.Event()\n"
+                  "threading.Thread(target=monitor_parent_pipe, args=(verified, os.dup(0)), daemon=True).start()\n"
+                  "assert verified.wait(5)\nos.fstat(0)\nprint('verified', flush=True)\nthreading.Event().wait(10)")
+        with subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as worker:
+            worker.stdin.write(b"1")
+            worker.stdin.flush()
+            self.assertEqual(worker.stdout.readline().strip(), b"verified")
+            worker.stdin.close()
+            self.assertEqual(worker.wait(timeout=5), 0)
+
+    def test_empty_weight_and_directory_are_not_models(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / DEFAULT_GPT_CKPT).mkdir()
+            (root / DEFAULT_SOVITS_PTH).touch()
+            engine = SimpleNamespace(tts_config=SimpleNamespace(device=SimpleNamespace(type='cpu')),
+                                     load_gpt_model=Mock(), load_sovits_model=Mock())
+            preload_primary_models(engine, root, None)
+            engine.load_gpt_model.assert_not_called()
+            engine.load_sovits_model.assert_not_called()
+
     def test_model_preload_stays_sequential_when_device_memory_is_limited(self):
         for kind in ("cpu", "cuda"):
             with self.subTest(device=kind), TemporaryDirectory() as temp, patch.object(os, "cpu_count", return_value=8):
                 root = Path(temp)
-                (root / DEFAULT_GPT_CKPT).mkdir()
-                (root / DEFAULT_SOVITS_PTH).touch()
+                (root / DEFAULT_GPT_CKPT).write_bytes(b"weight")
+                (root / DEFAULT_SOVITS_PTH).write_bytes(b"weight")
                 device = SimpleNamespace(type=kind)
                 load = Mock()
                 engine = SimpleNamespace(tts_config=SimpleNamespace(device=device),

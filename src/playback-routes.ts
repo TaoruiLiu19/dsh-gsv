@@ -8,7 +8,7 @@ import { waitWithSignal } from './shared-work.js';
 import { HttpError, json, readJson, streamResponse } from './http.js';
 import { LiveSpeechQueue, type AssistantFrame } from './live-speech.js';
 import { readNovelStream } from './narration-import.js';
-import { resolveNarrationInput, resolveUploadedBook } from './narration-plan.js';
+import { resolveNarrationInput, resolveUploadInBatches } from './narration-plan.js';
 import { narrationPage, narrationScript, narrationStyle, studioMark } from './narration-page.js';
 import type { NarrationTasks } from './narration-tasks.js';
 import { verifyModelManifest } from './model-manifest.js';
@@ -109,6 +109,10 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
         try {
           const active = new Request(request, { signal: AbortSignal.any([request.signal, lifetime.signal]) });
           active.signal.throwIfAborted();
+          if (path.startsWith('/narration/') && !path.endsWith('.webp')) {
+            await services.narration.ready?.();
+            active.signal.throwIfAborted();
+          }
           return await handler(active);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
@@ -275,7 +279,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     const first = from ? services.narration.nextAttachmentChapter(from, novel.fingerprint) : 1;
     if (first === undefined) throw new HttpError(409, '续导请选择原来的同一份小说文件');
     if (first > novel.chapters.length) throw new HttpError(409, '此文件的全部章节已导入');
-    const chapters = resolveUploadedBook(novel.chapters, first, history);
+    const chapters = await resolveUploadInBatches(novel.chapters, first, request.signal, history);
     const task = await services.narration.submitBook(chapters, { from, provider,
       draft: !from && query.get('draft') === '1' ? true : undefined, bookTitle: from ? undefined : novel.bookTitle },
       request.signal, { fingerprint: novel.fingerprint, chapter: first, total: novel.chapters.length, cover: novel.cover, automatic: true });
@@ -307,7 +311,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     const edits = Object.fromEntries(['script', 'cast', 'provider', 'title', 'pauseMs', 'fallbackVoice', 'speed', 'pronunciation', 'directions']
       .filter(key => Object.hasOwn(input, key)).map(key => [key, input[key]]));
     return json(Object.keys(edits).length ? await services.narration.submitDraft(input.id, edits, request.signal)
-      : services.narration.publishBook(input.id), 202);
+      : await services.narration.submitAllDrafts(input.id, request.signal), 202);
   });
   route('/narration/book', ['POST'], async request => {
     const input = await readJson(request);
@@ -318,6 +322,8 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     return json(services.narration.bookEncoding(query.get('id'), query.get('version'), query.get('speed')));
   });
   route('/narration/book/audio', ['GET', 'HEAD'], request => services.narration.serveBook(request));
+  route('/narration/library/cleanup', ['POST'], async request =>
+    json(await services.narration.cleanHistory((await readJson(request)).confirm, request.signal)));
   route('/narration/library', ['GET'], () => json(services.narration.library()));
   route('/narration/audio', ['GET', 'HEAD'], request => services.narration.serveArchivedAudio(request));
   route('/narration/warmup', ['POST'], async request => {

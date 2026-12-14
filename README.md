@@ -28,14 +28,14 @@
 
 ## 快速上手
 
-**DSH 0.3 用户请下载 [dsh-gsv-tts-5.9.0-beta.2.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.2/dsh-gsv-tts-5.9.0-beta.2.tgz)**。这是[贡献者分叉的 GitHub 预览版](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.2)，同页提供完整试听包和 SHA-256 校验清单。npm 上的 `5.7.0` 只支持 DSH 0.2 系列，请勿用它安装到 DSH 0.3。
+**DSH 0.3 用户请下载 [dsh-gsv-tts-5.9.0-beta.3.tgz](https://github.com/chenyunian83/dsh-gsv/releases/download/v5.9.0-beta.3/dsh-gsv-tts-5.9.0-beta.3.tgz)**。这是[贡献者分叉的 GitHub 预览版](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3)，同页提供完整试听包和 SHA-256 校验清单。npm 上的 `5.7.0` 只支持 DSH 0.2 系列，请勿用它安装到 DSH 0.3。
 
-先运行 `node -v` 和 `dsh --version`。需 Node.js `^24.22.3 || >=26.13.1`。已在 DSH Web `0.2.2-rc.5` 和 `0.3.0-rc.1` 验证。安装预编译包无需 TypeScript。
+先运行 `node -v` 和 `dsh --version`。DSH 0.2.2 可用 Node 24.9.0 起的 24.x，DSH 0.3 RC 需 `^24.22.3 || >=26.13.1`。已在 DSH Web `0.2.2-rc.5` 和 `0.3.0-rc.1` 验证。安装预编译包无需 TypeScript。
 
 在保存下载文件的目录打开终端。若下载了完整 ZIP，先解压并进入包含 `.tgz` 的目录。保留 `.tgz` 原文件，执行
 
 ```bash
-dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.2.tgz
+dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.3.tgz
 ```
 
 桌面版使用 `desktop` profile 时，将命令中的 `web` 换成 `desktop`。重启 DSH，在插件页启用 **dsh-gsv-tts**，然后点击任意助手消息旁的 **🔊 朗读结果**。首次安装默认选中 Edge，联网即可试听。
@@ -54,7 +54,7 @@ dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.2.tgz
 ```bash
 pnpm install --frozen-lockfile
 pnpm pack
-dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.2.tgz
+dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.3.tgz
 ```
 
 升级会保留已有提供方设置。旧配置未指定提供方且已有本地音色时，升级后使用 GSV。
@@ -127,7 +127,13 @@ dsh plugin --profile web add ./dsh-gsv-tts-5.9.0-beta.2.tgz
 
 也可以在 DSH 对话的附件按钮上传同一类文件，然后说「把这份附件做成分角色有声书」，由助手核对说话人。文本附件最多 8 MiB，支持 UTF-8、带 BOM 的 UTF-16 和 GB18030。未加密的 EPUB 最多 24 MiB，按书内阅读顺序和 EPUB 2/3 的目录提取正文。较长的章节会按原文顺序拆成几段处理。
 
-EPUB 导入会在解析时限制节点和属性等结构的数量。单个文档上限为 5 万，整本书累计上限为 50 万，每个标签最多 256 个属性。如果提示结构过于复杂，请简化排版或拆分文件。
+EPUB 导入会在解析时限制节点和属性等结构的数量。单个文档上限为 5 万，整本书基础额度 50 万，每增加一份不同的正文文档增加 1,000 项，总计最多 150 万，每个标签最多 256 个属性。如果提示结构过于复杂，请简化排版或拆分文件。
+
+工作台按批识别角色和保存章节。正常退出时保存作品目录，升级旧版或异常退出后首次打开会在后台分批重建。播放缓存轮换后，仍可从已归档的章节读取片段。
+
+在作品库点「检查可清理的旧版本」可先查看数量与空间占用。确认后才会永久删除超过 30 天、已被同章新版成品替代的旧成品及音频。当前章节、草稿、关联进度和最近一小时访问的版本会保留。清理后旧版本链接失效。
+
+本版启动的托管 GSV 会在宿主断开管道后退出。停止超时会强制结束本次启动的子进程。旧版遗留的服务或独立启动的引擎仍需由原启动方关闭。向导和启动器均检查模型是否为非空文件，配置校验清单后另核对 SHA-256。
 
 对白以引号标明时，可以说「先按原文里的说话提示找角色，再直接生成整本」。助手可以先扫描候选姓名和附近原文，再在同一次请求里提交，无需事先列角色名单。插件一次可标注并提交最多 300 章，身份不清的引语会标为「待确认」。超过 300 章时，助手可用同一附件从下一章接着提交。无引号或经常省略说话提示的对白，适合让助手先逐章核对。
 

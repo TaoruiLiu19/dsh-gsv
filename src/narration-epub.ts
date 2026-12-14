@@ -64,6 +64,12 @@ function tooComplex(): never {
 class MarkupBudget {
   private remaining = MAX_BOOK_UNITS;
 
+  // Only distinct linear documents earn extra budget. Replaying a spine
+  // reference never increases the limit, and the per-document cap is unchanged.
+  allowSpine(files: number) {
+    this.remaining += Math.min(1_000_000, Math.max(0, files - 1) * 1000);
+  }
+
   document() {
     let available = MAX_DOCUMENT_UNITS;
     return (units = 1) => {
@@ -402,12 +408,17 @@ export async function readEpubPublication(data: Buffer, signal: AbortSignal) {
       }
     }
     const chapters: Chapter[] = [];
+    const documents: string[] = [];
     for (const item of spine.children) {
       if (item.name !== 'itemref' || item.attrs.linear === 'no') continue;
       const file = spineFile(item.attrs.idref, manifest);
       if (nav && file === nav) continue;
       if (!file) invalid('EPUB 阅读顺序包含无法读取的正文资源');
       if (encrypted.has(file)) invalid('EPUB 正文已加密，请使用可读取的版本');
+      documents.push(file);
+    }
+    budget.allowSpine(new Set(documents).size);
+    for (const file of documents) {
       appendDocument(chapters, await read(file), linksByFile.get(file) ?? [], links.length > 0, budget);
     }
     if (!chapters.length) invalid('EPUB 没有可朗读的正文');
