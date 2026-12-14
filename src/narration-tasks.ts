@@ -196,7 +196,7 @@ export class NarrationTasks {
   private async loadHistoryAsync() {
     if (this.restoreCatalog(await this.archive.catalogText())) return;
     const config = this.config();
-    for await (const saved of this.archive.history<ArchivedTask>()) {
+    for await (const saved of this.archive.history<ArchivedTask>(true)) {
       if (this.disposing) return;
       if (this.tasks.has(saved.id) || this.queued.get(saved.book)?.has(saved.id)) continue;
       const task = this.restore(saved, config);

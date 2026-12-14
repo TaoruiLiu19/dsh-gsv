@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { appendFile, open, mkdir, readFile, readdir, rename, unlink, writeFile, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AudioStore } from './audio-store.js';
@@ -10,6 +10,16 @@ import { wavHeader } from './wav-stream.js';
 export const NARRATION_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
 const NARRATION_FILE = /^novel_(.+)\.(mp3|wav)$/u;
 const MAX_REUSABLE_PART_BYTES = 16 * 1024 * 1024;
+
+// Only enumerate names to validate a clean snapshot. Never open chapter JSON
+// files on the fast path. Importing a backup while DSH is closed invalidates it.
+function recordDigest(names: Iterable<string>) {
+  return createHash('sha256').update([...names].sort().join('\n')).digest('hex');
+}
+
+function isRecord(name: string) {
+  return name.endsWith('.json') && NARRATION_ID.test(name.slice(0, -5));
+}
 
 export class NarrationArchive {
   readonly directory: string;
@@ -34,27 +44,37 @@ export class NarrationArchive {
     this.dirty = true;
   }
 
+  private readonly records = new Set<string>();
+
+  private validateCatalog(text: string, names: string[]) {
+    const records = names.filter(isRecord);
+    if (!text.startsWith(recordDigest(records) + '\n')) return;
+    for (const name of records) this.records.add(name);
+    return text.slice(65);
+  }
+
   readCatalog(): string | undefined {
-    try { return readFileSync(this.catalog, 'utf8'); } catch { return undefined; }
+    try { return this.validateCatalog(readFileSync(this.catalog, 'utf8'), readdirSync(this.directory)); }
+    catch { return undefined; }
   }
 
   async catalogText() {
-    return readFile(this.catalog, 'utf8').catch(() => undefined);
+    const text = await readFile(this.catalog, 'utf8').catch(() => undefined);
+    if (text) return this.validateCatalog(text, await readdir(this.directory));
   }
 
   async saveCatalog(text: string) {
     if (text.length > 16 * 1024 * 1024) return;
-    await this.writeAsync('library-v1.index', text);
+    await this.writeAsync('library-v1.index', recordDigest(this.records) + '\n' + text);
     this.dirty = false;
   }
 
-  async *history<T extends { id: string; started: number }>(): AsyncIterable<T> {
+  async *history<T extends { id: string; started: number }>(index = false): AsyncIterable<T> {
     const entries = await readdir(this.directory, { withFileTypes: true }).catch(error => {
       if (error.code === 'ENOENT') return [];
       throw error;
     });
-    const files = entries.filter(file => file.isFile() && file.name.endsWith('.json')
-      && NARRATION_ID.test(file.name.slice(0, -5)));
+    const files = entries.filter(file => file.isFile() && isRecord(file.name));
     for (let i = 0; i < files.length; i += 8) {
       const group = await Promise.all(files.slice(i, i + 8).map(async file => {
         try {
@@ -62,7 +82,10 @@ export class NarrationArchive {
           if (value.id + '.json' === file.name && Number.isFinite(value.started)) return value;
         } catch { /* A damaged record cannot invalidate the rest of the shelf. */ }
       }));
-      for (const item of group) if (item) yield item;
+      for (const item of group) if (item) {
+        if (index) this.records.add(item.id + '.json');
+        yield item;
+      }
     }
   }
 
@@ -86,9 +109,11 @@ export class NarrationArchive {
     if (!NARRATION_ID.test(id)) throw new Error('无效的小说记录编号');
     this.invalidate();
     await this.writeAsync(id + '.json', JSON.stringify(value));
+    this.records.add(id + '.json');
   }
 
   async rollback(ids: readonly string[]) {
+    for (const id of ids) this.records.delete(id + '.json');
     for (let i = 0; i < ids.length; i += 8) {
       await Promise.all(ids.slice(i, i + 8).filter(id => NARRATION_ID.test(id))
         .map(id => unlink(join(this.directory, id + '.json')).catch(() => {})));
@@ -104,6 +129,7 @@ export class NarrationArchive {
     if (!NARRATION_ID.test(id)) throw new Error('无效的小说记录编号');
     this.invalidate();
     this.writeRecord(`${id}.json`, value);
+    this.records.add(id + '.json');
   }
 
   readProgress<T>(book: string): T | undefined {
@@ -189,10 +215,12 @@ export class NarrationArchive {
     if (!files.length || JSON.stringify(files) !== expected) return false;
     this.invalidate();
     for (const { path } of files.reverse()) await unlink(path);
+    this.records.delete(id + '.json');
     return true;
   }
 
   discard(id: string): void {
+    this.records.delete(id + '.json');
     if (!NARRATION_ID.test(id)) return;
     try { unlinkSync(join(this.directory, `${id}.json`)); } catch { /* 可能尚未写入 */ }
   }

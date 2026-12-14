@@ -2759,3 +2759,36 @@ test('清理只删除已被成品替代的旧版本，并保护收听、未完�
     assert.equal(tasks.library()[0].id, current);
   } finally { await tasks.dispose(); audio.dispose(); await rm(root, { recursive: true, force: true }); }
 });
+
+test('关闭后补入和移除的章节使旧目录失效，未变化时仍可使用摘要', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'book-index-'));
+  const audio = new AudioStore(undefined, 'book-index', root);
+  const config = () => snapshotConfig({ provider: 'custom' });
+  const open = () => new NarrationTasks(config, new TTSService(config, audio, {}), audio, undefined, root);
+  const book = randomUUID();
+  const second = randomUUID();
+  const chapter = (id, chapter) => writeFile(join(root, id + '.json'), JSON.stringify({
+    id, book, chapter, started: chapter, provider: 'custom', format: 'wav', status: 'draft',
+    input: { script: '旁白｜测试。' }, parts: [], plan: { parts: [], cast: {}, title: '第' + chapter + '章' },
+  }));
+  let tasks = open();
+  try {
+    await chapter(book, 1);
+    await tasks.ready();
+    await tasks.dispose();
+    await chapter(second, 2);
+    tasks = open();
+    await tasks.ready();
+    assert.equal(tasks.status(book).chapters.length, 2);
+    await tasks.dispose();
+    tasks = open();
+    tasks.archive.history = async function* () { throw Error('unexpected scan'); };
+    await tasks.ready();
+    assert.equal(tasks.status(book).chapters.length, 2);
+    await tasks.dispose();
+    await rm(join(root, second + '.json'));
+    tasks = open();
+    await tasks.ready();
+    assert.equal(tasks.status(book).chapters.length, 1);
+  } finally { await tasks.dispose(); audio.dispose(); await rm(root, { recursive: true, force: true }); }
+});
