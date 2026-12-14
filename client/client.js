@@ -21,6 +21,10 @@ window.__ModuleLoader__.load({
 		// 通过 dsh-app 协议代理携带会话认证，因此不再依赖新窗口。
 		const studio = { open: false, listeners: new Set() };
 		let studioSlot = false;
+		// The desktop shell serves the app from dsh-app:// and has no frame-src
+		// restriction; the plain Web app sends CSP frame-src 'none', so only the
+		// desktop window may embed the studio document.
+		const canEmbedStudio = () => typeof location !== "undefined" && location.protocol === "dsh-app:";
 		function setStudio(open) {
 			if (studio.open === open) return;
 			studio.open = open;
@@ -57,7 +61,7 @@ window.__ModuleLoader__.load({
 					window.removeEventListener("message", onMessage);
 				};
 			}, [open]);
-			if (!open) return null;
+			if (!open || !canEmbedStudio()) return null;
 			return jsx.jsxs("div", { className: "_gs_studio_overlay", role: "dialog", "aria-modal": "true", "aria-label": "配音工作台", children: [
 				jsx.jsx("style", { children: studioStyle }),
 				jsx.jsxs("div", { className: "_gs_studio_bar", children: [
@@ -2696,7 +2700,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			};
 			return jsx.jsx(GsvErrorBoundary, { children: jsx.jsxs("div", { className:"_gsv_console", children: [
 				jsx.jsxs("button", { type:"button", className:"_gs_banner", style:{width:"100%",textAlign:"left"}, onClick:() => {
-					if (studioSlot) setStudio(true);
+					if (studioSlot && canEmbedStudio()) setStudio(true);
 					else location.assign("/api/dsh-gsv-tts/narration");
 				}, children:[
 					jsx.jsxs("div",{children:[jsx.jsx("b",{children:t("narrationOpen")}), jsx.jsx("small",{children:t("narrationSummary")})]}),

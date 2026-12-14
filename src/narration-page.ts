@@ -272,7 +272,24 @@ async function request(path, input, signal) {
     const data = await response.json().catch(() => ({}));
     throw Object.assign(Error(data?.message || response.statusText || '请求失败'), { status: response.status });
   }
-  return response.json();
+  return localizeUrls(await response.json());
+}
+// Media and links come back with the Host's absolute http origin. Inside the
+// desktop app the studio is served from dsh-app://app, so keep same-service
+// URLs relative: they then use the authenticated protocol proxy instead of a
+// cross-origin http request that the page CSP and session cookie reject.
+function localizeUrls(value) {
+  if (Array.isArray(value)) return value.map(localizeUrls);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, localizeUrls(item)]));
+  }
+  if (typeof value === 'string' && /^https?:\/\/[^/]+\/api\/dsh-gsv-tts\//u.test(value)) {
+    try {
+      const url = new URL(value);
+      return url.pathname + url.search + url.hash;
+    } catch { return value; }
+  }
+  return value;
 }
 fields.cleanHistory.addEventListener('click', async () => {
   fields.cleanHistory.disabled = true;
