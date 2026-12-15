@@ -1,3 +1,4 @@
+import { openAsBlob } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { serveAudioBytes, TTS_API_PATH, type AudioStore } from './audio-store.js';
@@ -7,6 +8,7 @@ import { engineDiagnostics } from './engine-diagnostics.js';
 import { waitWithSignal } from './shared-work.js';
 import { HttpError, json, readJson, streamResponse } from './http.js';
 import { LiveSpeechQueue, type AssistantFrame } from './live-speech.js';
+import { FIRST_SEGMENT_MAX_CHARS } from './text-cleaner.js';
 import { readNovelStream } from './narration-import.js';
 import { resolveNarrationInput, resolveUploadInBatches } from './narration-plan.js';
 import { narrationPage, narrationScript, narrationStyle, studioMark } from './narration-page.js';
@@ -109,7 +111,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
         try {
           const active = new Request(request, { signal: AbortSignal.any([request.signal, lifetime.signal]) });
           active.signal.throwIfAborted();
-          if (path.startsWith('/narration/') && !path.endsWith('.webp')) {
+          if (path.startsWith('/narration/')) {
             await services.narration.ready?.();
             active.signal.throwIfAborted();
           }
@@ -235,21 +237,25 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   route('/narration/mark.svg', ['GET'], () => new Response(studioMark, { headers: {
     'Content-Type': 'image/svg+xml', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
   } }));
-  route('/narration/cover.webp', ['GET', 'HEAD'], async request => {
-    const cover = await readFile(new URL('../docs/images/narration-ferry.webp', import.meta.url));
-    return new Response(request.method === 'HEAD' ? null : cover, { headers: {
-      'Content-Type': 'image/webp', 'Content-Length': String(cover.length),
+  // Both the settings link and the studio use the same private, same-origin
+  // image. Loading the artwork does not need to open the book archive.
+  route('/whalesong-ascii.gif', ['GET', 'HEAD'], async request => {
+    const art = await openAsBlob(new URL('../docs/images/whalesong-ascii.gif', import.meta.url));
+    return new Response(request.method === 'HEAD' ? null : art, { headers: {
+      'Content-Type': 'image/gif', 'Content-Length': String(art.size),
       'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
     } });
   });
-  route('/narration/demo.mp3', ['GET', 'HEAD'], async request => {
-    const clip = await readFile(new URL('../docs/images/novel-three-voices.mp3', import.meta.url));
+  const sample = (file: string) => async (request: Request) => {
+    const clip = await readFile(new URL('../docs/images/' + file, import.meta.url));
     const response = serveAudioBytes(request, clip.length, 'audio/mpeg', (start, end) =>
       new Blob([clip.subarray(start, end + 1)]).stream());
     response.headers.set('Cache-Control', 'private, max-age=86400');
     response.headers.set('X-Content-Type-Options', 'nosniff');
     return response;
-  });
+  };
+  route('/narration/demo.mp3', ['GET', 'HEAD'], sample('novel-three-voices.mp3'));
+  route('/welcome.mp3', ['GET', 'HEAD'], sample('welcome-zh-cn.mp3'));
   route('/narration/preview', ['POST'], async request => {
     const input = await readJson(request);
     const resolved = input.autoRoles === true ? resolveNarrationInput(input, () => undefined) : input;
@@ -448,22 +454,41 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     const promptAudioPath = string(voice?.promptAudioPath);
     if (!speakerAudioPath || !promptAudioPath) throw new HttpError(400, '试听需要参考音频与提示音频路径');
     const name = string(voice?.name) ?? '试听音色';
-    try {
-      const audio = await tts.synthesize(previewText, {
-        name, speakerAudioPath, promptAudioPath, promptText: string(voice?.promptText) ?? '',
-      }, request.signal, 'gsv');
-      return json({ audioUrl: audio.audioUrl, audioLen: audio.audioLen, voiceUsed: name });
-    } catch (error) {
-      request.signal.throwIfAborted();
-      if (!(await engine.status(config(), request.signal)).running) throw new HttpError(503, '语音引擎未启动');
-      throw error;
+    const mix = voice?.speakerMix;
+    if (mix !== undefined && (!mix || typeof mix !== 'object' || Array.isArray(mix)
+      || Object.entries(mix).some(([path, weight]) => !path.trim() || typeof weight !== 'number'
+        || !Number.isFinite(weight) || weight <= 0))) throw new HttpError(400, '请检查音色融合路径与权重');
+    const noise = voice?.noiseScale;
+    if (noise !== undefined && (typeof noise !== 'number' || !Number.isFinite(noise) || noise < 0 || noise > 2))
+      throw new HttpError(400, '请将音色噪声设在 0 到 2 之间');
+    // Custom lines belong exclusively to the explicit GSV audition. Never
+    // forward them to the currently selected cloud provider or save in settings.
+    if (body.sample !== undefined && (typeof body.sample !== 'string' || body.sample.length > 120)) {
+      throw new HttpError(400, '试听文本最多 120 个字符');
     }
+    const sample = string(body.sample) || (body.language === 'en' ? 'Hi, welcome back. How was your day?' : previewText);
+    const audio = await tts.synthesize(sample, {
+      name, speakerAudioPath, promptAudioPath, promptText: string(voice?.promptText) ?? '',
+      speakerMix: mix as Record<string, number> | undefined, noiseScale: noise,
+    }, request.signal, 'gsv');
+    return json({ audioUrl: audio.audioUrl, audioLen: audio.audioLen, voiceUsed: name });
   });
-  route('/registry/list', ['POST'], async request => json(await registry.list(string((await readJson(request)).registryUrl))));
+  route('/registry/list', ['POST'], async request => {
+    const body = await readJson(request);
+    return json(await registry.list(body.bundledOnly === true ? '' : string(body.registryUrl), request.signal));
+  });
+  route('/registry/sample', ['POST'], async request => {
+    const { id, revision, confirm } = await readJson(request);
+    if (typeof id !== 'string' || !id || typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision)) {
+      throw new HttpError(400, '请从市场选择要试听的音色');
+    }
+    return json(await registry.sample(id, revision, confirm === true, request.signal));
+  });
   route('/registry/install', ['POST'], async request => {
-    const { id, confirm } = await readJson(request);
+    const { id, confirm, revision } = await readJson(request);
     if (typeof id !== 'string' || !id) throw new HttpError(400, '缺少 id');
-    return json(await registry.install(id, confirm === true));
+    if (revision !== undefined && typeof revision !== 'string') throw new HttpError(400, '无效的清单版本');
+    return json(await registry.install(id, confirm === true, revision));
   });
   route('/registry/remove', ['POST'], async request => {
     const { id, deleteFiles } = await readJson(request);
@@ -481,25 +506,59 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   }
 
   route('/autoplay/poll', ['POST'], async request => {
-    const { sessionId, sinceSeq } = await readJson(request);
-    const state = queue(sessionById(sessionId));
+    const { sessionId, sinceSeq, revision, waitMs, skipAttempt } = await readJson(request);
+    const session = sessionById(sessionId);
+    const state = queue(session);
+    const watch = typeof waitMs === 'number' && Number.isSafeInteger(waitMs);
+    if (watch && typeof revision === 'number' && sinceSeq === state.sequence && config().autoPlay) {
+      await state.waitForChange(revision, waitMs, request.signal);
+      if (sessionById(sessionId) !== session) throw new HttpError(409, '会话已切换');
+    }
+    const settings = config();
     const latest = state.sequence;
-    const control = state.cancelled.length ? { cancelled: state.cancelled } : {};
-    if (!config().autoPlay || !Number.isSafeInteger(sinceSeq) || Number(sinceSeq) > latest) {
+    const control = {
+      ...(watch ? { revision: state.revision } : {}),
+      ...(state.cancelled.length ? { cancelled: state.cancelled } : {}),
+    };
+    if (!settings.autoPlay || !Number.isSafeInteger(sinceSeq) || Number(sinceSeq) > latest) {
       return json({ seq: latest, ...control });
     }
-    const remaining = state.items.filter(item => item.seq > Number(sinceSeq));
+    const remaining = state.items.filter(item => item.seq > Number(sinceSeq)
+      && (!skipAttempt || item.attemptId !== skipAttempt));
     const last = remaining.at(-1);
-    const next = config().interruptOnNew
+    const next = settings.interruptOnNew
       ? last?.attemptId ? remaining.find(item => item.attemptId === last.attemptId) : last
       : remaining[0];
-    return json(next ? { seq: next.seq, messageId: next.messageId, attemptId: next.attemptId, ...control } : { seq: latest, ...control });
+    if (!next) return json({ seq: latest, ...control });
+    const ahead = watch && settings.liveReply && next.attemptId && next.config?.provider === settings.provider
+      && (settings.provider === 'edge' || settings.provider === 'gsv');
+    return json({ seq: next.seq, messageId: next.messageId, attemptId: next.attemptId,
+      ...(ahead ? { canPrepareNext: true } : {}), ...control });
   });
   route('/autoplay/speak', ['POST'], async request => {
-    const { sessionId, seq, messageId } = await readJson(request);
-    if (!config().autoPlay) throw new HttpError(409, '自动朗读已关闭');
-    const item = autoplay.get(sessionById(sessionId))?.items.find(item => item.seq === seq && item.messageId === messageId);
-    if (!item) throw new HttpError(404, '这条自动朗读消息已过期');
+    const { sessionId, seq, messageId, ahead, compact } = await readJson(request);
+    const settings = config();
+    if (!settings.autoPlay) throw new HttpError(409, '自动朗读已关闭');
+    const queue = autoplay.get(sessionById(sessionId));
+    const item = queue?.items.find(item => item.seq === seq && item.messageId === messageId);
+    if (!queue || !item) throw new HttpError(404, '这条自动朗读消息已过期');
+    if (ahead && (!item.attemptId || !settings.liveReply || item.config?.provider !== settings.provider
+      || (settings.provider !== 'edge' && settings.provider !== 'gsv'))) {
+      throw new HttpError(409, '当前引擎不预合成下一句');
+    }
+    // Only current clients that can advance the cursor opt in. Follow mode,
+    // interactive playback and non-Edge providers retain their segment boundaries.
+    if (ahead && compact === true && settings.provider === 'edge' && request.headers.get('accept')?.includes('audio/wav')) {
+      const batch = queue.edgeBatch(item);
+      if (batch.seq !== item.seq) {
+        const job = prepare(batch.text, item.config);
+        if (job.text.length <= FIRST_SEGMENT_MAX_CHARS) {
+          const response = await speak(request, { ...job, automatic: true }, item.signal);
+          response.headers.set('X-DSH-GSV-Through-Seq', String(batch.seq));
+          return response;
+        }
+      }
+    }
     return speak(request, { ...prepare(item.text, item.config), automatic: true }, item.signal);
   });
   ctx.on('session/event', (session, event) => {
@@ -513,7 +572,12 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
     const settings = config();
     if (!ctx.sessions.get(agent.session.id)) return;
-    if (settings.autoPlay && settings.liveReply) queue(agent.session).accept(frame, settings);
-    else autoplay.get(agent.session)?.accept(frame, settings);
+    if (settings.autoPlay && settings.liveReply) {
+      const state = queue(agent.session);
+      state.accept(frame, settings);
+      if (frame.type === 'start' && settings.provider === 'edge' && state.liveReaderSignal) {
+        tts.prepareLiveEdge?.(AbortSignal.any([lifetime.signal, state.liveReaderSignal]));
+      }
+    } else autoplay.get(agent.session)?.accept(frame, settings);
   }, { global: true });
 }

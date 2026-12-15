@@ -14,7 +14,7 @@ import { EngineManager, enginePaths } from './engine-manager.js';
 import { engineDiagnostics, explainFailure } from './engine-diagnostics.js';
 import { VoiceRegistryManager } from './voice-registry.js';
 import { resolveProvider } from './migration.js';
-import { DEFAULT_CUSTOM_NARRATION_CONCURRENCY, SCHEMA_VERSION, snapshotConfig, storedProvider } from './config.js';
+import { alignMarketVoice, DEFAULT_CUSTOM_NARRATION_CONCURRENCY, readConfigValue, SCHEMA_VERSION, snapshotConfig, storedProvider } from './config.js';
 import { DeepseekProvider } from './providers/deepseek.js';
 import { CustomSpeechProvider } from './providers/custom.js';
 import { SpeechStats, usageLedgerPath } from './speech-stats.js';
@@ -39,8 +39,8 @@ export const inject = ['tools', 'webServer', 'settings', 'sessions', 'connection
 /** 插件 profile 条目 id（= 设置命名空间）；正常安装即包名。 */
 const DEFAULT_ENTRY_ID = 'dsh-gsv-tts';
 
-/** 音色试听固定文案：含长短句、数字与语气词，便于靠耳朵对比音色。 */
-const PREVIEW_TEXT = '这是一段音色试听：你好，欢迎使用本地语音引擎。今天的天气很好，我们出发去爬山吧，一二三四五！';
+/** 用简短问候试听音色。GSV 也支持指定英文问候或临时试听句。 */
+const PREVIEW_TEXT = '你好，欢迎回来。今天过得怎么样？';
 
 /**
  * 设置字段统一标记为 volatile（DSH 0.2+）：
@@ -67,7 +67,7 @@ export const Config: any = Schema.object({
   voiceByProvider: live(Schema.dict(Schema.string()).default({}).description('各提供方上次保存的音色')),
   autoPlay: live(Schema.boolean().default(false).description('是否自动朗读助手回复')),
   liveReply: live(Schema.boolean().default(false).description('生成中的正文逐句朗读')),
-  engineMode: live(Schema.union([Schema.const('always'), Schema.const('eco')]).default('eco').description('引擎启动方式：always=随插件启动并预热，eco=手动启动或在小说合成与预热时按需启动')),
+  engineMode: live(Schema.union([Schema.const('always'), Schema.const('eco')]).default('eco').description('引擎启动方式：always=随插件启动并预热，eco=朗读、试听、配音或预热时按需启动')),
   interruptOnNew: live(Schema.boolean().default(true).description('自动朗读时，新回复是否打断当前朗读（关闭则按顺序朗读）')),
   timeout: live(Schema.number().min(1).default(30000).description('请求超时时间（毫秒）')),
   installDir: live(Schema.string().default('./GSV-TTS-Lite').description('GSV-TTS-Lite 引擎安装目录')),
@@ -172,7 +172,7 @@ export function apply(ctx: any, config: any) {
     return result;
   };
 
-  // 常驻模式在后台启动并尝试预热。节能模式在小说合成需要时才启动。
+  // 常驻模式在后台启动并尝试预热。节能模式在朗读、试听或配音实际需要本机合成时启动。
   let autoStartStarted = false;
   const autoStartEngine = async (): Promise<void> => {
     if (autoStartStarted) return;
@@ -204,10 +204,13 @@ export function apply(ctx: any, config: any) {
       const provider = migrate ? resolveProvider(raw, cfg.voices) : cfg.provider;
       const invalid = descriptor.capabilities.voiceSource !== 'presets' && Boolean(cfg.defaultVoice)
         && !isValidVoiceId(provider, cfg.defaultVoice);
-      if (!migrate && !invalid) return;
+      const saved = readConfigValue<PluginConfig['voices']>(config?.voices, []);
+      const repair = Array.isArray(saved) && saved.some(voice => alignMarketVoice(voice) !== voice);
+      if (!migrate && !invalid && !repair) return;
       try {
-        const patch = selectVoice(cfg, provider, invalid ? defaultVoiceFor(provider) : undefined);
-        await ctx.settings.update(entryId, { ...patch, ...(migrate ? { schemaVersion: SCHEMA_VERSION } : {}) });
+        const patch = migrate || invalid ? selectVoice(cfg, provider, invalid ? defaultVoiceFor(provider) : undefined) : {};
+        await ctx.settings.update(entryId, { ...patch, ...(migrate ? { schemaVersion: SCHEMA_VERSION } : {}),
+          ...(repair ? { voices: saved.map(alignMarketVoice) } : {}) });
       } catch {
         // 只读部署或设置服务未就绪：运行时仍由对应 Provider 回退
       }
@@ -218,6 +221,7 @@ export function apply(ctx: any, config: any) {
 
   // 音色注册表核心（工具与 HTTP 路由共享）：写回走 settings.update → volatile 配置就地热更新
   const voiceRegistry = new VoiceRegistryManager({
+    audio: audioStore,
     getConfig: () => readConfig(),
     writeConfig: async (patch) => {
       await ctx.settings.update(entryId, patch);

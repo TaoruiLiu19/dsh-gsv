@@ -41,12 +41,13 @@ for (const file of ['client.js', 'client.d.ts']) {
     failures.push(`lib/${file} does not match its source — run the build again`);
   }
 }
-// A local install command must point to the archive that readers can download.
+// The local preview archive must match pnpm pack. A linked release must also
+// use the current tag. Local builds do not require a pre-existing release.
 for (const guide of ['README.md', 'README_EN.md']) {
   const text = readFileSync(resolve(root, guide), 'utf8')
   const archive = `${pkg.name}-${pkg.version}.tgz`
-  for (const [, file] of text.matchAll(/dsh plugin --profile \S+ add \.\/(\S+\.tgz)/gu)) {
-    if (file !== archive || !text.includes(`/releases/download/v${pkg.version}/${archive})`)) {
+  for (const [, file] of text.matchAll(/dsh plugin --profile \S+ add ["']?\.\/([^\s"']+\.tgz)/gu)) {
+    if (file !== archive || (text.includes('/releases/download/') && !text.includes(`/releases/download/v${pkg.version}/${archive})`))) {
       failures.push(`${guide}: match the local install command and release link to ${archive}`)
     }
   }

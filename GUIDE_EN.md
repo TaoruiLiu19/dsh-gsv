@@ -1,40 +1,161 @@
 # dsh-gsv-tts Guide
 
-Installation, voice settings, the narration studio, advanced options, and troubleshooting. For the quick start see [README](README.md).
+Installation, voice settings, the narration studio, advanced options, and troubleshooting. See the [quick start](README_EN.md) or jump to the [optional studio](#studio).
 
 ## Install and upgrade
 
-Download `dsh-gsv-tts-<version>.tgz` from the GitHub release, then run this in the folder that contains it:
+This branch is the **5.9.0-rc.1 release candidate**. To build from source, run `pnpm install --frozen-lockfile` and `pnpm pack` in the project root. If you already have the archive, go directly to its directory.
 
 ```bash
-dsh plugin --profile web add ./dsh-gsv-tts-<version>.tgz
+dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
 ```
 
-Use the `desktop` profile instead of `web` for the desktop app, then restart DSH and enable `dsh-gsv-tts` on the plugin page. Upgrading keeps your provider settings; if no provider was set and local voices exist, GSV is used.
-
-Build from source:
-
-```bash
-pnpm install --frozen-lockfile
-pnpm pack
-dsh plugin --profile web add ./dsh-gsv-tts-<version>.tgz
-```
+For Desktop, launch DSH once, wait for the main window, quit completely and replace `web` with `desktop`. Keep the archive in place. Restart DSH and confirm that the plugin is enabled. Upgrades retain your provider settings. Older profiles with presets and no provider selection use GSV.
 
 ## Three ways to listen
 
 | What you want | How to do it in DSH |
 | --- | --- |
-| **Hear the important bit** | Click 🔊 to hear the visible reply, or select a passage and read just that selection. |
-| **Listen as DSH writes** | In **Settings → Voice Settings**, enable **Auto-read assistant replies** and **Read visible sentences while the reply streams**. Playback can begin once a sentence is complete. Retries and cancellations remove the associated queued audio. |
+| **Hear the important bit** | Click the speaker to hear a reply. Select a single Chinese character or a passage and choose **Read selection**. |
+| **Listen as DSH writes** | In **Settings → Voice Settings → Read aloud**, enable **Auto-read assistant replies** and **Read visible sentences while the reply streams**. Edge and GSV can start at a natural pause in a long first sentence. GSV waits briefly for context after a single Chinese character and reads it on its own when the reply ends. Retries and cancellations remove the associated queued audio. |
 | **Follow along or save it for later** | Adjust speed and volume in the floating player. Enable sentence following before the next read to jump between sentences, see highlights, or export SRT subtitles. Generate the full, seekable audio when you want to replay or download it. |
 
 Auto-read is off by default. When enabled, you can choose whether a new reply interrupts current playback. Edge and GSV can highlight the current word or character when alignment data is available.
 
 <p align="center"><img src="docs/images/floating-player.png" width="380" alt="Floating player showing word highlight, speed and caption controls"></p>
 
-### Read fiction with a cast
+## Choose a voice provider
 
-![Narration workspace with a script editor, a three-voice sample and book import](docs/images/narration-studio.png)
+Switch in **Settings → Voice Settings → Engines → Speech provider**. Each provider remembers its own default voice.
+
+| Provider | Good for | What it needs |
+| --- | --- | --- |
+| **Edge** · Quick | Hearing your first reply with voices such as Xiaoxiao, Yunxi, or Aria | An internet connection |
+| **GSV-TTS-Lite** · Local Pro | Offline synthesis and voice cloning from reference audio you have permission to use | A local engine, model files, and a voice preset |
+| **DeepSeek** · Official | Using the official Stella (`stella`) and Tide (`tide`) voices | A DeepSeek API key, which can come from DSH's credentials store. Billed per character. |
+| **Custom TTS** | Connecting Kokoro-FastAPI or another OpenAI-compatible speech service | Base URL, model, and voice |
+
+### Set up local speech inside DSH
+
+1. Select **Engines → Local GSV** and click **Run checks**. Review CPU, memory, free space and detectable NVIDIA graphics memory. The running engine reports the inference device.
+2. Follow the checks for Git, Python, engine files and models. Paste the installation request into DSH chat and approve the installation there. Copy any missing weights to the listed directory and run checks again.
+3. Start the engine and audition your preset under **Voices**. For a separately managed endpoint, switch to the external option and check its connection.
+
+## Playback and reliability
+
+- **First listen.** The Edge voice menu includes starter voices while the wider catalog loads. The offline sample is a bundled recording. Real Edge synthesis needs a network connection.
+- **Live replies.** When live reading is enabled and a listener is waiting, Edge can open a short-lived connection while DSH writes. No text is sent until speech is requested. During playback, Edge and GSV can prepare one clip ahead. When a reply is complete and Follow is off, Edge can combine up to three adjacent sentences totaling at most 30 characters. If the service rate-limits playback, the player finishes the current clip, shows the error and stops requesting the remaining text. DeepSeek and custom services wait for playback to finish. Stopping a live reply skips its remaining sentences.
+
+- **Listen while you download.** Concurrent playback and downloads of identical speech can share a synthesis job. Each listener can cancel independently. The upstream task stops when the last listener cancels.
+- **Keep your budget across workspaces.** The optional DeepSeek auto-read character limit uses one daily ledger per DSH user directory, shared by its workspaces and profiles. Leave the limit blank for unlimited auto-read or set it to `0` to stop new automatic synthesis. Check the provider's bill for actual charges.
+- **Install both voice files together.** The Voice Market enforces transfer limits and verifies SHA-256 during download. It publishes the speaker and prompt files after both pass, and preserves the old voice if saving the new configuration fails.
+- **Stop when the plugin closes.** Disabling or hot-reloading the plugin stops playback, cancels pending requests, and removes the player UI. If you enable DSH's optional voice input, recording and transcription pause automatic reading. [DSH voice input guide](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/packages/experimental/voice-input-bundle/README.md)
+
+## Make it sound right
+
+### Voice Market
+
+Open **Settings → Voice Settings → Voices** with any provider. Search the built-in catalog by name, author, language or license. **Sync catalog** checks for community additions. If that fails, you can continue browsing the loaded entries.
+
+1. **Sample** plays the original recording. Check the author and license before confirming. This action leaves your settings and the GSV engine alone.
+2. **Install** verifies both voice files against their SHA-256 digests and keeps your current reading provider. An installed built-in sample can be verified and played from the local copy.
+3. **Test with GSV** synthesizes speech using the installed preset. Expand **GSV test line** to compare expressions, Mandarin readings, short answers or English. You can also enter up to 120 characters. A blank field uses an English greeting for HeBang and Mandarin for the other built-in voices. The test line goes only to your configured GSV endpoint and is omitted from saved settings.
+4. **Use for reading** selects the preset. If another provider is selected, choose **Switch to GSV and use**. You can keep the files when removing a voice. Reinstallation overwrites local edits to that preset.
+
+The first download requires a network connection. Known public recordings in the built-in catalog may use jsDelivr and GitHub’s contents API after a connection failure. A size or digest error stops the transfer. Custom sources remain on their declared servers.
+
+The managed GSV engine uses phrase-level Mandarin readings for words such as 还款, 数一数, 一行代码 and 重试. Names, very short utterances and cross-language cloning can still sound different from the recording. Test a familiar line and adjust the pronunciation lexicon if needed.
+
+### Advanced voice parameters (local GSV)
+
+In **Voice Settings → Voices → My voices**, click **Advanced** under a voice card. Market-installed voices are editable too; reinstalling the same voice overwrites your changes.
+
+- **Multi-speaker mix `speakerMix`**: one `reference audio path=weight` per line, e.g. `D:/voices/a.wav=0.7`. When non-empty it overrides the reference audio above, blending the timbre of several references; weights are normalized and must be positive.
+- **Decoder noise scale `noiseScale`**: 0–2, empty uses the engine default. Lower is steadier; higher adds prosodic variation, and too high can distort.
+
+Mixing changes timbre only; the prompt audio stays single. Very different voices can sound muffled or synthetic, so start with weights around 0.1–0.3.
+
+| Field | Meaning |
+| --- | --- |
+| `speakerMix` | `{reference audio path: weight}`; overrides `speakerAudioPath` and blends several references (native engine support). |
+| `noiseScale` | SoVITS decoder noise scale; it changes sampling randomness, not volume or pitch. |
+
+You can also edit the profile config directly:
+
+```yaml
+- id: dsh-gsv-tts
+  config:
+    voices:
+      - name: Soft blend
+        speakerAudioPath: D:/voices/a.wav
+        promptAudioPath: D:/voices/p.wav
+        promptText: transcript of the prompt audio
+        speakerMix:
+          D:/voices/a.wav: 0.7
+          D:/voices/b.wav: 0.3
+        noiseScale: 0.45
+```
+
+### Pronunciation lexicon
+Add one `word=reading` rule per line in **Voice Settings → Voices → Pronunciation lexicon**. Add provider sections to give acronyms, names, or ambiguous words different readings when needed.
+
+```ini
+# Global rule
+DSH=DeepSeek
+
+[gsv]
+GSV=G S V
+```
+
+Provider-specific rules override the global rule for the same word, and longer matches take precedence. Use `tts_lexicon_preview` to see the rewritten text before synthesizing anything.
+
+<details>
+<summary>Local GSV setup, models, and presets</summary>
+
+1. Install Git and Python 3.10+. Switch to GSV and ask the agent to run `tts_setup_engine`. After you confirm, the installer places a pinned GSV-TTS-Lite 0.4.7 checkout and an isolated Python environment under `installDir`.
+2. Place models in `<installDir>/models`. Existing installs can keep their files in `<installDir>/API/models`. Engine logs are in `<installDir>/logs/engine.log`.
+3. Install a preset from the Voice Market or enter a name, target reference audio, prompt audio, and matching prompt text. Use permitted audio files that the engine can access.
+4. **Always-on** starts the engine with the plugin and prewarms the default voice. **Eco** starts the installed local engine when reading, testing, narrating or warming up a voice requires it. External services run independently. Cached audio can play with the engine off.
+
+Voice Settings shows the inference device, trial result, and missing model files. The installer checks synthesis with a sample. On regular startup the engine loads the default weights and reports the result of its first synthesis. Always-on mode prepares the default voice features in advance. After playback is cancelled, the engine releases the model when the current inference chunk finishes.
+
+If the engine reports a PyTorch build without CUDA on Windows with an NVIDIA GPU, stop the engine and use Python from `<installDir>\.venv\Scripts\python.exe` to install the CUDA builds of PyTorch 2.10.0 and TorchAudio 2.10.0 for your driver. Start the engine again and check the reported inference device. [Official PyTorch installation commands](https://pytorch.org/get-started/previous-versions/#v2100)
+
+Point `gsvModelManifest` to a trusted JSON manifest such as `{"version":"model release","files":{"s1v3.ckpt":"expected SHA-256"}}`. Include the hashes for both default GPT and SoVITS weights. With a manifest configured, the managed launcher verifies the model files before starting.
+
+For a self-managed engine, install the dependencies in your virtual environment, start the service, and set `apiUrl` in Voice Settings.
+
+```bash
+python -m pip install -c scripts/gsv-constraints.txt -r scripts/gsv-requirements.txt
+python scripts/dsh_stream_api.py -p 9880 --models_dir "/absolute/path/to/models"
+```
+
+</details>
+
+<details>
+<summary>DeepSeek credentials, custom endpoints, and settings</summary>
+
+- **DeepSeek credentials.** A key entered in the plugin takes precedence, followed by the DSH credential or environment variable referenced by `DEEPSEEK_API_KEY`. If the default reference finds no key, newer DSH hosts that support account authorization can reuse the DeepSeek sign-in. Older DSH hosts use an API key. Set `DEEPSEEK_BASE_URL` to choose a speech server. DSH checks whether the account can authorize that destination.
+- **Custom TTS.** For Kokoro-FastAPI, use Base URL `http://127.0.0.1:8880/v1` and model `kokoro`. The narration workspace and `tts_list_voices` can read the service's `/audio/voices` catalogue. For Mandarin characters, try `zm_yunxi` (male) and `zf_xiaoxiao` (female). For speech-only services, enter the voice IDs manually. The response can be 24 kHz PCM, mono 16-bit WAV, or MP3. For authentication, enter a DSH credential reference. Voice and pause instructions depend on the connected service.
+- **Cache and usage.** Audio URLs are served on authenticated, same-origin DSH routes. The instance cache retains files for up to 24 hours, within 200 files and 256 MiB. Voice Settings shows first-audio latency, cache hits, and failures. DeepSeek's usage ledger lives at `gsv-tts/speech-usage.sqlite` in the DSH user directory.
+- **Saving settings.** Voice Settings can save changes while DSH is running. Profile overrides live in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`. The default DSH user directory is `~/.dsh`. See `src/index.ts` in the source tree for the configuration schema.
+
+| Setting | What it controls |
+| --- | --- |
+| `autoPlay` · `liveReply` · `interruptOnNew` | Auto-read, sentence playback while a reply streams, and interruption when a new reply arrives. Defaults are `false`, `false`, and `true`. |
+| `engineMode` · `apiUrl` · `installDir` | Defaults to Eco mode, `http://localhost:9880`, and the `./GSV-TTS-Lite` installation directory. |
+| `gsvSpeed` · `timeout` | GSV synthesis speed defaults to `1`. The standard request timeout defaults to `30000` milliseconds. |
+| `customNarrationConcurrency` | Concurrent custom TTS requests per chapter. The default is `2`. Choose `1`–`4` in Voice Settings based on how many requests the service can process at once. |
+| `voiceRegistryUrl` | Defaults to the Voice Market manifest. Leave it blank to load only the bundled manifest. |
+
+
+</details>
+
+<a id="studio"></a>
+
+## Extras · Narration studio
+
+Open **Voice Settings → Extras → Narration studio**.
 
 Use **创作台** to edit a scene, **整书导入** to import a book, and **作品库** to search your saved work. Switching views keeps the current text. Save a draft before leaving the page.
 
@@ -57,7 +178,7 @@ Compare two local GSV renders of “重庆的银行行长说，这是一条很�
 
 Cloud synthesis and previews send text to the selected service. Use a configured local GSV engine for private material. Reference recordings are separate downloads. Check usage rights for each voice before use or redistribution.
 
-Open **Voice Settings → Narration studio**, paste a passage with quoted dialogue, and select **生成并收听** (Generate and listen). Playback starts as soon as the first clip is ready. To listen later, select **生成** (Generate) or cancel the wait while the book continues to render. You can also paste a script with one `Speaker｜line` per row.
+Open **Voice Settings → Extras → Narration studio**, paste a passage with quoted dialogue, and select **生成并收听** (Generate and listen). Playback starts as soon as the first clip is ready. To listen later, select **生成** (Generate) or cancel the wait while the book continues to render. You can also paste a script with one `Speaker｜line` per row.
 
 If your browser blocks autoplay, press play in the audio controls. The workbench retries progress checks after a connection failure. If the connection stays down, select **重新连接** (Reconnect) to check the same task without submitting it again.
 
@@ -137,133 +258,12 @@ The workspace saves audio as each clip finishes. After a failure, a stop, or an 
 
 Book downloads stream from completed chapters without duplicating the audio in the temporary cache. If a book exceeds the WAV size limit, download it by chapter.
 
-## Choose a voice provider
-
-Switch in **Settings → Voice Settings → Voices → Speech provider**. Each provider remembers its own default voice.
-
-| Provider | Good for | What it needs |
-| --- | --- | --- |
-| **Edge** · Quick | Hearing your first reply with voices such as Xiaoxiao, Yunxi, or Aria | An internet connection |
-| **GSV-TTS-Lite** · Local Pro | Offline synthesis and voice cloning from reference audio you have permission to use | A local engine, model files, and a voice preset |
-| **DeepSeek** · Official | Using the official Stella (`stella`) and Tide (`tide`) voices | A DeepSeek API key, which can come from DSH's credentials store. Billed per character. |
-| **Custom TTS** | Connecting Kokoro-FastAPI or another OpenAI-compatible speech service | Base URL, model, and voice |
-
-### Set up local speech inside DSH
-
-1. Select **Voices → Local GSV** and open **Setup → Run checks**. Review CPU, memory, free space and detectable NVIDIA graphics memory. The running engine reports the inference device.
-2. Follow the checks for Git, Python, engine files and models. Paste the installation request into DSH chat and approve the installation there. Copy any missing weights to the listed directory and run checks again.
-3. Start the engine and audition your preset under **Voices**. For a separately managed endpoint, switch to the external option and check its connection.
-
-| Voices and playback | Engine setup |
-| --- | --- |
-| ![Voice settings](docs/images/settings-voice.png) | ![Running local GSV](docs/images/engine-running.png) |
-
-## Playback and reliability
-
-- **Listen while you download.** Concurrent playback and downloads of identical speech can share a synthesis job. Each listener can cancel independently. The upstream task stops when the last listener cancels.
-- **Keep your budget across workspaces.** The optional DeepSeek auto-read character limit uses one daily ledger per DSH user directory, shared by its workspaces and profiles. Leave the limit blank for unlimited auto-read or set it to `0` to stop new automatic synthesis. Check the provider's bill for actual charges.
-- **Install both voice files together.** The Voice Market enforces transfer limits and verifies SHA-256 during download. It publishes the speaker and prompt files after both pass, and preserves the old voice if saving the new configuration fails.
-- **Stop when the plugin closes.** Disabling or hot-reloading the plugin stops playback, cancels pending requests, and removes the player UI. If you enable DSH's optional voice input, recording and transcription pause automatic reading. [DSH voice input guide](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/packages/experimental/voice-input-bundle/README.md)
-
-## Make it sound right
-
-### Voice Market
-
-Open **Voice Settings → Market** in GSV mode and load the catalog. Search names, authors or licenses, or filter to installed voices. Check the usage rights before previewing or installing. Voices not marked as bundled-reviewed require confirmation. You can keep downloaded files when uninstalling.
-
-![Voice catalog with search, credits and preview](docs/images/voice-market.png)
-
-### Advanced voice parameters (local GSV)
-
-In **Voice Settings → Voices → My voices**, click **Advanced** under a voice card. Market-installed voices are editable too; reinstalling the same voice overwrites your changes.
-
-- **Multi-speaker mix `speakerMix`**: one `reference audio path=weight` per line, e.g. `D:/voices/a.wav=0.7`. When non-empty it overrides the reference audio above, blending the timbre of several references; weights are normalized and must be positive.
-- **Decoder noise scale `noiseScale`**: 0–2, empty uses the engine default. Lower is steadier; higher adds prosodic variation, and too high can distort.
-
-Mixing changes timbre only; the prompt audio stays single. Very different voices can sound muffled or synthetic, so start with weights around 0.1–0.3.
-
-| Field | Meaning |
-| --- | --- |
-| `speakerMix` | `{reference audio path: weight}`; overrides `speakerAudioPath` and blends several references (native engine support). |
-| `noiseScale` | SoVITS decoder noise scale; it changes sampling randomness, not volume or pitch. |
-
-You can also edit the profile config directly:
-
-```yaml
-- id: dsh-gsv-tts
-  config:
-    voices:
-      - name: Soft blend
-        speakerAudioPath: D:/voices/a.wav
-        promptAudioPath: D:/voices/p.wav
-        promptText: transcript of the prompt audio
-        speakerMix:
-          D:/voices/a.wav: 0.7
-          D:/voices/b.wav: 0.3
-        noiseScale: 0.45
-```
-
-### Pronunciation lexicon
-Add one `word=reading` rule per line in **Voice Settings → Pronunciation lexicon**. Add provider sections to give acronyms, names, or ambiguous words different readings when needed.
-
-```ini
-# Global rule
-DSH=DeepSeek
-
-[gsv]
-GSV=G S V
-```
-
-Provider-specific rules override the global rule for the same word, and longer matches take precedence. Use `tts_lexicon_preview` to see the rewritten text before synthesizing anything.
-
-<details>
-<summary>Local GSV setup, models, and presets</summary>
-
-1. Install Git and Python 3.10+. Switch to GSV and ask the agent to run `tts_setup_engine`. After you confirm, the installer places a pinned GSV-TTS-Lite 0.4.7 checkout and an isolated Python environment under `installDir`.
-2. Place models in `<installDir>/models`. Existing installs can keep their files in `<installDir>/API/models`. Engine logs are in `<installDir>/logs/engine.log`.
-3. Install a preset from the Voice Market or enter a name, target reference audio, prompt audio, and matching prompt text. Use permitted audio files that the engine can access.
-4. **Always-on** starts the engine with the plugin and prewarms the default voice. In **Eco** mode, start it manually in Voice Settings or submit a novel that needs new speech to start the installed local engine on demand. A fully cached novel can render with the engine off. Once the models are installed, local synthesis works offline.
-
-Voice Settings shows the inference device, trial result, and missing model files. The installer checks synthesis with a sample. On regular startup the engine loads the default weights and reports the result of its first synthesis. Always-on mode prepares the default voice features in advance. After playback is cancelled, the engine releases the model when the current inference chunk finishes.
-
-If the engine reports a PyTorch build without CUDA on Windows with an NVIDIA GPU, stop the engine and use Python from `<installDir>\.venv\Scripts\python.exe` to install the CUDA builds of PyTorch 2.10.0 and TorchAudio 2.10.0 for your driver. Start the engine again and check the reported inference device. [Official PyTorch installation commands](https://pytorch.org/get-started/previous-versions/#v2100)
-
-Point `gsvModelManifest` to a trusted JSON manifest such as `{"version":"model release","files":{"s1v3.ckpt":"expected SHA-256"}}`. Include the hashes for both default GPT and SoVITS weights. With a manifest configured, the managed launcher verifies the model files before starting.
-
-For a self-managed engine, install the dependencies in your virtual environment, start the service, and set `apiUrl` in Voice Settings.
-
-```bash
-python -m pip install -c scripts/gsv-constraints.txt -r scripts/gsv-requirements.txt
-python scripts/dsh_stream_api.py -p 9880 --models_dir "/absolute/path/to/models"
-```
-
-</details>
-
-<details>
-<summary>DeepSeek credentials, custom endpoints, and settings</summary>
-
-- **DeepSeek credentials.** A key entered in the plugin takes precedence, followed by the DSH credential or environment variable referenced by `DEEPSEEK_API_KEY`. If the default reference finds no key, newer DSH hosts that support account authorization can reuse the DeepSeek sign-in. Older DSH hosts use an API key. Set `DEEPSEEK_BASE_URL` to choose a speech server. DSH checks whether the account can authorize that destination.
-- **Custom TTS.** For Kokoro-FastAPI, use Base URL `http://127.0.0.1:8880/v1` and model `kokoro`. The narration workspace and `tts_list_voices` can read the service's `/audio/voices` catalogue. For Mandarin characters, try `zm_yunxi` (male) and `zf_xiaoxiao` (female). For speech-only services, enter the voice IDs manually. The response can be 24 kHz PCM, mono 16-bit WAV, or MP3. For authentication, enter a DSH credential reference. Voice and pause instructions depend on the connected service.
-- **Cache and usage.** Audio URLs are served on authenticated, same-origin DSH routes. The instance cache retains files for up to 24 hours, within 200 files and 256 MiB. Voice Settings shows first-audio latency, cache hits, and failures. DeepSeek's usage ledger lives at `gsv-tts/speech-usage.sqlite` in the DSH user directory.
-- **Saving settings.** Voice Settings can save changes while DSH is running. Profile overrides live in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`. The default DSH user directory is `~/.dsh`. [Configuration schema](src/index.ts)
-
-| Setting | What it controls |
-| --- | --- |
-| `autoPlay` · `liveReply` · `interruptOnNew` | Auto-read, sentence playback while a reply streams, and interruption when a new reply arrives. Defaults are `false`, `false`, and `true`. |
-| `engineMode` · `apiUrl` · `installDir` | Defaults to Eco mode, `http://localhost:9880`, and the `./GSV-TTS-Lite` installation directory. |
-| `gsvSpeed` · `timeout` | GSV synthesis speed defaults to `1`. The standard request timeout defaults to `30000` milliseconds. |
-| `customNarrationConcurrency` | Concurrent custom TTS requests per chapter. The default is `2`. Choose `1`–`4` in Voice Settings based on how many requests the service can process at once. |
-| `voiceRegistryUrl` | Defaults to the Voice Market manifest. Leave it blank to load only the bundled manifest. |
-
-
-</details>
-
 ## Troubleshooting
 
 | Symptom | What to check first |
 | --- | --- |
 | The read-aloud button is missing | Check that the plugin is enabled in the active profile and the DSH version meets the requirement. |
-| Edge is silent | Check the cloud status in Voice Settings and confirm you are online. Edge can throttle requests. |
+| Edge is silent | Check the cloud status in Voice Settings → Engines and confirm you are online. Edge can throttle requests. |
 | The GSV engine is offline or reports missing models | Ask the agent to run `tts_doctor` for engine status, model paths, and the most recent failure. |
 | DeepSeek reports an invalid credential | Check the saved API key and ask the agent to run `tts_doctor` with `deep=true` to verify it. |
 

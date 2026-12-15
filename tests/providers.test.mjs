@@ -323,3 +323,183 @@ test('GsvProvider：未知音色名称报错而不是回退到默认预设', asy
     stub.restore();
   }
 });
+
+test('GSV 试听与通用合成拒绝不存在的显式预设，省略音色仍可使用默认值', async () => {
+  const { registerPlaybackRoutes } = await import('../lib/playback-routes.js');
+  const config = () => ({ ...baseConfig, defaultVoice: '旁白', voices: [
+    { name: '旁白', speakerAudioPath: 'a.wav', promptAudioPath: 'p.wav', promptText: '示例' },
+  ] });
+  const tts = new TTSService(config, {});
+  const jobs = [];
+  tts.synthesizePart = async job => {
+    jobs.push(job.voice.name);
+    return { audioUrl: '/preview.wav', audioLen: 1 };
+  };
+  assert.equal(tts.prepareJob('早上好。').voice.name, '旁白');
+  await assert.rejects(tts.synthesize('早上好。', '已移除'), { status: 400 });
+  const routes = new Map();
+  registerPlaybackRoutes({ effect() {}, on() {}, connection: { fetch: {
+    register(route) { routes.set(route.path, route); },
+  } } }, { config, tts, previewText: '早上好。' });
+  const path = '/api/dsh-gsv-tts/provider/preview';
+  const preview = voice => routes.get(path).fetch(new Request('http://localhost' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'gsv', voice }),
+  }));
+  const missing = await preview('已移除');
+  assert.equal(missing.status, 400);
+  assert.match((await missing.json()).message, /已移除/u);
+  assert.deepEqual(jobs, []);
+  assert.equal((await (await preview('旁白')).json()).voiceUsed, '旁白');
+  assert.deepEqual(jobs, ['旁白']);
+});
+
+test('Edge 预连接只握手一次，未被使用的连接随请求撤销关闭', async t => {
+  const sockets = [];
+  t.mock.method(EdgeTTS.prototype, '_connectWebSocket', async () => {
+    const socket = Object.assign(new EventEmitter(), {
+      sent: [], readyState: 1, send(data) {
+        this.sent.push(data);
+        if (this.sent.length === 2) queueMicrotask(() => this.emit('message', 'Path:turn.end', false));
+      },
+      terminate() { this.readyState = 3; this.emit('close'); },
+      close() { this.terminate(); },
+    });
+    sockets.push(socket);
+    return socket;
+  });
+  const provider = new EdgeProvider();
+  const abort = new AbortController();
+  provider.prepareLive(abort.signal);
+  provider.prepareLive(abort.signal);
+  assert.equal(sockets.length, 1);
+  assert.equal(sockets[0].sent.length, 0);
+  await Array.fromAsync(provider.stream('首句。', 'zh-CN-YunxiNeural', abort.signal, 2000, true));
+  assert.equal(sockets.length, 1);
+  assert.match(sockets[0].sent[1], /zh-CN-YunxiNeural/);
+  provider.prepareLive(abort.signal);
+  abort.abort();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sockets[1].readyState, 3);
+  assert.deepEqual(sockets[1].sent, []);
+});
+
+test('Edge 在线语音限流时不改用另一个人，不重复请求', async t => {
+  const calls = [];
+  const audio = new AudioStore();
+  t.after(() => audio.dispose());
+  const tts = new TTSService(() => ({ ...baseConfig, provider: 'edge' }), audio, {
+    edge: { async *stream(text, voice) {
+      calls.push(voice);
+      throw new Error('HTTP 429');
+    } },
+  });
+  await assert.rejects(tts.synthesize('我来读。', 'zh-CN-YunxiNeural'), /429/);
+  assert.deepEqual(calls, ['zh-CN-YunxiNeural']);
+});
+
+test('用户试听句只传给本地 GSV，保留混音和噪声参数，云端使用固定问候', async () => {
+  const { registerPlaybackRoutes } = await import('../lib/playback-routes.js');
+  const routes = new Map(), calls = [];
+  const tts = { async synthesize(text, voice, _signal, provider) {
+    calls.push({text,voice,provider});
+    return {audioUrl:'/clip',audioLen:0.8};
+  } };
+  registerPlaybackRoutes({ effect() {}, on() {}, connection: { fetch: {
+    register(route) { routes.set(route.path, route); },
+  } } }, { config:()=>({provider:'edge'}), tts, previewText:'你好，欢迎回来。' });
+  const post = (name, body) => {
+    const path = '/api/dsh-gsv-tts/' + name;
+    return routes.get(path).fetch(new Request('http://localhost' + path, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+    }));
+  };
+  const voice = {name:'测试', speakerAudioPath:'a.wav', promptAudioPath:'b.wav', promptText:'你好。',
+    noiseScale:0, speakerMix:{'v.wav':0.6,'z.wav':0.4}};
+  assert.equal((await post('preview',{voice,sample:'你回来啦？'})).status,200);
+  assert.deepEqual(calls[0],{text:'你回来啦？',voice,provider:'gsv'});
+  await post('preview',{voice,language:'en'});
+  assert.match(calls[1].text,/welcome back/i);
+  await post('preview',{voice,sample:' '});
+  assert.equal(calls[2].text,'你好，欢迎回来。');
+  await post('provider/preview',{provider:'edge',voice:'zh-CN-XiaoxiaoNeural',sample:'本地试听句'});
+  assert.deepEqual(calls[3],{provider:'edge',voice:'zh-CN-XiaoxiaoNeural',text:'你好，欢迎回来。'});
+  for(const sample of [true,[],{},'a'.repeat(121)]) assert.equal((await post('preview',{voice,sample})).status,400);
+  assert.equal(calls.length,4);
+});
+
+test('并发 Edge 自诊断共享一次真实结果，不能在首个检查完成前误报就绪', async () => {
+  const pending = Promise.withResolvers();
+  let calls = 0;
+  class SlowCheck {
+    async *stream() {
+      calls++;
+      await pending.promise;
+      throw new Error('HTTP 429');
+    }
+  }
+  const ep = new EdgeProvider({Communicate:SlowCheck});
+  const first = ep.health(), second = ep.health();
+  assert.equal(calls,1);
+  pending.resolve();
+  const results = await Promise.all([first,second]);
+  assert.deepEqual(results[0],results[1]);
+  assert.equal(results[1].available,false);
+  assert.ok(results[1].rateLimited);
+  assert.deepEqual(await ep.health(),results[0]);
+  assert.equal(calls,1);
+});
+
+test('握手进行中点停止会立刻结束 Edge 请求并释放晚到的连接，不发正文', {timeout:2500}, async t => {
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  t.mock.method(EdgeTTS.prototype,'_connectWebSocket',async () => {
+    started.resolve();
+    return pending.promise;
+  });
+  const ep = new EdgeProvider(), abort = new AbortController();
+  ep.prepareLive(abort.signal);
+  const task = ep.stream('尚未开始的朗读。','zh-CN-XiaoxiaoNeural',abort.signal,2000,true).next();
+  await started.promise;
+  await new Promise(resolve=>setImmediate(resolve));
+  abort.abort();
+  await assert.rejects(task,{name:'AbortError'});
+  let closed = 0, sent = 0;
+  pending.resolve({readyState:1, terminate(){closed++;},send(){sent++;}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(closed,1);
+  assert.equal(sent,0);
+});
+
+test('常驻启动与手动预热复用同一份参考，独立取消，完成后不复用旧结果', async t => {
+  const config = { ...baseConfig, apiUrl: 'http://127.0.0.1:19056' };
+  const gsv = new GsvProvider({ getConfig: () => config });
+  const voice = { name: '甲', speakerAudioPath: 'a.wav', promptAudioPath: 'b.wav', promptText: '你好。' };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, { signal, body }) => {
+    const gate = Promise.withResolvers();
+    requests.push({ url, signal, body, gate });
+    signal.addEventListener('abort', () => gate.reject(signal.reason), { once: true });
+    await gate.promise;
+    return Response.json({ ok: true });
+  });
+  const controller = new AbortController();
+  const manual = gsv.warmup(voice, { signal: controller.signal, startEngine: true });
+  const background = gsv.warmup({ ...voice });
+  const changed = gsv.warmup({ ...voice, promptText: '新逐字稿。' });
+  await Promise.resolve();
+  assert.equal(requests.length, 2);
+  assert.equal(JSON.parse(requests[1].body).prompt_text, '新逐字稿。');
+  controller.abort();
+  await assert.rejects(manual, { name: 'AbortError' });
+  assert.ok(!requests[0].signal.aborted);
+  for (const request of requests) request.gate.resolve();
+  assert.deepEqual(await Promise.all([background, changed]), [true, true]);
+  const next = new AbortController();
+  const retry = gsv.warmup(voice, { signal: next.signal });
+  await Promise.resolve();
+  assert.equal(requests.length, 3);
+  next.abort();
+  await assert.rejects(retry, { name: 'AbortError' });
+  assert.ok(requests[2].signal.aborted);
+});

@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { Readable, Transform } from 'node:stream';
+import { copyFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { AudioStore } from './audio-store.js';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import type { Config, VoicePreset, VoiceRegistry, VoiceRegistryPkg } from './types.js';
@@ -20,6 +23,10 @@ export type RegistrySource = 'bundled' | 'remote';
 
 export interface RegistryListEntry extends VoiceRegistryPkg {
   installed: boolean;
+  /** Bind the selection to the exact files, origin, usage rights and transcript displayed. */
+  revision: string;
+  /** Additional public hosts, derived locally for specific built-in assets only. */
+  mirrors: string[];
   /** 逐音色免确认标记：只认随包清单里的显式 trusted 声明。 */
   trusted: boolean;
 }
@@ -82,7 +89,49 @@ export function resolveBundledFile(url: string): string | null {
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function revision(pkg: VoiceRegistryPkg, trusted: boolean): string {
+  return createHash('sha256').update(JSON.stringify([
+    pkg.id, pkg.name, pkg.author, pkg.license, trusted, pkg.speaker, pkg.prompt,
+    pkg.sha256.speaker, pkg.sha256.prompt, pkg.promptText,
+  ])).digest('hex');
+}
+
+function extension(url: string): string {
+  const ext = extname(httpsUrl(url).pathname).toLowerCase();
+  if (!ALLOWED_EXT.includes(ext)) throw new Error('音频后缀不允许: ' + (ext || '(无)'));
+  return ext;
+}
+
+// A public release may not ship the recordings themselves. Only the two
+// project repositories are eligible for the alternate transport. Never pass
+// remote manifest paths, signed queries or user-defined URLs to a mirror.
+function alternateSources(url: string, bundled: boolean): string[] {
+  if (!bundled) return [];
+  const raw = /^https:\/\/raw\.githubusercontent\.com\/TaoruiLiu19\/(dsh-gsv\/master\/docs|gsv-market\/main)\/voices\/([a-z0-9_-]+\.mp3)$/.exec(url);
+  const page = /^https:\/\/taoruiliu19\.github\.io\/gsv-market\/voices\/([a-z0-9_-]+\.mp3)$/.exec(url);
+  if (!raw && !page) return [];
+  const plugin = raw?.[1] === 'dsh-gsv/master/docs';
+  const repo = plugin ? 'dsh-gsv' : 'gsv-market';
+  const ref = plugin ? 'master' : 'main';
+  const file = (plugin ? 'docs/' : '') + 'voices/' + (raw?.[2] ?? page![1]);
+  return [
+    `https://cdn.jsdelivr.net/gh/TaoruiLiu19/${repo}@${ref}/${file}`,
+    `https://api.github.com/repos/TaoruiLiu19/${repo}/contents/${file}?ref=${ref}`,
+  ];
+}
+
+function transportFailure(error: unknown): boolean {
+  const cause = (error as Error)?.cause as NodeJS.ErrnoException | undefined;
+  const code = cause?.code ?? (error as NodeJS.ErrnoException)?.code ?? '';
+  return (error as Error)?.name === 'TimeoutError' || (error as Error)?.message === 'fetch failed'
+    || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'ECONNREFUSED', 'UND_ERR_SOCKET',
+      'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT'].includes(code)
+    || /拉取失败: HTTP (502|503|504)$/.test((error as Error)?.message ?? '');
+}
+
+function sampleName(pkg: VoiceRegistryPkg): string {
+  return 'market_' + pkg.sha256.speaker + extension(pkg.speaker);
+}
 
 function bounded(label: string, limit: number, hash?: ReturnType<typeof createHash>): Transform {
   let size = 0;
@@ -125,21 +174,26 @@ async function manifestText(source: Readable): Promise<string> {
 
 /**
  * 网络层重试：仅当 fetch 抛异常（连接/TLS/超时等抖动）时重试，最多 attempts 次；
- * HTTP 非 2xx 直接返回 Response（由调用方判定，404 等确定性错误不浪费重试）。
+ * 仅对临时网关错误和连接异常重试，404 等确定性错误直接返回。
  */
 export async function fetchRetry(
   fetchImpl: (url: string) => Promise<Response>,
   url: string,
   attempts = 3,
+  signal?: AbortSignal,
 ): Promise<Response> {
   let last: unknown;
   for (let i = 1; i <= attempts; i++) {
+    signal?.throwIfAborted();
     try {
-      return await fetchImpl(url);
+      const response = await fetchImpl(url);
+      if (i === attempts || ![502, 503, 504].includes(response.status)) return response;
+      await response.body?.cancel().catch(() => {});
     } catch (e) {
+      signal?.throwIfAborted();
       last = e;
-      if (i < attempts) await sleep(1000 * i);
     }
+    if (i < attempts) await sleep(1000 * i, undefined, { signal });
   }
   throw last;
 }
@@ -175,6 +229,8 @@ export function validateManifest(raw: unknown): VoiceRegistry {
       } else {
         names.add(v.name);
       }
+      if (v.author !== undefined && typeof v.author !== 'string') errors.push(`${where}.author 非法`);
+      if (v.promptText !== undefined && typeof v.promptText !== 'string') errors.push(`${where}.promptText 非法`);
       if (typeof v.license !== 'string' || !v.license) errors.push(`${where}.license 缺失`);
       if (typeof v.speaker !== 'string' || !v.speaker.startsWith('https://')) {
         errors.push(`${where}.speaker 必须为 https:// 直链`);
@@ -216,6 +272,7 @@ export class VoiceRegistryManager {
       writeConfig: (patch: Partial<Config>) => Promise<void>;
       fetchers?: Partial<RegistryFetchers>;
       fetch?: typeof fetch;
+      audio?: AudioStore;
     },
   ) {}
 
@@ -225,13 +282,16 @@ export class VoiceRegistryManager {
     return result;
   }
 
-  private async remoteStream(url: string, label: string, limit: number, timeout: number): Promise<Readable> {
+  private async remoteStream(url: string, label: string, limit: number, timeout: number, signal?: AbortSignal, attempts = 3): Promise<Readable> {
     const request = this.opts.fetch ?? fetch;
     let target = httpsUrl(url);
+    const rawContents = target.hostname === 'api.github.com' && target.pathname.includes('/contents/');
     for (let redirects = 0; redirects <= 5; redirects++) {
       const response = await fetchRetry(u => request(u, {
-        headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(timeout), redirect: 'manual',
-      }), target.href);
+        headers: { 'Cache-Control': 'no-cache', ...(rawContents ? { Accept: 'application/vnd.github.raw+json' } : {}) },
+        redirect: 'manual',
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
+      }), target.href, attempts, signal);
       const next = [301, 302, 303, 307, 308].includes(response.status) && response.headers.get('location');
       if (!next) return responseStream(response, label, limit);
       await response.body?.cancel().catch(() => {});
@@ -246,13 +306,14 @@ export class VoiceRegistryManager {
    * - 有 voiceRegistryUrl 时，额外拉取远端清单并合并：包内音色优先（保留 trusted），远端只补充新 id
    * - 无 voiceRegistryUrl 时，仅用包内清单
    */
-  private async resolveRegistry(registryUrl?: string): Promise<{
+  private async resolveRegistry(registryUrl?: string, installing?: string, signal?: AbortSignal): Promise<{
     source: RegistrySource;
     trusted: boolean;
     manifest: VoiceRegistry;
     bundledIds: Set<string>;
     trustedIds: Set<string>;
   }> {
+    signal?.throwIfAborted();
     // 始终加载包内清单
     const bundledPath = bundledManifestPath();
     if (!existsSync(bundledPath)) throw new Error('包内清单缺失: ' + bundledPath);
@@ -262,7 +323,8 @@ export class VoiceRegistryManager {
     const trustedIds = new Set(bundledManifest.voices.filter((v) => v.trusted === true).map((v) => v.id));
 
     const url = (registryUrl ?? this.opts.getConfig().voiceRegistryUrl ?? '').trim();
-    if (!url) {
+    // Bundled entries always take precedence. Installing one must not depend on a second manifest fetch.
+    if (!url || (installing && bundledIds.has(installing))) {
       return {
         source: 'bundled', trusted: bundledManifest.trusted === true, manifest: bundledManifest, bundledIds, trustedIds,
       };
@@ -271,7 +333,7 @@ export class VoiceRegistryManager {
     if (!url.startsWith('https://')) throw new Error('voiceRegistryUrl 必须为 https:// 地址');
     const injected = this.opts.fetchers?.fetchText;
     const source = injected ? Readable.from([Buffer.from(await injected(url))])
-      : await this.remoteStream(url, '清单', MAX_MANIFEST_BYTES, 20000);
+      : await this.remoteStream(url, '清单', MAX_MANIFEST_BYTES, 20000, signal);
     const remoteText = await manifestText(source);
     const remoteManifest = validateManifest(JSON.parse(remoteText));
 
@@ -287,8 +349,8 @@ export class VoiceRegistryManager {
   }
 
   /** 市场列表：拉取清单并标注已安装状态与 per-voice 信任标记。 */
-  async list(registryUrl?: string): Promise<RegistryListResult> {
-    const { source, trusted, manifest, trustedIds } = await this.resolveRegistry(registryUrl);
+  async list(registryUrl?: string, signal?: AbortSignal): Promise<RegistryListResult> {
+    const { source, trusted, manifest, trustedIds, bundledIds } = await this.resolveRegistry(registryUrl, undefined, signal);
     const installed = new Set(
       this.opts.getConfig().voices.filter((v) => v.source === 'registry' && v.id).map((v) => v.id as string),
     );
@@ -296,8 +358,38 @@ export class VoiceRegistryManager {
       source,
       trusted,
       version: manifest.version,
-      voices: manifest.voices.map((v) => ({ ...v, installed: installed.has(v.id), trusted: trustedIds.has(v.id) })),
+      voices: manifest.voices.map((v) => ({
+        ...v, installed: installed.has(v.id), trusted: trustedIds.has(v.id), revision: revision(v, trustedIds.has(v.id)),
+        mirrors: [...new Set([v.speaker, v.prompt].flatMap(url => alternateSources(url, bundledIds.has(v.id)))
+          .map(address => new URL(address).hostname))],
+      })),
     };
+  }
+
+  /** The caller can select a listed recording, never an arbitrary URL or filesystem path.
+   * Sample the source without synthesizing, starting an engine or writing user settings. */
+  sample(id: string, expected: string, confirmed: boolean, signal: AbortSignal) {
+    return this.serialize(async () => {
+      signal.throwIfAborted();
+      const audio = this.opts.audio;
+      if (!audio) throw new Error('试听缓存不可用');
+      const { manifest, bundledIds, trustedIds } = await this.resolveRegistry(undefined, id, signal);
+      const pkg = manifest.voices.find(v => v.id === id);
+      const trusted = trustedIds.has(id);
+      if (!pkg || expected !== revision(pkg, trusted)) throw new Error('音色信息已变化，请刷新市场后重新试听');
+      if (!trusted && !confirmed) throw new Error('请先核对来源与许可并确认试听');
+      signal.throwIfAborted();
+      const name = sampleName(pkg);
+      if (audio.has(name)) return { audioUrl: audio.urlFor(name) };
+      const pending = audio.temporaryPath(name);
+      try {
+        await this.downloadPart(pkg, 'speaker', bundledIds.has(id), pending, signal);
+        signal.throwIfAborted();
+        return { audioUrl: audio.publish(name, pending).url };
+      } finally {
+        rmSync(pending, { force: true });
+      }
+    });
   }
 
   /**
@@ -306,20 +398,26 @@ export class VoiceRegistryManager {
    * - 需确认时第一段返回 needsConfirm，不下载任何字节；
    * - confirm 后才下载 → sha256 校验 → 原子落盘 → 写 Config.voices。
    */
-  install(id: string, confirm: boolean): Promise<RegistryInstallResult> {
-    return this.serialize(() => this.installVoice(id, confirm));
+  install(id: string, confirm: boolean, expected?: string): Promise<RegistryInstallResult> {
+    return this.serialize(() => this.installVoice(id, confirm, expected));
   }
 
-  private async installVoice(id: string, confirm: boolean): Promise<RegistryInstallResult> {
-    const { manifest, bundledIds, trustedIds } = await this.resolveRegistry();
+  private async installVoice(id: string, confirm: boolean, expected?: string): Promise<RegistryInstallResult> {
+    const { manifest, bundledIds, trustedIds } = await this.resolveRegistry(undefined, id);
     const pkg = manifest.voices.find((v) => v.id === id);
     if (!pkg) return { ok: false, message: `清单中不存在音色 "${id}"` };
 
     const needsConfirm = !trustedIds.has(id);
+    if (expected !== undefined && expected !== revision(pkg, !needsConfirm)) {
+      return { ok: false, message: '音色信息已变化，请刷新市场后重新确认' };
+    }
     if (needsConfirm && !confirm) {
       return { ok: false, needsConfirm: true, pkg, message: `该音色未标记为随包可信（或来自远端清单），需要确认后安装` };
     }
 
+    const conflicts = (v: VoicePreset) => v.name === pkg.name && !(v.source === 'registry' && v.id === id);
+    const conflict = '已有同名音色，请先为原预设改名';
+    if (this.opts.getConfig().voices.some(conflicts)) return { ok: false, message: conflict };
     let staging: string | undefined;
     let published: string | undefined;
     try {
@@ -337,12 +435,13 @@ export class VoiceRegistryManager {
         speakerAudioPath: join(revision, files.speaker), promptAudioPath: join(revision, files.prompt),
       };
       const cfg = this.opts.getConfig();
+      if (cfg.voices.some(conflicts)) throw new Error(conflict);
       const next = [
         ...cfg.voices.filter((v) => !(v.source === 'registry' && v.id === pkg.id)),
         voice,
       ];
       await this.opts.writeConfig({ voices: next });
-      return { ok: true, pkg, voice, message: '已安装音色 "' + pkg.name + '"' };
+      return { ok: true, pkg, voice, voices: next, message: '已安装音色 "' + pkg.name + '"' };
     } catch (e) {
       if (published) rmSync(published, { recursive: true, force: true });
       return { ok: false, message: String((e as Error)?.message ?? e) };
@@ -374,33 +473,83 @@ export class VoiceRegistryManager {
       const dir = this.voiceDir(id);
       if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
     }
-    return { ok: true, message: `已卸载音色 "${voice.name}"` };
+    return { ok: true, voices: next, message: `已卸载音色 "${voice.name}"` };
   }
 
   private async stage(pkg: VoiceRegistryPkg, staging: string, bundled: boolean) {
-    const filename = (part: 'speaker' | 'prompt') => {
-      const extension = extname(new URL(pkg[part]).pathname).toLowerCase();
-      if (!ALLOWED_EXT.includes(extension)) throw new Error(part + ' 后缀不允许: ' + (extension || '(无)'));
-      return part + extension;
-    };
-    const files = { speaker: filename('speaker'), prompt: filename('prompt') };
+    const files = { speaker: 'speaker' + extension(pkg.speaker), prompt: 'prompt' + extension(pkg.prompt) };
     for (const part of ['speaker', 'prompt'] as const) {
       const url = pkg[part];
-      const local = bundled ? resolveBundledFile(url) : null;
-      const injected = this.opts.fetchers?.fetchBinary;
-      const source = local ? createReadStream(local)
-        : injected ? Readable.from([await injected(url)])
-        : await this.remoteStream(url, part + ' 文件', MAX_FILE_BYTES, 60000);
+      // When both roles use the same verified recording, keep two independent
+      // files but do not risk a second network transfer of the same bytes.
+      if (part === 'prompt' && url === pkg.speaker && pkg.sha256.prompt === pkg.sha256.speaker) {
+        await copyFile(join(staging, files.speaker), join(staging, files.prompt));
+        continue;
+      }
+      await this.downloadPart(pkg, part, bundled, join(staging, files[part]));
+    }
+    return files;
+  }
+
+  private async downloadPart(pkg: VoiceRegistryPkg, part: 'speaker' | 'prompt', bundled: boolean,
+    target: string, signal?: AbortSignal) {
+    const url = pkg[part];
+    const audio = this.opts.audio;
+    // The recording approved for preview may still be available. Verify the bytes
+    // again when installing and always write an independent, durable file.
+    const cached = part === 'speaker' && audio?.has(sampleName(pkg)) ? join(audio.directory, sampleName(pkg)) : null;
+    const installed = part === 'speaker' && signal ? this.installedSpeaker(pkg) : null;
+    const local = cached ?? (bundled ? resolveBundledFile(url) : null) ?? installed;
+    const injected = this.opts.fetchers?.fetchBinary;
+    const alternatives = alternateSources(url, bundled);
+    const attempts = local || injected ? 1 : Math.max(2, alternatives.length + 1);
+    for (let i = 0; i < attempts; i++) {
+      signal?.throwIfAborted();
       const hash = createHash('sha256');
-      await pipeline(source, bounded(part + ' 文件', MAX_FILE_BYTES, hash),
-        createWriteStream(join(staging, files[part]), { flags: 'wx' }));
+      // A file switch is allowed only on transport failure. Use a fresh stream
+      // and hash on each attempt, including a timeout after response headers.
+      const address = alternatives[i - 1] ?? url;
+      let receiving = false;
+      try {
+        const source = local ? createReadStream(local)
+          : injected ? Readable.from([await injected(url)])
+          : await this.remoteStream(address, part + ' 文件', MAX_FILE_BYTES,
+            alternatives.length ? 25000 : 60000, signal, alternatives.length ? 1 : 3);
+        receiving = true;
+        await pipeline(source, bounded(part + ' 文件', MAX_FILE_BYTES, hash),
+          createWriteStream(target, { flags: 'wx', mode: 0o600 }), { signal });
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (local || injected || !transportFailure(error)) throw error;
+        // For other catalogs fetchRetry has already handled pre-header retries.
+        if (i + 1 >= attempts || (!alternatives.length && !receiving)) {
+          throw new Error('录音下载失败，请检查网络后重试（' + httpsUrl(address).hostname + '）', { cause: error });
+        }
+        if (receiving) rmSync(target, { force: true });
+        continue;
+      }
       const actual = hash.digest('hex');
       const expected = pkg.sha256[part];
       if (actual !== expected) {
         throw new Error(part + ' sha256 校验失败（期望 ' + expected.slice(0, 12) + '…，实际 ' + actual.slice(0, 12) + '…）');
       }
+      return;
     }
-    return files;
+    throw new Error('录音下载中断');
+  }
+
+  /** After a restart, an installed preset can still play its original recording
+   * offline. Only consider files laid out by this installer and verify the digest
+   * before publishing, even if the preset was edited in the meantime. */
+  private installedSpeaker(pkg: VoiceRegistryPkg): string | null {
+    const cfg = this.opts.getConfig();
+    const preset = cfg.voices.find(v => v.source === 'registry' && v.id === pkg.id);
+    if (!preset?.speakerAudioPath || !cfg.installDir) return null;
+    const path = resolve(preset.speakerAudioPath);
+    const rev = basename(resolve(path, '..'));
+    if (!/^revision-[a-zA-Z0-9_-]+$/.test(rev)
+      || path !== join(this.voiceDir(pkg.id), rev, 'speaker' + extension(pkg.speaker))) return null;
+    try { return lstatSync(path).isFile() ? path : null; } catch { return null; }
   }
 
   /** 安装/删除目录：resolve 后必须仍位于 <installDir>/voices/ 之下。 */

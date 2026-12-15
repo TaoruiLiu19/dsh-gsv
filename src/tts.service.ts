@@ -8,7 +8,7 @@ import { float32ToInt16, wavHeader } from './wav-stream.js';
 import { decodeEdgeNarration, edgeNarrationCuts } from './edge-narration-audio.js';
 import { requireNarrationPreset } from './narration-delivery.js';
 import { hasNarrationSignal, masterNarrationPcm, MAX_NARRATION_PCM_BYTES, shortenGsvPauses } from './narration-pcm.js';
-import { GsvProvider } from './providers/gsv.js';
+import { GsvProvider, gsvReading } from './providers/gsv.js';
 import { EdgeProvider } from './providers/edge.js';
 import { buildWav16, DeepseekProvider, parseWav } from './providers/deepseek.js';
 import { CustomSpeechProvider } from './providers/custom.js';
@@ -129,6 +129,10 @@ export class TTSService {
     return this.gsv;
   }
 
+  prepareLiveEdge(signal: AbortSignal) {
+    this.edge.prepareLive?.(signal);
+  }
+
   listVoices(kind?: ProviderKind): Promise<VoiceInfo[]> {
     return this.provider(kind).listVoices();
   }
@@ -186,11 +190,9 @@ export class TTSService {
     if (kind && kind !== snapshot.provider) config.defaultVoice = config.voiceByProvider?.[kind] ?? '';
     const cleaned = this.prepareText(text, config, limit);
     if (config.provider === 'gsv') {
-      const voiceName = typeof voice === 'string' ? voice : config.defaultVoice;
       const preset = typeof voice === 'object' ? voice
-        : config.voices?.find(entry => entry.name === voiceName)
-          ?? config.voices?.find(entry => entry.name === config.defaultVoice)
-          ?? config.voices?.[0];
+        : typeof voice === 'string' && voice.trim() ? requireNarrationPreset(config, voice, '语音合成')
+        : config.voices?.find(entry => entry.name === config.defaultVoice) ?? config.voices?.[0];
       if (!preset) throw new Error('未指定音色预设');
       return { config, text: cleaned, voice: { ...preset } };
     }
@@ -223,8 +225,7 @@ export class TTSService {
 
   async synthesizeNarrationPart(text: string, voice: string, config: Config, signal: AbortSignal,
     { reuse, masterAudio, opening }: NarrationClipOptions = {}) {
-    // Resolve before prepareJob can apply the ordinary speech fallback or
-    // derive a cache key for another speaker.
+    // Validate the assigned role even if it is empty, before looking up cached audio.
     const selected = config.provider === 'gsv' ? requireNarrationPreset(config, voice) : voice;
     const job = { ...this.prepareJob(text, selected, undefined, MAX_TEXT_LENGTH, config), strictVoice: true,
       masterNarration: masterAudio, openingNarration: opening };
@@ -435,7 +436,7 @@ export class TTSService {
     if (config.provider === 'edge') {
       const operation = AbortSignal.timeout(Math.ceil(config.timeout));
       const combined = signal ? AbortSignal.any([signal, operation]) : operation;
-      const { mp3, cues } = await this.edgeAudio(text, String(voice), combined, job.strictVoice, job.openingNarration);
+      const { mp3, cues } = await this.edgeAudio(text, String(voice), combined, job.strictVoice, job.openingNarration, 4, job.automatic);
       signal.throwIfAborted();
       const saved = this.audioStore.saveRaw(name, mp3);
       this.remember(name, { audioUrl: saved.url, bytes: mp3.length, duration: mp3.length * 8 / 48000, parts: 1, cues });
@@ -465,8 +466,9 @@ export class TTSService {
       try { const stat = statSync(path); return [path, stat.size, stat.mtimeMs]; } catch { return path; }
     };
     const provider = c.provider === 'gsv'
-      // Invalidate earlier narration masters without discarding cloud or regular speech caches.
-      ? [job.masterNarration ? 'pause-3' : 'onset-2', c.apiUrl, c.gsvSpeed, fingerprint(c.gsvModelManifest), typeof job.voice === 'object'
+      // Changes to the managed Mandarin dictionary invalidate cached readings.
+      ? [job.masterNarration ? 'pause-5' : 'onset-4', gsvReading(text, c.lexicon),
+        c.apiUrl, c.gsvSpeed, fingerprint(c.gsvModelManifest), typeof job.voice === 'object'
         ? [fingerprint(job.voice.speakerAudioPath), fingerprint(job.voice.promptAudioPath),
           Object.keys(job.voice.speakerMix ?? {}).map(fingerprint)] : []]
       : c.provider === 'custom'
@@ -757,10 +759,9 @@ export class TTSService {
   }
 
   private async edgeAudio(text: string | (() => string), voice: string, signal: AbortSignal,
-    strictVoice = false, opening = false, attemptBudget = 4): Promise<{ mp3: Buffer; cues: SpeechCue[] }> {
-    const fallback = defaultVoiceFor('edge') || 'zh-CN-XiaoxiaoNeural';
-    const attempts = strictVoice ? Array<string>(attemptBudget).fill(voice)
-      : voice === fallback ? [voice, voice, voice] : [voice, voice, voice, fallback];
+    strictVoice = false, opening = false, attemptBudget = 4, automatic = false): Promise<{ mp3: Buffer; cues: SpeechCue[] }> {
+    // Never cache a fallback speaker under the user's chosen voice ID.
+    const attempts = Array<string>(strictVoice ? attemptBudget : 3).fill(voice);
     let lastError: unknown;
     let rejections = 0;
     let recoverable = strictVoice;
@@ -774,8 +775,8 @@ export class TTSService {
       try {
         const input = typeof text === 'function' ? text() : text;
         // Leave time for a retry even if a single connection stops responding.
-        const timeoutMs = strictVoice ? (input.length <= 120 ? 7500 : 12000) : undefined;
-        for await (const chunk of this.edge.stream(input, id, signal, timeoutMs)) {
+        const timeoutMs = input.length <= 120 ? 7500 : input.length <= 300 || strictVoice ? 12000 : undefined;
+        for await (const chunk of this.edge.stream(input, id, signal, timeoutMs, automatic)) {
           if (chunk.mime === 'audio/mpeg' && chunk.data.length) parts.push(Buffer.from(chunk.data));
           if (chunk.cues) cues.push(...chunk.cues);
         }
@@ -786,7 +787,8 @@ export class TTSService {
       } catch (error) {
         signal.throwIfAborted();
         lastError = error;
-        rateLimited = strictVoice && /\b429\b|rate\s*limit|throttl/iu.test(String(error));
+        rateLimited = /\b429\b|rate\s*limit|throttl/iu.test(String(error));
+        if (rateLimited && !strictVoice) throw new Error('Edge 暂时限流（429），请稍后再试。', { cause: error });
         if (rateLimited) {
           const now = Date.now();
           this.edgeNarrationRetryAt = Math.max(this.edgeNarrationRetryAt, now + 3500 * 2 ** index);

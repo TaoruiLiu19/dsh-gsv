@@ -8,11 +8,13 @@ export const TTS_API_PATH = '/api/dsh-gsv-tts';
 const MAX_FILES = 200;
 export const MAX_AUDIO_BYTES = 256 * 1024 * 1024;
 const TTL_MS = 24 * 60 * 60 * 1000;
-const FILE_RE = /^[A-Za-z0-9_-]+\.(wav|mp3|ogg)$/;
-const PENDING_RE = /^\.[A-Za-z0-9_-]+\.(wav|mp3|ogg)\.[a-f0-9-]+\.tmp$/;
+const FILE_RE = /^[A-Za-z0-9_-]+\.(wav|mp3|ogg|flac|m4a)$/;
+const PENDING_RE = /^\.[A-Za-z0-9_-]+\.(wav|mp3|ogg|flac|m4a)\.[a-f0-9-]+\.tmp$/;
 const BOOK_EXPORT_RE = /^\.book-(?:[a-f0-9]{64}\.m4b|[a-f0-9-]{36}\.(?:ffmeta|pending))$/;
 
 function mimeFor(name: string): string {
+  if (name.endsWith('.flac')) return 'audio/flac';
+  if (name.endsWith('.m4a')) return 'audio/mp4';
   if (name.endsWith('.mp3')) return 'audio/mpeg';
   if (name.endsWith('.ogg')) return 'audio/ogg';
   return 'audio/wav';
@@ -29,6 +31,7 @@ export function serveAudioBytes(request: Request, size: number, mime: string,
   const headers = new Headers({
     'Content-Type': mime,
     'Accept-Ranges': 'bytes',
+    'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'private, no-store',
   });
   if (attachment) headers.set('Content-Disposition', attachment);

@@ -290,12 +290,13 @@ test('不需要改读音的章节即使预设已卸载，也不影响其他章�
   assert.deepEqual(run.requests.slice(2).map(r => [r.text, r.speaker_audio]), [['我之道。', 'private/speaker-2.wav']]);
 });
 
-test('GSV 叙事片段先精确匹配预设，再查缓存；普通朗读保留默认和首个预设回退', async t => {
+test('GSV 叙事片段先精确匹配预设，再查缓存；普通朗读仅在未指定音色时回退', async t => {
   const { cfg, requests, current: { tts } } = await fixture(t);
   const signal = AbortSignal.timeout(10000);
   for (const [preferred, expected] of [['轻声', '轻声'], ['已卸载', '本声'], ['', '本声']]) {
     cfg.defaultVoice = preferred;
-    assert.equal(tts.prepareJob('你好。', '不存在').voice.name, expected);
+    assert.throws(() => tts.prepareJob('你好。', '不存在'), { status: 400 });
+    assert.equal(tts.prepareJob('你好。', '').voice.name, expected);
     assert.equal(tts.prepareJob('你好。').voice.name, expected);
     for (const name of ['不存在', '']) {
       await assert.rejects(tts.synthesizeNarrationPart('你好。', name, cfg, signal,

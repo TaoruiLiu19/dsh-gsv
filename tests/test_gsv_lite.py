@@ -24,7 +24,7 @@ source = Path(__file__).resolve().parents[1] / "scripts" / "dsh_stream_api.py"
 definitions = {
     "monitor_parent_pipe", "file_revision", "prompt_cache_label", "initial_prompt_uncached",
     "ReferenceFeatureStore", "LiteInference", "example_audio",
-    "install_chinese_language_aliases", "retain_reference_encoders", "preload_primary_models", "RuntimeTTS",
+    "mandarin_readings", "prompt_reading_key", "install_mandarin_readings", "install_chinese_language_aliases", "retain_reference_encoders", "preload_primary_models", "RuntimeTTS",
 }
 
 
@@ -46,6 +46,36 @@ exec(compile(runner, str(source), "exec"))
 EXAMPLE_SPEAKER, EXAMPLE_PROMPT = "laffey.mp3", "AnAn.ogg"
 DEFAULT_GPT_CKPT, DEFAULT_SOVITS_PTH = "s1v3.ckpt", "s2Gv2ProPlus.pth"
 logger = logging.getLogger("test_gsv_lite")
+
+
+class TestMandarinReadings(unittest.TestCase):
+    def test_prompt_cache_invalidation_is_limited_to_changed_pronunciations(self):
+        self.assertEqual(prompt_reading_key("你还好吗？"), "你还好吗？")
+        self.assertEqual(prompt_reading_key("还清楚吗？"), "还清楚吗？")
+        text = "请在明天还款。"
+        self.assertEqual(prompt_reading_key(text), (text, (("还款", "huán kuǎn"),)))
+        with patch.dict(globals(), {"mandarin_readings": lambda: {"还款": "other"}}):
+            self.assertNotEqual(prompt_reading_key(text), (text, (("还款", "huán kuǎn"),)))
+
+
+    def test_word_level_readings_preserve_polyphonic_singles_and_tones(self):
+        tokenizer, pinyin = Mock(), Mock()
+        install_mandarin_readings(tokenizer, pinyin)
+        mapping = pinyin.load_phrases_dict.call_args.args[0]
+        added = {call.args[0]: call.kwargs for call in tokenizer.add_word.call_args_list}
+        self.assertEqual(set(mapping), set(added))
+        self.assertFalse(set(mapping).intersection({"还", "数", "行", "重", "一行", "长", "还清", "还给"}))
+        for word, pronunciations in mapping.items():
+            self.assertGreater(len(word), 1)
+            self.assertEqual(len(word), len(pronunciations))
+            self.assertTrue(all(len(p) == 1 and p[0] for p in pronunciations))
+        self.assertEqual(mapping["还款"], [["huán"], ["kuǎn"]])
+        self.assertEqual(mapping["数一数"], [["shǔ"], ["yī"], ["shǔ"]])
+        self.assertEqual(mapping["重试"][0], ["chóng"])
+        self.assertEqual(mapping["长按"][0], ["cháng"])
+        self.assertEqual(mapping["这行代码"][1], ["háng"])
+        self.assertEqual(added["银行行长"]["tag"], "l")
+        self.assertEqual(added["一行行"]["tag"], "m")
 
 
 def request(text="long", speaker="speaker.wav", prompt="prompt.wav", prompt_text="reference", noise=None):
@@ -74,7 +104,7 @@ class StubEngine:
         for index in range(20 if options["text"] == "long" else 1):
             time.sleep(0.02)
             self.generated += 1
-            yield SimpleNamespace(index=index, audio_data=Samples([1]))
+            yield SimpleNamespace(index=index, audio_data=Samples([1] * 20), samplerate=10, subtitles=[])
 
     def infer_short_clause(self, **options):
         yield from self.infer_stream(**options)
@@ -454,6 +484,51 @@ class InferenceTests(unittest.IsolatedAsyncioTestCase):
                 encode.assert_called_once_with(*paths[1:], sovits_model=model)
                 self.assertEqual(engine.spk_audio_cache[paths[0]]["ge"][model], "restored")
 
+    async def test_mandarin_clauses_single_character_and_mixed_input(self):
+        engine = StubEngine()
+        runtime = LiteInference(engine)
+        passage = "重庆的银行行长说，这条路很长，我们可以重新走一遍。"
+        for text in [passage, "好。", "Hello！" + passage]:
+            self.assertTrue([clip async for clip in runtime.stream(request(text=text), "reference")])
+        self.assertEqual(engine.calls[0]["cut_minlen"], 5)
+        self.assertEqual(engine.calls[0]["text_language"], "zh")
+        self.assertEqual(engine.calls[0]["top_k"], 5)
+        self.assertEqual("".join(item["text"] for item in engine.calls[:3]), passage)
+        single, mixed = engine.calls[3:]
+        self.assertTrue(single["whole_audio"])
+        self.assertEqual(single["text"], "好。")
+        self.assertEqual(single["text_language"], "zh")
+        self.assertEqual(single["minimum_tokens"], 20)
+        self.assertNotIn("cut_minlen", mixed)
+        self.assertNotIn("temperature", mixed)
+
+    async def test_only_missing_middle_clause_retries_and_cues_continue(self):
+        engine = StubEngine()
+        runtime = LiteInference(engine)
+        parts = ["重庆的银航航掌说，", "这条路很常，", "我们可以重新走一遍。"]
+        def decode(**options):
+            engine.calls.append(options["text"])
+            n = {2: 4, 4: 200}.get(len(engine.calls), 20)
+            yield SimpleNamespace(audio_data=Samples([1] * n), samplerate=10,
+                                  subtitles=[dict(text=options["text"], start_s=0, end_s=1)])
+        engine.infer_stream = decode
+        clips = [clip async for clip in runtime.stream(request("".join(parts)), "reference")]
+        self.assertEqual(engine.calls, [parts[0], parts[1], parts[1], parts[2], parts[2]])
+        self.assertEqual([clip.audio_len_s for clip in clips], [2, 4, 6])
+        self.assertEqual([clip.subtitles[0]["start_s"] for clip in clips], [0, 2, 4])
+
+    async def test_empty_clause_fails_after_one_retry(self):
+        engine = StubEngine()
+        def silent(**options):
+            engine.calls.append(options["text"])
+            yield SimpleNamespace(audio_data=Samples([0]), samplerate=10)
+        engine.infer_stream = silent
+        runtime = LiteInference(engine)
+        with self.assertRaisesRegex(ValueError, "漏读"):
+            async for _ in runtime.stream(request("路边停了一辆车，车上坐着一只猫。"), "reference"):
+                self.fail("unexpected output")
+        self.assertEqual(len(engine.calls), 2)
+
     async def test_cancel_releases_worker_without_finishing_remaining_chunks(self):
         engine = StubEngine()
         runtime = LiteInference(engine)
@@ -496,8 +571,34 @@ class InferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.calls[0]["stream_mode"], "sentence")
         self.assertFalse(engine.calls[0]["boost_first_chunk"])
 
+    async def test_short_words_stream_first_and_recover_silence_with_the_same_voice(self):
+        for text, spoken in [("雨伞", "雨伞。"), ("是吗？", "是吗？"), ("听到了", "听到了。")]:
+            with self.subTest(text=text):
+                engine = StubEngine()
+                attempts = []
+
+                def infer(**options):
+                    attempts.append(options)
+                    yield SimpleNamespace(index=len(attempts), audio_data=Samples([int(options.get("whole_audio", False))]))
+
+                engine.infer_stream = infer
+                engine.infer_short_clause = infer
+                runtime = LiteInference(engine)
+                req = request(text=text, noise=0.45, speaker="same-voice.wav")
+                self.assertEqual([clip.index async for clip in runtime.stream(req, "reference")], [2])
+                first, recovery = attempts
+                self.assertEqual(first["text"], spoken if len(text) == 2 else text)
+                self.assertEqual(first["stream_mode"], req.stream_mode)
+                if len(text) == 2:
+                    self.assertEqual(first["text_language"], "zh")
+                self.assertEqual(recovery["text"], spoken)
+                self.assertEqual(recovery["minimum_tokens"], 24)
+                self.assertEqual(recovery["spk_audio_path"], "same-voice.wav")
+                self.assertEqual(recovery["noise_scale"], 0.45)
+
     async def test_silent_mandarin_passage_retries_the_same_text_and_voice(self):
-        text = "雨已经停了。灯笼放在门口，林乔接着说："
+        # A single long clause retains the whole-audio recovery path.
+        text = "林乔把门口已经熄灭的灯笼带回了房间。"
         engine = StubEngine()
         whole_calls = []
 

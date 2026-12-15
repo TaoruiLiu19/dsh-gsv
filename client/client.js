@@ -2,7 +2,7 @@
 // - 消息操作区（复制/点赞旁）增加"朗读"按钮：朗读该条助手结果（不含思考），调用宿主 /dsh-gsv-tts/speak
 // - 长回复渐进分段播放：/speak 返回 URL 队列，播放器按 <audio> ended 事件顺序续播，段间 0 静音
 // - 播放控件：暂停 / 继续 / 停止 + 进度显示 + 当前消息高亮（作用于整个队列）
-// - 自动朗读（barge-in）：轮询 /dsh-gsv-tts/autoplay/poll，新回复到来时按 interruptOnNew 打断或跳过
+// - 自动朗读（barge-in）：轮询 /dsh-gsv-tts/autoplay/poll，新回复到来时按 interruptOnNew 打断或排队
 // - 设置 → 插件配置：dsh-gsv-tts 设置卡片（音色、自动朗读、打断开关、API 等，保存后热生效）
 // - 音色试听：每条音色旁“试听”按钮（草稿未保存也能试听）+ “全部试听”批量循环播放
 // - 音色市场：包内离线/远端清单拉取、两阶段确认安装、卸载（安装后可编辑）
@@ -43,51 +43,123 @@ window.__ModuleLoader__.load({
 		// Keep the panel below the desktop caption so its close button never
 		// overlaps the window controls; the frame exposes its top clearance as
 		// --dsh-frame-overlay-top.
-		const studioStyle = "._gs_studio_overlay{position:fixed;top:var(--dsh-frame-overlay-top,0px);right:0;bottom:0;left:0;z-index:1000;display:flex;flex-direction:column;min-height:0;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111);font-family:inherit}._gs_studio_bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));background:var(--dsw-alias-bg-base,#fff)}._gs_studio_bar strong{font-size:13px;font-weight:600}._gs_studio_bar button{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.15));background:transparent;color:inherit;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer}._gs_studio_bar button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05))}._gs_studio_frame{flex:1;width:100%;min-height:0;border:0;background:#fff}body[data-ds-dark-theme] ._gs_studio_frame{background:#171c1d}";
+		const studioStyle = `
+dialog._gs_studio_overlay{position:fixed;box-sizing:border-box;pointer-events:auto;border:0;margin:0;padding:0;width:100%;height:calc(100% - var(--dsh-frame-overlay-top,0px));max-width:none;max-height:none;top:var(--dsh-frame-overlay-top,0px);right:0;bottom:0;left:0;z-index:1000;display:flex;flex-direction:column;min-height:0;background:var(--card);color:var(--ink);font-family:inherit}
+._gs_studio_bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line)}
+._gs_studio_bar strong{font-size:13px;font-weight:600}
+._gs_studio_bar button{border:1px solid var(--line);background:transparent;color:inherit;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer}
+._gs_studio_bar button:hover{color:var(--accent);background:var(--tint)}
+._gs_studio_bar button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+._gs_studio_frame{flex:1;width:100%;min-height:0;border:0;background:var(--soft)}
+`;
 		function StudioOverlay() {
 			const open = useStudioOpen();
 			const frame = react.useRef(null);
+			const dialog = react.useRef(null);
+			const requestClose = () => {
+				const child = frame.current?.contentWindow;
+				if (!child || !frame.current.dataset.ready) { setStudio(false); return; }
+				child.postMessage({ type: "dsh-gsv-request-close" }, "*");
+			};
 			react.useEffect(() => {
 				studioSlot = true;
 				return () => { studioSlot = false; };
 			}, []);
 			react.useEffect(() => {
-				if (!open) return undefined;
-				const onKey = (event) => { if (event.key === "Escape") setStudio(false); };
-				const onMessage = (event) => {
-					if (event.source === frame.current?.contentWindow && event.data?.type === "dsh-gsv-close-studio") setStudio(false);
+				const panel = dialog.current;
+				if (!open || !panel) return undefined;
+				// The settings portal sits above shell.overlay on Desktop. Use the
+				// document top layer so the frame can receive actual pointer input.
+				if (!panel.open) panel.showModal();
+				const cancel = event => { event.preventDefault(); requestClose(); };
+				panel.addEventListener("cancel", cancel);
+				const onKey = (event) => {
+					if (event.key !== "Escape" || event.isComposing || event.repeat || event.defaultPrevented) return;
+					event.preventDefault();
+					event.stopPropagation();
+					requestClose();
 				};
-				window.addEventListener("keydown", onKey);
+				const onMessage = (event) => {
+					if (!frame.current || event.source !== frame.current.contentWindow) return;
+					if (event.data?.type === "dsh-gsv-studio-theme" && typeof event.data.dark === "boolean") {
+						panel.dataset.studioTheme = event.data.dark ? "dark" : "light";
+					}
+					if (event.data?.type === "dsh-gsv-studio-ready") frame.current.dataset.ready = "1";
+					if (event.data?.type === "dsh-gsv-close-studio") setStudio(false);
+				};
+				window.addEventListener("keydown", onKey, true);
 				window.addEventListener("message", onMessage);
 				return () => {
-					window.removeEventListener("keydown", onKey);
+					panel.removeEventListener("cancel", cancel);
+					panel.close();
+					window.removeEventListener("keydown", onKey, true);
 					window.removeEventListener("message", onMessage);
 				};
 			}, [open]);
 			if (!open || !canEmbedStudio()) return null;
-			return jsx.jsxs("div", { className: "_gs_studio_overlay", role: "dialog", "aria-modal": "true", "aria-label": "配音工作台", children: [
+			return jsx.jsxs("dialog", { ref: dialog, className: "_gs_studio_overlay", role: "dialog", "aria-modal": "true", "aria-label": "配音工作台", children: [
 				jsx.jsx("style", { children: studioStyle }),
 				jsx.jsxs("div", { className: "_gs_studio_bar", children: [
 					jsx.jsx("strong", { children: "配音工作台" }),
-					jsx.jsx("button", { type: "button", onClick: () => setStudio(false), children: "关闭 (Esc)" })
+					jsx.jsx("button", { type: "button", onClick: requestClose, children: "关闭 (Esc)" })
 				]}),
 				jsx.jsx("iframe", { ref: frame, className: "_gs_studio_frame", src: "/api/dsh-gsv-tts/narration", title: "配音工作台", allow: "autoplay; clipboard-write" })
 			] });
 		}
 
 		// ─── 样式注入 ───
-		const css = "._gsv_action{width:28px;height:28px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:none;border-radius:28px;justify-content:center;align-items:center;padding:6px;display:inline-flex;font-size:14px}._gsv_action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}._gsv_action:disabled{cursor:default;opacity:.4}._gsv_failure{color:var(--dsw-alias-label-tertiary);font-size:12px;margin-left:6px}._gsv_action_active{color:var(--dsw-alias-brand,#6e56cf)!important;background:var(--dsw-alias-interactive-bg-hover)}._gsv_paused{opacity:.7}._gsv_controls{display:inline-flex;align-items:center;gap:2px}._gsv_progress{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-left:4px;font-variant-numeric:tabular-nums;white-space:nowrap}._gsv_turn_active{outline:1px solid var(--dsw-alias-brand,#6e56cf);outline-offset:2px;border-radius:8px;animation:_gsv_pulse 2s ease-in-out infinite}@keyframes _gsv_pulse{0%,100%{outline-color:var(--dsw-alias-brand,#6e56cf)}50%{outline-color:transparent}}";
+		const css = `
+/* Keep the palette on plugin components so host controls retain their native theme. */
+._gsv_console,._gsv_panel,._gsv_action,._gsv_selection,._gs_studio_overlay{
+  color-scheme:light;--ink:#172943;--muted:#526681;--accent:#265cc4;--on-accent:#fff;--tint:#eaf2ff;--card:#fff;--soft:#f4f7fc;--line:#dbe4f2;
+  --alert:#b23e32;--warn:#92501c;--ocean:#135d94;--mist:#dff2ff;--indigo:#464a9c;--iris:#ebeaff;
+  --panel-shadow:0 12px 44px #112d5626,0 2px 6px #112d5612
+}
+:is(body[data-ds-dark-theme],[data-theme="dark"],.dark) :is(._gsv_console,._gsv_panel,._gsv_action,._gsv_selection,._gs_studio_overlay:not([data-studio-theme=light])),
+._gs_studio_overlay[data-studio-theme=dark]{
+  color-scheme:dark;--ink:#edf4ff;--muted:#a9bdd5;--accent:#9cd6ff;--on-accent:#0e2744;--tint:#1a3656;--card:#182334;--soft:#101926;--line:#34465f;
+  --alert:#ffaca0;--warn:#f1b679;--ocean:#8fddff;--mist:#133c55;--indigo:#c1c3ff;--iris:#30345b;
+  --panel-shadow:0 12px 44px #0005
+}
+._gsv_action{width:28px;height:28px;color:var(--dsw-alias-label-tertiary,var(--muted));cursor:pointer;background:0 0;border:none;border-radius:28px;justify-content:center;align-items:center;padding:0;display:inline-flex;font-size:14px}
+._gsv_action:hover,._gsv_action._gsv_action_active{background:var(--tint);color:var(--accent)}
+._gsv_action:disabled{cursor:default;opacity:.4}
+._gsv_failure{color:var(--dsw-alias-danger,#b54835);font-size:12px;margin-left:6px;max-width:min(320px,55vw);overflow-wrap:anywhere}
+._gsv_selection{position:fixed;z-index:2147483001;display:none;align-items:center;gap:6px;padding:7px 12px;border-radius:10px;background:var(--accent);color:var(--on-accent);border:1px solid #ffffff29;box-shadow:0 6px 22px #112d5636;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit}
+._gsv_action:focus-visible,._gsv_selection:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+._gsv_paused{opacity:.7}._gsv_controls{display:inline-flex;align-items:center;gap:2px}
+._gsv_progress{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-left:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+::highlight(dsh-gsv-sentence){background-color:#508fff38;color:inherit}
+`;
 		const settingsStyle = `
-._gsv_console{--ink:#232b27;--muted:#65716b;--accent:#0d6b61;--line:#e4e6e0;--card:#fff;--soft:#f7f6f2;--tint:#eaf3ef;--warn:#a45a22;--on:#fff;--fill:#0e6f63;--alert:#b54835;color:var(--ink);line-height:1.55;font-size:13px;container-type:inline-size;width:100%;min-width:0;padding:2px 1px 18px;overflow-wrap:anywhere}
-body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7bd9c7;--line:#38413c;--card:#1c211f;--soft:#141917;--tint:#1a3732;--alert:#ff9e88;--warn:#f1b679;--on:#fff;--fill:#0b6f64}
+._gsv_console{color:var(--ink);accent-color:var(--accent);line-height:1.55;font-size:13px;container-type:inline-size;width:100%;min-width:0;padding:2px 1px 18px;overflow-wrap:anywhere}
 ._gsv_console *{box-sizing:border-box}
 ._gsv_console [hidden]{display:none!important}
-._gsv_console ._gs_banner{isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;padding:16px 19px;min-height:94px;margin-bottom:14px;border-radius:17px;color:#fff;background:#111a18 linear-gradient(90deg,#0b1211e6 0%,#13201de0 34%,#17252133 85%);position:relative;overflow:hidden}
-._gs_banner:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#0a1110f2 0%,#11201dcc 36%,#15231f26 86%),url('/api/dsh-gsv-tts/narration/cover.webp') right 53%/cover;transition:transform .3s}
-._gs_banner:hover:before{transform:scale(1.04)}
-._gs_banner b{font-size:19px;letter-spacing:.4px;font-weight:650}
-._gs_banner small{display:block;font-size:12px;color:#d6e2dd;margin-top:3px}
-._gs_banner i{display:grid;place-content:center;flex-shrink:0;width:34px;height:34px;border-radius:50%;background:#0d1816a6;border:1px solid #ffffff66}
+._gsv_console ._gs_extras{margin:16px 0 12px}
+._gsv_console button._gs_studio_link{
+  --song-ink:#172e55;--song-muted:#40587b;--song-line:#d9e5f8;
+  --song-bg:linear-gradient(110deg,#f9fbff,#e7f3ff);--song-art:linear-gradient(90deg,transparent,#2675b879 25%,#2356bb 50%,#1955af 69%,#0876a3 92%,transparent);
+  position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;width:100%;text-align:left;
+  background:var(--song-bg);color:var(--song-ink);border:1px solid var(--song-line);border-radius:13px;padding:15px 18px
+}
+:is(body[data-ds-dark-theme],[data-theme="dark"],.dark) ._gsv_console ._gs_studio_link{
+  --song-ink:#edf5ff;--song-muted:#b8cce4;--song-line:#2d4865;
+  --song-bg:linear-gradient(110deg,#142338,#123451);--song-art:linear-gradient(90deg,transparent,#9ce2ff80 25%,#9ce2ff 48% 92%,transparent)
+}
+._gsv_console button._gs_studio_link:hover:not(:disabled){border-color:var(--accent);background:var(--song-bg)}
+._gs_studio_link b{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:600;line-height:1.4}
+._gs_studio_link small{display:block;font-size:12px;line-height:1.55;color:var(--song-muted);margin-top:5px;text-wrap:balance}
+._gs_studio_link svg{flex:none;color:var(--accent)}
+@media(prefers-reduced-motion:no-preference){
+  ._gsv_console button._gs_studio_link{min-height:116px;padding-right:36%}
+  ._gs_studio_link::after{content:"";position:absolute;z-index:-1;pointer-events:none;right:12px;top:2px;height:calc(100% - 4px);aspect-ratio:2;max-width:52%;
+    background:var(--song-art);mask:url('/api/dsh-gsv-tts/whalesong-ascii.gif') right center/contain no-repeat}
+  @container (max-width:420px){
+    ._gsv_console button._gs_studio_link{min-height:104px;padding:13px 39% 13px 14px}
+    ._gs_studio_link::after{max-width:58%;right:2px}
+    ._gs_studio_link b{font-size:15px}
+  }
+}
 ._gsv_console ._gs_tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line);gap:6px;margin-bottom:14px}
 ._gsv_console button,._gsv_console input,._gsv_console textarea,._gsv_console select{color:inherit;font-size:inherit;font-family:inherit}
 ._gsv_console button,._gsv_console summary{cursor:pointer}
@@ -107,19 +179,19 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7
 ._gsv_console ._gs_between{justify-content:space-between}
 ._gsv_console ._gs_badge{display:inline-flex;align-items:center;gap:4px;background:var(--tint);color:var(--accent);padding:3px 8px;border-radius:20px;font-size:11px;font-weight:550}
 ._gsv_console ._gs_btn{border:1px solid var(--line);font-size:12px;min-height:32px;border-radius:9px;font-weight:550;padding:6px 12px;color:var(--accent);background:var(--card);display:inline-flex;gap:5px;align-items:center;justify-content:center}
-._gsv_console ._gs_primary,._gsv_console ._gs_primary:hover:not(:disabled){color:var(--on);background:var(--fill);border-color:transparent}
-._gsv_console ._gs_primary:hover:not(:disabled){filter:brightness(1.12)}
+._gsv_console ._gs_primary,._gsv_console ._gs_primary:hover:not(:disabled){color:var(--on-accent);background:var(--accent);border-color:transparent}
+._gsv_console ._gs_primary:hover:not(:disabled){filter:brightness(1.06)}
 ._gsv_console ._gs_link{color:var(--accent);font-size:12px;text-decoration:none;font-weight:500}
 ._gsv_console ._gs_modes{display:flex;margin:12px 0 8px;flex-wrap:wrap;gap:3px;border-radius:11px;background:var(--soft);padding:4px}
 ._gsv_console ._gs_modes button{flex:1 1 19%;min-width:max-content;padding:6px 9px;min-height:32px;color:var(--muted);font-weight:550;font-size:12px}
-._gsv_console ._gs_modes button[aria-pressed=true]{color:var(--accent);box-shadow:0 1px 6px #1e2a2410;background:var(--card)}
+._gsv_console ._gs_modes button[aria-pressed=true]{color:var(--accent);box-shadow:0 1px 6px #112d5610;background:var(--card)}
 ._gsv_console :is(input:not([type=checkbox]),textarea,select){min-width:0;max-width:100%;background:var(--soft);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:7px 10px;display:block;color:var(--ink);width:100%}
 ._gsv_console :is(input,textarea)::placeholder{color:var(--muted)}
 ._gsv_console label:has(>input[type=checkbox]){display:flex!important;flex-direction:row-reverse;align-items:center;gap:10px;justify-content:space-between;cursor:pointer;color:var(--ink)!important;min-height:26px;font-size:13px!important}
 ._gsv_console input[type=checkbox]{appearance:none;cursor:pointer;display:block;flex-shrink:0;width:34px;height:20px;border-radius:40px;border:0;background:color-mix(in srgb,var(--muted) 42%,var(--card));position:relative}
-._gsv_console input[type=checkbox]:checked{background:var(--fill)}
+._gsv_console input[type=checkbox]:checked{background:var(--accent)}
 ._gsv_console input[type=checkbox]:before{content:'';position:absolute;left:3px;top:3px;width:14px;height:14px;background:white;border-radius:100%;box-shadow:0 1px 3px #0002;transition:transform .15s}
-._gsv_console input[type=checkbox]:checked:before{transform:translateX(14px)}
+._gsv_console input[type=checkbox]:checked:before{transform:translateX(14px);background:var(--on-accent)}
 ._gsv_console input:disabled{opacity:.48}
 ._gsv_console summary{list-style:none;display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:550}
 ._gsv_console summary::after{content:'';border:solid var(--muted);border-width:0 1.6px 1.6px 0;margin:0 4px 0 auto;width:6px;height:6px;transform:rotate(45deg);flex-shrink:0}
@@ -127,16 +199,30 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7
 ._gsv_console ._gs_preset{border-top:1px solid var(--line);padding:10px 0}
 ._gsv_console ._gs_preset:first-of-type{margin-top:12px}
 ._gsv_console ._gs_avatar{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;font-size:14px;font-weight:600;color:var(--accent);background:var(--tint);border-radius:12px}
-._gsv_console ._gs_preset:nth-of-type(3n+2) ._gs_avatar,._gsv_console ._gs_entry:nth-child(even) ._gs_avatar{color:#3e5d80;background:#e2eaf4}
-._gsv_console ._gs_preset:nth-of-type(3n) ._gs_avatar{color:#8c5335;background:#f7e6da}
-._gsv_console ._gs_save{position:sticky;z-index:2;bottom:0;display:flex;gap:10px;padding:9px;border:1px solid var(--line);background:var(--card);border-radius:12px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 16px #1e2a240c}
+._gsv_console ._gs_preset:nth-of-type(3n+2) ._gs_avatar,._gsv_console ._gs_entry:nth-child(even) ._gs_avatar{color:var(--ocean);background:var(--mist)}
+._gsv_console ._gs_preset:nth-of-type(3n) ._gs_avatar{color:var(--indigo);background:var(--iris)}
+._gsv_console ._gs_save{position:sticky;z-index:2;bottom:0;display:flex;gap:10px;padding:9px;border:1px solid var(--line);background:var(--card);border-radius:12px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 16px #112d560c}
+._gsv_console ._gs_wait{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;margin-top:8px;border-radius:9px;background:var(--soft)}
+._gsv_console ._gs_wait>span:last-child{font-variant-numeric:tabular-nums;color:var(--accent);white-space:nowrap}
+._gsv_console ._gs_audition{margin-top:10px;font-size:12px}
+._gsv_console ._gs_audition summary{white-space:nowrap}
+._gsv_console ._gs_audition small{font-size:12px;font-weight:400;text-overflow:ellipsis;overflow:hidden;max-width:55%;color:var(--muted)}
+._gsv_console ._gs_audition input{margin:9px 0 5px}
+._gsv_console ._gs_audition button[aria-pressed=true]{background:var(--tint)}
 ._gsv_console ._gs_search{flex:1 1 135px;width:auto!important}
 ._gsv_console ._gs_entry{display:flex;align-items:flex-start;gap:12px}
 ._gsv_console ._gs_entry>div{flex:auto;min-width:0}
 ._gsv_console ._gs_entry ._gs_avatar{width:44px;height:48px;flex-basis:44px;position:relative;overflow:hidden}
 ._gs_entry ._gs_avatar:before{content:'';position:absolute;width:70px;height:44px;border-radius:50%;transform:rotate(-25deg);bottom:-26px;background:currentColor;opacity:.12}
+._gsv_console ._gs_entry{overflow-wrap:anywhere}
+._gsv_console ._gs_entry[data-selected=true]{border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
+._gsv_console ._gs_entry ._gs_byline{font-size:12px;color:var(--muted);margin:4px 0 0;line-height:1.5}
+._gsv_console ._gs_entry ._gs_lic{font-size:12px;margin:6px 0 0;color:var(--muted);line-height:1.55}
+._gsv_console ._gs_consent{background:var(--soft);padding:10px 12px;border-radius:10px;margin-top:10px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+._gsv_console ._gs_consent ._gs_row{margin-top:8px}
+._gsv_console ._gs_search:focus-visible,._gsv_console button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 ._gsv_console ._gs_entry footer{border-top:1px solid var(--line);padding-top:9px;margin-top:10px}
-@container (max-width:385px){._gsv_console ._gs_card{padding:12px}._gsv_console ._gs_tabs svg{display:none}._gsv_console ._gs_modes button{flex-basis:43%}._gsv_console ._gs_banner{padding:12px}._gsv_console ._gs_entry{gap:8px}}
+@container (max-width:385px){._gsv_console ._gs_card{padding:12px}._gsv_console ._gs_tabs svg{display:none}._gsv_console ._gs_modes button{flex-basis:43%}._gsv_console ._gs_entry{gap:8px}}
 @media(prefers-reduced-motion:reduce){._gsv_console *{transition:none!important}}
 ._gsv_console ._gw{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;font-size:13px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere;container-type:inline-size}
 ._gsv_console ._gw :is(._gs_hint,._gs_title){margin:0}
@@ -148,7 +234,7 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7
 ._gsv_console ._gw_live::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
 ._gsv_console ._gw_options{display:inline-flex;padding:3px;gap:2px;background:var(--soft);border:1px solid var(--line);border-radius:11px;max-width:100%}
 ._gsv_console ._gw_options button,._gsv_console button._gw_host{border:0;background:none;box-shadow:none;cursor:pointer;color:var(--muted);font:inherit;font-size:12px;line-height:1.5;padding:5px 12px;border-radius:8px}
-._gsv_console ._gw_options button[aria-pressed=true]{background:var(--card);font-weight:600;color:var(--accent);box-shadow:0 1px 4px #1e2a240c;cursor:default}
+._gsv_console ._gw_options button[aria-pressed=true]{background:var(--card);font-weight:600;color:var(--accent);box-shadow:0 1px 4px #112d560c;cursor:default}
 ._gsv_console button._gw_host{padding:4px 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 ._gsv_console ._gw_options button:disabled,._gsv_console button._gw_host:disabled{cursor:default}
 ._gsv_console ._gw_options button:not(:disabled):hover,._gsv_console button._gw_host:not(:disabled):hover{color:var(--accent)}
@@ -195,7 +281,7 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7
 			actionStyle = document.createElement("style");
 			actionStyle.dataset.plugin = "dsh-gsv-tts";
 			actionStyle.dataset.pluginCss = "dsh-gsv-tts/read-button.css";
-			actionStyle.textContent = css + settingsStyle + "::highlight(dsh-gsv-sentence){background-color:var(--dsw-alias-interactive-bg-hover,#eae6ff);color:inherit}";
+			actionStyle.textContent = css + settingsStyle;
 			document.head.appendChild(actionStyle);
 		}
 
@@ -229,6 +315,10 @@ const DEEPSEEK_VOICE_OPTIONS = [
 ];
 
 // 提供方目录兜底（服务端 /provider/catalog 可用时以其为准）：Tab、能力、默认音色都从这里来
+const STARTER_EDGE_VOICES = [
+	{ id:"zh-CN-XiaoxiaoNeural", name:"晓晓" }, { id:"zh-CN-YunxiNeural", name:"云希" },
+	{ id:"zh-CN-XiaoyiNeural", name:"晓伊" }, { id:"en-US-AriaNeural", name:"Aria" }
+];
 const DEFAULT_PROVIDER_CATALOG = [
 	{
 		id: "custom", label: "自定义 TTS", i18nKey: "mode.custom", badge: "cloud", defaultVoice: "af_sarah",
@@ -278,24 +368,69 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"speechBuffering": "正在缓冲音频…",
 			"stop": "停止",
 			"cardTitle": "声音设置",
-			"tab.voice": "声音",
-			"tab.market": "音色市场",
-			"tab.engine": "引擎向导",
+			"tab.reading": "日常朗读",
+			"player.title": "朗读播放器",
+			"player.pause": "暂停",
+			"player.close": "停止并关闭",
+			"player.less": "收起播放器",
+			"player.more": "展开播放器",
+			"player.progress": "当前片段进度",
+			"player.previous": "播放上一句",
+			"player.next": "播放下一句",
+			"player.rate": "播放倍速",
+			"player.volume": "音量",
+			"player.mute": "静音",
+			"player.unmute": "恢复音量",
+			"player.followHelp": "下一次朗读使用逐句播放和文字对齐",
+			"player.follow": "逐句跟读",
+			"player.fullHelp": "生成并播放整段音频",
+			"player.full": "整段",
+			"player.subtitles": "下载当前朗读字幕",
+			"player.downloadHelp": "下载整段音频",
+			"player.download": "下载",
+			"player.fail": "播放失败",
+			"player.generating": "正在生成整段",
+			"player.complete": "朗读完成",
+			"player.denied": "点击播放",
+			"player.paused": "已暂停",
+			"player.wait": "等待下一句",
+			"player.buffering": "正在缓冲",
+			"player.preparing": "正在准备",
+			"player.testing": "音色试听",
+			"player.reading": "正在朗读",
+			"player.badAudio": "音频播放失败，请重新朗读。",
+			"player.empty": "没有可播放的音频。",
+			"player.again": "重新播放",
+			"player.resume": "继续播放",
+			"player.fullFailure": "整段音频生成失败，请稍后重试。",
+			"player.engine": "本地朗读未完成，请在声音设置的引擎管理中检查模型和连接，再试听当前音色。",
+			"player.choose": "朗读选中",
+			"player.opening": "正在获取原音",
+			"player.gsv": "正在合成试听",
+			"player.previewNote": "正在准备 GSV 试听。首次加载模型需要一些时间，可以随时停止。",
+			"player.sourceNote": "正在获取并校验原音，可点停止取消。",
+			"quick.listen": "Edge 需要联网。检查扬声器可直接播放内置录音。",
+			"quick.sample": "离线示例 · 晓晓",
+			"quick.local": "首次合成会按需启动已安装的本地引擎，加载模型需要一些时间。",
+			"quick.noPreset": "还没有本地音色。请到声音中心安装音色，或添加已获授权的参考录音。",
+			"tab.voice": "声音中心",
+			"tab.engine": "引擎管理",
+			"extras": "附加功能",
 			"guide": "使用帮助",
-			"guide.voice": "先选引擎和默认音色，切换会立即生效。自动朗读、词典和参考音频等修改需要保存。",
-			"guide.engine": "本地模式先在引擎向导中检测。引擎装好后，使用有授权的干净音频和对应的逐字稿创建音色，先试听再保存。",
-			"guide.book": "从顶部打开配音工作台，粘贴对白或导入 EPUB。可以先给角色选音色、预听单句，再合成整章。",
-			"market.search": "搜索音色、作者或许可",
+			"guide.voice": "在消息旁点击朗读，或选中文字单独听。要边生成边听，请在日常朗读中开启自动朗读和逐句朗读，再保存。",
+			"guide.engine": "声音中心可以先听原音。要在本机合成，请在引擎管理中检测并安装 GSV，再为本地音色点击合成试听。",
+			"guide.book": "从附加功能打开配音工作台，粘贴对白或导入书稿，按角色配音。",
+			"market.search": "搜索音色、语言或作者",
 			"market.empty": "没有符合条件的音色",
-			"market.caution": "清单标识仅说明来源。试听或安装前，请先核对素材授权。",
-			"market.clean": "请先保存或放弃对音色的修改，再安装或卸载。",
+			"market.caution": "安装后可用 GSV 合成同一句话，和参考录音对比。",
+			"market.clean": "请先保存或放弃对音色和安装目录的修改。",
 			"market.only": "仅已安装",
 			"market.local": "切换至本地 GSV",
 			"title.engine": "语音引擎",
 			"title.voice": "我的音色",
 			"title.play": "朗读偏好",
 			"title.local": "服务地址与模型",
-			"title.hint": "选择引擎与已有音色即时生效",
+			"title.hint": "切换引擎立即生效",
 			"cardDesc": "调整 TTS 音色、自动朗读等设置，保存后即时生效。",
 			"cardLoadFailed": "声音设置加载失败",
 			"cardLoading": "声音设置加载中…",
@@ -327,11 +462,11 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"mode.healthDown": "云端通道暂不可用",
 			"mode.healthBusy": "云端体验通道拥挤，建议切换本地无限引擎",
 			"mode.switchPro": "切换至本地 GSV",
-			"mode.marketGsvOnly": "音色市场（本地克隆素材）仅本地专业模式可用",
+			"mode.marketGsvOnly": "听原音和安装都不会改变当前朗读音色。合成试听需要本地 GSV。",
 			"voice.default": "（跟随默认）",
 			"field.autoPlay": "自动朗读助手回复",
 			"field.interruptOnNew": "新回复打断当前朗读",
-			"field.interruptOnNewHint": "关闭后朗读中遇到新回复会跳过，避免叠音",
+			"field.interruptOnNewHint": "关闭后会先读完当前内容，再读下一条回复。",
 			"field.lexicon": "发音词典",
 			"field.lexiconHint": "# 每行填写 原词=读法\nDSH=DeepSeek\nGSV=G S V",
 			"field.lexiconDesc": "对所有模式生效；英文不区分大小写，长词优先；替换只做一次",
@@ -347,6 +482,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.preview": "试听",
 			"voice.previewAll": "全部试听（循环）",
 			"voice.previewAllSeq": "全部试听",
+			"voice.audition": "GSV 试听文本",
+			"voice.example": "留空时按音色语言问候",
+			"voice.once": "只用于试听，发送到当前 GSV 地址，不保存到设置。",
+			"voice.resetLine": "默认",
+			"voice.mood": "语气",
+			"voice.poly": "多音字",
+			"voice.short": "短答",
 			"voice.previewing": "试听中…",
 			"voice.advanced": "高级参数",
 			"voice.registryEditable": "市场安装的音色可以直接编辑；重新安装该音色会覆盖你的修改",
@@ -360,21 +502,39 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.noiseDefault": "引擎默认",
 			"voice.noiseReset": "重置",
 			"market.title": "音色市场",
-			"market.desc": "从内置或自定义清单选择音色，下载音频需要联网。",
-			"market.website": "在线试听网站",
+			"market.sample": "听原音",
+			"market.render": "合成试听",
+			"market.use": "设为朗读音色",
+			"market.useLocal": "切换到 GSV 并使用",
+			"market.using": "当前音色",
+			"market.confirmSampleTitle": "确认试听这段参考录音？",
+			"market.sampleInfo": "确认后下载到临时缓存，不会安装音色。",
+			"market.confirmSample": "确认试听",
+			"market.busy": "正在处理…",
+			"market.more": "显示更多",
+			"market.cn-changhenge-female": "普通话 · 诗词朗诵",
+			"market.en-hebang": "英语 · 听力对话",
+			"market.cn-yujie": "普通话 · 轻声对话",
+			"market.voice-5cadda94": "普通话 · 角色对白",
+			"market.renamed": "本地名称",
+			"market.unavailable": "同步失败，仍可浏览已加载的音色。",
+			"market.reselect": "这是当前朗读音色。卸载会清除默认选择。",
+			"market.saved": "已安装，可以试试本地合成效果。",
+			"market.removed": "音色已卸载",
+			"market.origin": "录音来源",
+			"market.website": "社区网站",
 			"market.load": "加载市场",
 			"market.loading": "加载中…",
-			"market.refresh": "刷新",
-			"market.sourceBundled": "包内清单",
-			"market.sourceRemote": "远端清单",
-				"market.trusted": "随包审核（免确认）",
-				"market.untrusted": "需确认后安装",
+			"market.refresh": "同步社区",
+			"market.sourceBundled": "内置清单",
+			"market.sourceRemote": "已合并社区清单",
+			"market.trusted": "随包免确认",
+			"market.untrusted": "需确认许可",
 			"market.installed": "已安装",
 			"market.install": "安装",
 			"market.uninstall": "卸载",
 			"market.registryTag": "市场安装",
 			"market.confirmInstallTitle": "确认安装第三方音色？",
-			"market.confirmInstallBody": "请核对来源、作者与许可：",
 			"market.confirm": "确认安装",
 			"market.cancel": "取消",
 			"market.confirmRemoveTitle": "卸载音色？",
@@ -390,7 +550,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineNav": "声音设置",
 			"engineTitle": "语音引擎（GSV-TTS-Lite）",
 			"narrationOpen": "配音工作台",
-			"narrationSummary": "试听《渡口》  ·  多角色配音  ·  导入 EPUB",
+			"narrationSummary": "文本配音、多角色对话与有声书制作",
 			"engineDesc": "选择引擎启动方式。想在开始朗读前加载模型，可以切到常驻。",
 			"engineOn": "启动引擎",
 			"engineOff": "停止引擎",
@@ -405,7 +565,6 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineTrialFailed": "试音失败",
 			"engineModelsMissing": "缺少模型",
 			"engineStopping": "停止中…",
-			"engineNotNeeded": "云端模式无需本地引擎",
 			"engineMode.title": "引擎启动方式",
 			"engineMode.always": "常驻模式（性能优先）",
 			"engineMode.alwaysDesc": "插件加载后自动启动并预热，首次出声较快。常驻约 0.9GB 显存 + 0.5GB 内存。",
@@ -429,24 +588,69 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"speechBuffering": "Buffering audio…",
 			"stop": "Stop",
 			"cardTitle": "Voice Settings",
+			"tab.reading": "Read aloud",
+			"player.title": "Speech player",
+			"player.pause": "Pause",
+			"player.close": "Stop and close",
+			"player.less": "Collapse player",
+			"player.more": "Expand player",
+			"player.progress": "Current clip position",
+			"player.previous": "Previous sentence",
+			"player.next": "Next sentence",
+			"player.rate": "Playback speed",
+			"player.volume": "Volume",
+			"player.mute": "Mute",
+			"player.unmute": "Unmute",
+			"player.followHelp": "Follow the text sentence by sentence on the next read",
+			"player.follow": "Follow",
+			"player.fullHelp": "Generate and play the full recording",
+			"player.full": "Full audio",
+			"player.subtitles": "Download captions",
+			"player.downloadHelp": "Download full audio",
+			"player.download": "Save",
+			"player.fail": "Playback failed",
+			"player.generating": "Generating full audio",
+			"player.complete": "Finished",
+			"player.denied": "Press play",
+			"player.paused": "Paused",
+			"player.wait": "Waiting for text",
+			"player.buffering": "Buffering",
+			"player.preparing": "Preparing",
+			"player.testing": "Voice preview",
+			"player.reading": "Reading",
+			"player.badAudio": "Playback failed. Try reading again.",
+			"player.empty": "No audio to play.",
+			"player.again": "Replay",
+			"player.resume": "Resume",
+			"player.fullFailure": "Could not generate the full recording. Try again later.",
+			"player.engine": "Check the models and connection in Speech Settings and try the current voice again.",
+			"player.choose": "Read selection",
+			"player.opening": "Fetching sample",
+			"player.gsv": "Preparing voice",
+			"player.previewNote": "Preparing GSV audio. Loading models can take a while. Stop at any time.",
+			"player.sourceNote": "Fetching and verifying the recording. Press Stop to cancel.",
+			"quick.listen": "Edge needs internet access. Test your speakers with the bundled clip.",
+			"quick.sample": "Offline sample · Xiaoxiao",
+			"quick.local": "The local engine starts on demand. Loading models may take a moment.",
+			"quick.noPreset": "Open Voices to install a preset or add a recording you have permission to use.",
 			"tab.voice": "Voices",
-			"tab.market": "Market",
-			"tab.engine": "Setup",
+			"tab.engine": "Engines",
+			"extras": "Extras",
 			"guide": "Quick guide",
-			"guide.voice": "Provider and default voice changes apply immediately. Save your changes to automatic reading, dictionary and audio references.",
-			"guide.engine": "Run checks in Setup for local synthesis. Use a clean recording you have permission to use and its exact transcript, then listen before saving.",
-			"guide.book": "Open the studio above and paste a scene or import an EPUB. Choose voices and audition individual lines before rendering.",
-			"market.search": "Search by voice, author or license",
+			"guide.voice": "Use the speaker button or select text to listen. To hear replies as they arrive, enable both automatic and live reading under Read aloud, then save.",
+			"guide.engine": "Listen to original samples under Voices. To synthesize locally, check and install GSV under Engines, then test a preset.",
+			"guide.book": "Open the narration studio under Extras to paste dialogue or import a book and assign voices.",
+			"market.search": "Search voices, languages or authors",
 			"market.empty": "No matching voices",
-			"market.caution": "Source labels identify the catalog. Check usage rights before previewing or installing.",
-			"market.clean": "Save or discard voice edits before installing or removing a voice.",
+			"market.caution": "Samples are original recordings. After installation, compare synthesized voices on the same line.",
+			"market.clean": "Save or discard changes to presets and the install folder first.",
 			"market.only": "Installed only",
 			"market.local": "Switch to local GSV",
 			"title.engine": "Speech provider",
 			"title.voice": "My voices",
 			"title.play": "Reading preferences",
 			"title.local": "Service and models",
-			"title.hint": "Changes to provider and saved voices apply immediately",
+			"title.hint": "Provider changes apply immediately",
 			"cardDesc": "Adjust TTS voices and auto-read; changes apply instantly.",
 			"cardLoadFailed": "Failed to load voice settings",
 			"cardLoading": "Loading voice settings…",
@@ -478,11 +682,11 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"mode.healthDown": "Cloud channel temporarily unavailable",
 			"mode.healthBusy": "Cloud channel is congested; switch to the unlimited local engine",
 			"mode.switchPro": "✨ Unlimited local + cloneable voices → switch with one click",
-			"mode.marketGsvOnly": "Voice market (local clone materials) is only available in Local Pro mode",
+			"mode.marketGsvOnly": "Samples and installs keep your current voice. Synthesis requires GSV.",
 			"voice.default": "(follow default)",
 			"field.autoPlay": "Auto-read assistant replies",
 			"field.interruptOnNew": "New replies interrupt current read",
-			"field.interruptOnNewHint": "When off, new replies are skipped while reading to avoid overlap",
+			"field.interruptOnNewHint": "When off, the next reply waits for the current one to finish.",
 			"field.lexicon": "Pronunciation lexicon",
 			"field.lexiconHint": "# One  from=reading  per line, e.g.`nDSH=DeepSeek`nGSV=G S V",
 			"field.lexiconDesc": "Applies to every mode; ASCII matching ignores case, longest match wins, single pass",
@@ -498,6 +702,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.preview": "Preview",
 			"voice.previewAll": "Preview all (loop)",
 			"voice.previewAllSeq": "Preview all",
+			"voice.audition": "GSV test line",
+			"voice.example": "Leave blank for a greeting in the voice’s language",
+			"voice.once": "Sent only to the configured GSV endpoint for this test. The text is not saved in settings.",
+			"voice.resetLine": "Default",
+			"voice.mood": "Expression",
+			"voice.poly": "Mandarin readings",
+			"voice.short": "Short answer",
 			"voice.previewing": "Previewing…",
 			"voice.advanced": "Advanced",
 			"voice.registryEditable": "Market-installed voices are editable; reinstalling the same voice overwrites your changes",
@@ -511,21 +722,39 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.noiseDefault": "engine default",
 			"voice.noiseReset": "Reset",
 			"market.title": "Voice Market",
-			"market.desc": "Install voices from a manifest (bundled offline / custom remote); third-party sources require confirmation.",
-			"market.website": "Online audition site",
+			"market.sample": "Sample",
+			"market.render": "Test with GSV",
+			"market.use": "Use for reading",
+			"market.useLocal": "Switch to GSV and use",
+			"market.using": "Selected",
+			"market.confirmSampleTitle": "Play this original recording?",
+			"market.sampleInfo": "This downloads a temporary copy without installing the voice.",
+			"market.confirmSample": "Play sample",
+			"market.busy": "Working…",
+			"market.more": "Show more",
+			"market.cn-changhenge-female": "Mandarin · Poetry",
+			"market.en-hebang": "English · Conversation",
+			"market.cn-yujie": "Mandarin · Soft speech",
+			"market.voice-5cadda94": "Mandarin · Character dialogue",
+			"market.renamed": "Saved as",
+			"market.unavailable": "Sync failed. Loaded voices are still available.",
+			"market.reselect": "This is the current reading voice. Removing it clears the selection.",
+			"market.saved": "Installed. Test with GSV or use the voice for reading.",
+			"market.removed": "Voice removed",
+			"market.origin": "Recording source",
+			"market.website": "Community site",
 			"market.load": "Load market",
 			"market.loading": "Loading…",
-			"market.refresh": "Refresh",
-			"market.sourceBundled": "Bundled manifest",
-			"market.sourceRemote": "Remote manifest",
-				"market.trusted": "Bundled, reviewed (no confirmation)",
-				"market.untrusted": "Confirm before installing",
+			"market.refresh": "Sync catalog",
+			"market.sourceBundled": "Built-in catalog",
+			"market.sourceRemote": "Community catalog merged",
+			"market.trusted": "Pre-approved",
+			"market.untrusted": "Check license",
 			"market.installed": "Installed",
 			"market.install": "Install",
 			"market.uninstall": "Uninstall",
 			"market.registryTag": "Market",
 			"market.confirmInstallTitle": "Install third-party voice?",
-			"market.confirmInstallBody": "Review source, author and license:",
 			"market.confirm": "Confirm install",
 			"market.cancel": "Cancel",
 			"market.confirmRemoveTitle": "Uninstall voice?",
@@ -541,7 +770,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineNav": "Voice Settings",
 			"engineTitle": "Speech Engine (GSV-TTS-Lite)",
 			"narrationOpen": "Narration studio",
-			"narrationSummary": "Three-voice sample  ·  Dialogue  ·  EPUB",
+			"narrationSummary": "Narrate text, cast dialogue or create an audiobook",
 			"engineDesc": "Choose how the engine starts. Always-on loads the models before you start reading.",
 			"engineOn": "Start engine",
 			"engineOff": "Stop engine",
@@ -556,7 +785,6 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineTrialFailed": "Trial synthesis failed",
 			"engineModelsMissing": "Missing models",
 			"engineStopping": "Stopping…",
-			"engineNotNeeded": "Local engine is not needed in cloud mode",
 			"engineMode.title": "Engine startup",
 			"engineMode.always": "Always on (performance)",
 			"engineMode.alwaysDesc": "Starts and pre-warms with the plugin; first audio is faster. Holds ~0.9 GB VRAM + 0.5 GB RAM.",
@@ -598,6 +826,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 			} catch { /* keep the original URL */ }
 			return url;
 		}
+		// Electron may report Infinity for completed clips served over dsh-app.
+		// Prefer media metadata, then the measured duration of the saved clip.
+		function clipDuration(audio, segment) {
+			if (!audio) return 0;
+			if (Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+			return !segment?.live && Number.isFinite(segment?.duration) && segment.duration > 0 ? segment.duration : 0;
+		}
 		function updatePlaybackPref(field, value) {
 			playbackPrefs[field] = value;
 			applyPlaybackPrefs(player.audio);
@@ -610,6 +845,12 @@ const DEFAULT_PROVIDER_CATALOG = [
 				'[data-voice-activity="requesting"], [data-voice-activity="recording"], [data-voice-activity="transcribing"]'
 			));
 		}
+		let playerLocale;
+		function playerText(id) {
+			const key = "player." + id;
+			const localized = playerLocale?.(key);
+			return (localized && localized !== key ? localized : zh[key]) || key;
+		}
 		const player = {
 			state: "idle", // idle | loading | playing | paused
 			key: null,     // 当前队列标识：`${sessionId}:${messageId}` 或 `autoplay:${seq}`
@@ -619,6 +860,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 			index: 0,
 			audio: null,
 			error: null,
+			onInterrupt: null,
+			preloaded: null,
+			audible: false,
 			streamingKey: null, // 流式朗读中：队列暂时播空时保持 loading，等下一段到达
 			waitingForSegment: false,
 			buffering: false,
@@ -643,23 +887,52 @@ const DEFAULT_PROVIDER_CATALOG = [
 					const a = player.audio;
 					player.audio = null;
 					a.pause();
-					try { a.src = ""; a.load(); } catch { /* 忽略 */ }
+					try { if (a.removeAttribute) a.removeAttribute("src"); else a.src = ""; a.load(); } catch { /* 忽略 */ }
 				}
 			},
-			stop() {
-					player.streamingKey = null;
+			_clearPreload() {
+				const next = player.preloaded;
+				player.preloaded = null;
+				if (next) {
+					try { next.audio.removeAttribute("src"); next.audio.load(); } catch {}
+				}
+			},
+			_preloadNext() {
+				// A GSV stream ticket is single-use. Retain the exact Audio element
+				// that opened it. Keep just one pending sentence after playback begins.
+				const segment = player.queue[player.index + 1];
+				if (!player.audible || player.state !== "playing" || !segment?.url || (segment.live && !segment.preloadLive)
+					|| player.preloaded?.segment === segment) return;
+				player._clearPreload();
+				const audio = new Audio(localAudioUrl(segment.url));
+				audio.preload = "auto";
+				player.preloaded = { segment, audio };
+			},
+			stop(failure = null) {
+				const interrupt = player.onInterrupt;
+				player.onInterrupt = null;
+				interrupt?.();
+				player._clearPreload();
+				player.audible = false;
+				player.streamingKey = null;
 					player.waitingForSegment = false;
 					player._stopAudio();
 					player.state = "idle";
 					player.key = null;
 					player.queue = [];
 					player.index = 0;
-					player.error = null;
+					player.error = failure;
 					player.backlog = [];
 					player.loop = false;
 					player._emit();
 				},
-				play(key, segments, opts) {
+				prepare(key) {
+				player.stop();
+				player.key = key;
+				player.state = "loading";
+				player._emit();
+			},
+			play(key, segments, opts) {
 					// 打断式播放（barge-in）：停止当前并清空待播队列
 					player.stop();
 					player._start(key, segments, opts);
@@ -690,6 +963,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 					if (player.key === key || player.streamingKey === key) {
 						const startAt = player.queue.length;
 						player.queue.push(...list);
+					player._preloadNext();
 						if (player.state === "loading" && startAt === player.index + 1) {
 							player._playIndex(startAt);
 						} else {
@@ -737,7 +1011,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 						player._start(next.key, next.segments, next.opts);
 					} else {
 						lastCaptions = player.queue.filter(segment => segment.text && segment.duration);
-						player.stop();
+					player.onInterrupt = null; // natural completion, later sentences are still welcome
+						// Keep the error if the next segment failed while this one was playing.
+						player.stop(player.error === "play-denied" ? null : player.error);
 					}
 				},
 			_playIndex(i) {
@@ -750,17 +1026,28 @@ const DEFAULT_PROVIDER_CATALOG = [
 				player.index = i;
 				player.waitingForSegment = false;
 				player.buffering = false;
-				const audio = new Audio(localAudioUrl(seg.url));
+				player.audible = false;
+				const ready = player.preloaded;
+				if (ready?.segment === seg && seg.preloadLive && ready.audio.error) {
+					player.stop();
+					player.error = playerText("engine");
+					player._emit();
+					return;
+				}
+				const reuse = ready?.segment === seg && !ready.audio.error;
+				if (reuse) player.preloaded = null;
+				else player._clearPreload();
+				const audio = reuse ? ready.audio : new Audio(localAudioUrl(seg.url));
 				player.audio = audio;
 				applyPlaybackPrefs(audio);
 				player.state = "playing";
 				player._emit();
 				audio.addEventListener("playing", () => {
 					if (player.audio !== audio) return;
-					if (player.buffering) {
-						player.buffering = false;
-						player._emit();
-					}
+					player.audible = true;
+					player._preloadNext();
+					player.buffering = false;
+					player._emit();
 					const probe = firstAudioProbe;
 					if (!probe || probe.key !== player.key) return;
 					firstAudioProbe = null;
@@ -779,7 +1066,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				audio.addEventListener("error", () => {
 					if (player.audio !== audio) return;
 					player.stop();
-					player.error = "audio-error";
+					player.error = seg.live && seg.provider === "gsv" ? playerText("engine") : "audio-error";
 					player._emit();
 				});
 				audio.addEventListener("timeupdate", () => {
@@ -829,7 +1116,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			},
 			progress() {
 				const cur0 = player.audio;
-				if (cur0 && !isFinite(cur0.duration)) {
+				if (cur0 && !isFinite(cur0.duration) && !clipDuration(cur0, player.queue[player.index])) {
 					// 流式 WAV：总长未知，只报已播时间
 					return { elapsed: cur0.currentTime || 0, total: 0, index: player.index, count: player.queue.length, live: true };
 				}
@@ -839,7 +1126,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				for (const s of player.queue) total += s.duration || 0;
 				const cur = player.audio;
 				if (cur) {
-					const d = isFinite(cur.duration) && cur.duration > 0 ? cur.duration : (player.queue[player.index]?.duration || 0);
+					const d = clipDuration(cur, player.queue[player.index]);
 					if (player.index < player.queue.length) {
 						elapsed += Math.min(cur.currentTime || 0, d);
 						total = total - (player.queue[player.index]?.duration || 0) + d;
@@ -848,6 +1135,29 @@ const DEFAULT_PROVIDER_CATALOG = [
 				return { elapsed, total, index: player.index, count: player.queue.length };
 			}
 		};
+
+		// A batch preview shares the player queue. Don't send more requests
+		// while paused or once the next clip has already been prepared.
+		function waitForPreviewSlot(signal) {
+			signal.throwIfAborted();
+			return new Promise((resolve, reject) => {
+				const cleanup = () => {
+					unsubscribe();
+					signal.removeEventListener("abort", abort);
+				};
+				const abort = () => { cleanup(); reject(signal.reason); };
+				const check = () => {
+					if (player.waitingForSegment || (player.audible && player.state === "playing"
+						&& player.index === player.queue.length - 1)) {
+						cleanup();
+						resolve();
+					}
+				};
+				const unsubscribe = player.subscribe(check);
+				signal.addEventListener("abort", abort, { once:true });
+				check();
+			});
+		}
 
 		// 自动播放解锁：首次用户手势时触碰一次 AudioContext，规避浏览器自动播放策略
 		function installAudioUnlock() {
@@ -955,20 +1265,15 @@ const DEFAULT_PROVIDER_CATALOG = [
 			style.dataset.gsvPanel = "1";
 			style.textContent = `
 ._gsv_panel {
-	--ink:#232b27; --muted:#65716b; --paper:#fff; --well:#f5f5f0; --line:#e4e6e0;
-	--accent:#0d6b61; --on-accent:#fff; --mint:#e5f1ec; --warn:#a94733;
 	--edge:clamp(8px,3vw,20px);
+	--bottom:max(var(--edge),env(safe-area-inset-bottom),var(--composer-gap,0px));
 	display:none; position:fixed; z-index:2147483000;
-	right:max(var(--edge),env(safe-area-inset-right)); bottom:max(var(--edge),env(safe-area-inset-bottom));
+	right:max(var(--edge),env(safe-area-inset-right)); bottom:var(--bottom);
 	width:min(372px,calc(100vw - var(--edge)*2 - env(safe-area-inset-left) - env(safe-area-inset-right)));
-	max-height:calc(100dvh - var(--edge)*2 - env(safe-area-inset-bottom)); overflow:auto; overscroll-behavior:contain;
-	background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:19px; padding:10px 15px;
-	box-shadow:0 12px 44px #1e2a2429,0 2px 6px #1e2a2414; font-weight:500; text-align:left;
-	font-family:inherit; font-size:13px; line-height:1.5; color-scheme:light;
-}
-body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._gsv_panel {
-	color-scheme:dark; --ink:#eef2ef; --muted:#9ba8a1; --paper:#1c211f; --well:#252b27; --line:#36403a;
-	--accent:#7bd9c7; --on-accent:#103e35; --mint:#1b3933; --warn:#ffb4a3; box-shadow:0 12px 44px #0005;
+	max-height:calc(100dvh - var(--edge) - var(--bottom) - env(safe-area-inset-top)); overflow:auto; overscroll-behavior:contain;
+	background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:19px; padding:10px 15px;
+	box-shadow:var(--panel-shadow); font-weight:500; text-align:left;
+	font-family:inherit; font-size:13px; line-height:1.5;
 }
 ._gsv_panel, ._gsv_panel * {box-sizing:border-box}
 ._gsv_panel [hidden] {display:none!important}
@@ -976,19 +1281,19 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 ._gsv_panel :is(button,select,input):focus-visible {outline:2px solid var(--accent); outline-offset:2px}
 ._gsv_panel :disabled {opacity:.38; cursor:default}
 ._gsv_panel :is(button,select) {display:inline-flex; flex:none; align-items:center; justify-content:center; gap:5px; padding:0 7px; white-space:nowrap; min-width:31px; height:32px; border-radius:9px}
-._gsv_panel button:not(:disabled):hover {background:var(--well); color:var(--accent)}
+._gsv_panel button:not(:disabled):hover {background:var(--soft); color:var(--accent)}
 ._gsv_panel button:not(:disabled):active {transform:scale(.96)}
 ._gsv_panel svg {flex:none; pointer-events:none}
 ._gsv_panel_row {display:flex; align-items:center; gap:3px}
 ._gsv_panel_header {margin-right:-5px}
 ._gsv_panel_header button {color:var(--muted)}
-._gsv_panel_header ._gsv_wave {display:flex; color:var(--accent); background:var(--mint); border-radius:9px; padding:5px; margin-right:5px}
+._gsv_panel_header ._gsv_wave {display:flex; color:var(--accent); background:var(--tint); border-radius:9px; padding:5px; margin-right:5px}
 ._gsv_panel_state {font-weight:650; white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
 ._gsv_panel_count, ._gsv_panel_time {font-size:12px; font-variant-numeric:tabular-nums; color:var(--muted); white-space:nowrap; margin-left:4px}
 ._gsv_panel_time {margin-left:auto; padding:0 4px}
-._gsv_caption {position:relative; max-height:6em; overflow:auto; scrollbar-width:thin; overflow-wrap:anywhere; text-wrap:balance; margin:8px 0 2px; padding:8px 11px; border-radius:10px; background:var(--well); color:var(--ink); line-height:1.6; font-size:14px; user-select:text}
-._gsv_caption mark {background:var(--mint); color:var(--accent); border-radius:3px; box-shadow:inset 0 -1px var(--accent)}
-._gsv_panel_error {margin:6px 0; color:var(--warn); overflow-wrap:anywhere; font-size:12px}
+._gsv_caption {position:relative; max-height:6em; overflow:auto; scrollbar-width:thin; overflow-wrap:anywhere; text-wrap:balance; margin:8px 0 2px; padding:8px 11px; border-radius:10px; background:var(--soft); color:var(--ink); line-height:1.6; font-size:14px; user-select:text}
+._gsv_caption mark {background:var(--tint); color:var(--accent); border-radius:3px; box-shadow:inset 0 -1px var(--accent)}
+._gsv_panel_error {margin:6px 0; color:var(--alert); overflow-wrap:anywhere; font-size:12px}
 ._gsv_panel input[type="range"] {min-width:0; height:24px; width:100%; display:block; accent-color:var(--accent)}
 @supports selector(input::-webkit-slider-thumb) {
 	._gsv_panel input[type="range"] {appearance:none}
@@ -998,11 +1303,11 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 ._gsv_transport {padding:1px 0 4px; gap:4px}
 ._gsv_panel ._gsv_toggle {height:40px; width:40px; padding:0; border-radius:50%; background:var(--accent); color:var(--on-accent)}
 ._gsv_panel ._gsv_toggle:not(:disabled):hover {color:var(--on-accent); background:var(--accent); filter:brightness(1.1)}
-._gsv_panel ._gsv_transport select {margin-left:auto; width:68px; background:var(--well); padding:0 5px; font-variant-numeric:tabular-nums}
-._gsv_panel ._gsv_transport select option {background:var(--paper); color:var(--ink)}
+._gsv_panel ._gsv_transport select {margin-left:auto; width:68px; background:var(--soft); padding:0 5px; font-variant-numeric:tabular-nums}
+._gsv_panel ._gsv_transport select option {background:var(--card); color:var(--ink)}
 ._gsv_transport input {max-width:76px; flex:1 1 76px}
 ._gsv_secondary {border-top:1px solid var(--line); padding-top:7px; margin-top:6px; justify-content:space-between; color:var(--muted); font-size:12px}
-._gsv_secondary button[aria-pressed="true"], ._gsv_secondary button[aria-pressed="true"]:hover {color:var(--accent); background:var(--mint)}
+._gsv_secondary button[aria-pressed="true"], ._gsv_secondary button[aria-pressed="true"]:hover {color:var(--accent); background:var(--tint)}
 ._gsv_panel:not([data-compact="yes"]) ._gsv_mini, ._gsv_panel[data-compact="yes"] :is(._gsv_wave,._gsv_caption,._gsv_transport,._gsv_secondary) {display:none}
 ._gsv_panel[data-compact="yes"] {width:min(312px,calc(100vw - var(--edge)*2)); border-radius:16px; padding:9px 12px 4px}
 ._gsv_panel ._gsv_mini {width:32px; height:32px; margin-right:5px}
@@ -1025,6 +1330,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 		}
 
 		const playerIcons = {
+			stop: "M6 6h12v12H6z",
 			wave: "M2 10v4m5-8v12M12 2v20m5-15v10m5-7v4",
 			play: "M6 4.4Q6 3.2 7.1 3.9L20 11.3Q21 12 20 12.7L7.1 20.1Q6 20.8 6 19.6Z",
 			pause: "M6 4h4v16H6zM14 4h4v16h-4z",
@@ -1064,6 +1370,43 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			el.replaceChildren(svg);
 		}
 
+		// Leave the composer and send button accessible as the user types or resizes DSH.
+		function trackComposer(panel) {
+			let composer = null;
+			let mode = "";
+			const place = () => {
+				const target = mode === "chat" ? document.querySelector("[data-composer-card]") : null;
+				if (target !== composer) {
+					if (composer) observer?.unobserve(composer);
+					composer = target;
+					if (composer) observer?.observe(composer);
+				}
+				let gap = 0;
+				if (composer) {
+					const box = composer.getBoundingClientRect();
+					const frame = panel.getBoundingClientRect();
+					const height = window.innerHeight;
+					if (box.height && box.top >= 100 && box.top < height && box.bottom >= height * .5
+						&& frame.left < box.right + 8 && frame.right > box.left - 8) {
+						gap = Math.ceil(height - box.top + 10);
+					}
+				}
+				panel.style.setProperty?.("--composer-gap", gap + "px");
+			};
+			const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+			observer?.observe(panel);
+			window.addEventListener("resize", place);
+			panel.gsvPosition = next => {
+				if (next === mode) return;
+				mode = next;
+				place();
+			};
+			return () => {
+				observer?.disconnect();
+				window.removeEventListener("resize", place);
+			};
+		}
+
 		function ensurePanel() {
 			if (gsvPanel || typeof document === "undefined" || !document.body) return gsvPanel;
 			ensurePanelStyles();
@@ -1082,7 +1425,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			};
 			const el = node("div", "_gsv_panel");
 			el.setAttribute("role", "region");
-			el.setAttribute("aria-label", "朗读播放器");
+			el.setAttribute("aria-label", playerText("title"));
 			const header = node("div", "_gsv_panel_row _gsv_panel_header");
 			const wave = node("span", "_gsv_wave");
 			playerIcon(wave, "wave");
@@ -1099,14 +1442,14 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					player.play("replay:" + Date.now(), segments);
 				}
 			};
-			const mini = button("pause", "暂停", playPause);
+			const mini = button("pause", playerText("pause"), playPause);
 			mini.className = "_gsv_toggle _gsv_mini";
-			const close = button("close", "停止并关闭", stopPlayback);
-			const compact = button("collapse", "收起播放器", () => setCompact(el.dataset.compact !== "yes"));
+			const close = button("close", playerText("close"), stopPlayback);
+			const compact = button("collapse", playerText("less"), () => setCompact(el.dataset.compact !== "yes"));
 			function setCompact(on) {
 				el.dataset.compact = on ? "yes" : "no";
 				compact.setAttribute("aria-expanded", String(!on));
-				playerIcon(compact, on ? "expand" : "collapse", on ? "展开播放器" : "收起播放器");
+				playerIcon(compact, on ? "expand" : "collapse", on ? playerText("more") : playerText("less"));
 			}
 			setCompact(false);
 			el.addEventListener("keydown", e => {
@@ -1123,22 +1466,23 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const range = node("input", "_gsv_range");
 			range.type = "range";
 			range.min = "0"; range.max = "0"; range.step = "0.1"; range.value = "0";
-			range.setAttribute("aria-label", "当前片段进度");
+			range.setAttribute("aria-label", playerText("progress"));
 			range.addEventListener("input", () => {
 				const a = player.audio;
-				if (!a || !isFinite(a.duration) || a.duration <= 0) return;
-				const v = Math.max(0, Math.min(Number(range.value), a.duration - 0.05));
+				const duration = clipDuration(a, player.queue[player.index]);
+				if (!duration) return;
+				const v = Math.max(0, Math.min(Number(range.value), duration - 0.05));
 				try { a.currentTime = v; } catch { /* 浏览器尚未缓存该位置 */ }
 				updatePanel();
 			});
 			const transport = node("div", "_gsv_panel_row _gsv_transport");
-			const previous = button("previous", "播放上一句", () => jumpSentence(-1));
-			const toggle = button("pause", "暂停", playPause);
+			const previous = button("previous", playerText("previous"), () => jumpSentence(-1));
+			const toggle = button("pause", playerText("pause"), playPause);
 			toggle.className = "_gsv_toggle";
-			const next = button("next", "播放下一句", () => jumpSentence(1));
+			const next = button("next", playerText("next"), () => jumpSentence(1));
 			const speed = node("select");
-			speed.setAttribute("aria-label", "播放倍速");
-			speed.title = "播放倍速";
+			speed.setAttribute("aria-label", playerText("rate"));
+			speed.title = playerText("rate");
 			for (const rate of [0.75, 1, 1.25, 1.5, 1.75, 2]) {
 				const option = node("option");
 				option.value = String(rate);
@@ -1150,9 +1494,9 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const volume = node("input");
 			volume.type = "range";
 			volume.min = "0"; volume.max = "1"; volume.step = "0.05";
-			volume.setAttribute("aria-label", "音量");
+			volume.setAttribute("aria-label", playerText("volume"));
 			let lastVolume = playbackPrefs.volume || 1;
-			const mute = button("volume", "静音", () => setVolume(playbackPrefs.volume ? 0 : lastVolume));
+			const mute = button("volume", playerText("mute"), () => setVolume(playbackPrefs.volume ? 0 : lastVolume));
 			function setVolume(value) {
 				if (value > 0) lastVolume = value;
 				if (value !== playbackPrefs.volume) updatePlaybackPref("volume", value);
@@ -1160,22 +1504,22 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				volume.title = Math.round(value * 100) + "%";
 				volume.style.setProperty?.("--fill", volume.title);
 				volume.setAttribute("aria-valuetext", volume.title);
-				playerIcon(mute, value ? "volume" : "muted", value ? "静音" : "恢复音量");
+				playerIcon(mute, value ? "volume" : "muted", value ? playerText("mute") : playerText("unmute"));
 			}
 			setVolume(playbackPrefs.volume);
 			volume.addEventListener("input", () => setVolume(Number(volume.value)));
 			transport.append(previous, toggle, next, speed, mute, volume);
 
 			const actions = node("div", "_gsv_panel_row _gsv_secondary");
-			const follow = button("follow", "下一次朗读使用逐句播放和文字对齐", () => {
+			const follow = button("follow", playerText("followHelp"), () => {
 				updatePlaybackPref("follow", !playbackPrefs.follow);
 				follow.setAttribute("aria-pressed", String(playbackPrefs.follow));
-			}, "逐句跟读");
-			follow.setAttribute("aria-label", "逐句跟读");
+			}, playerText("follow"));
+			follow.setAttribute("aria-label", playerText("follow"));
 			follow.setAttribute("aria-pressed", String(playbackPrefs.follow));
-			const full = button("audio", "生成并播放整段音频", () => { void loadFull(true); }, "整段");
-			const subtitles = button("subtitles", "下载当前朗读字幕", downloadSubtitles, "SRT");
-			const dl = button("download", "下载整段音频", async () => {
+			const full = button("audio", playerText("fullHelp"), () => { void loadFull(true); }, playerText("full"));
+			const subtitles = button("subtitles", playerText("subtitles"), downloadSubtitles, "SRT");
+			const dl = button("download", playerText("downloadHelp"), async () => {
 				const context = fullCtx;
 				if (!fullUrl) await loadFull(false);
 				if (!fullUrl || fullCtx !== context) return;
@@ -1185,13 +1529,15 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				document.body.appendChild(a);
 				a.click();
 				a.remove();
-			}, "下载");
+			}, playerText("download"));
 			actions.append(follow, full, subtitles, dl);
 			el.append(header, caption, error, range, transport, actions);
 			el.gsvControls = { status, count, time, caption, error, range, previous, next, toggle, mini, actions, full, subtitles, dl };
 			document.body.appendChild(el);
 			gsvPanel = el;
-			unsubscribePanel = player.subscribe(updatePanel);
+			const stopTracking = trackComposer(el);
+			const unsubscribe = player.subscribe(updatePanel);
+			unsubscribePanel = () => { unsubscribe(); stopTracking(); };
 			updatePanel();
 			return el;
 		}
@@ -1202,19 +1548,21 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const finished = idle && lastCaptions.length > 0 && !player.error;
 			const active = !idle || finished || Boolean(player.error) || fullBusy || Boolean(fullMessage);
 			gsvPanel.style.display = active ? "block" : "none";
-			if (!active) { globalThis.CSS?.highlights?.delete("dsh-gsv-sentence"); return; }
+			if (!active) { gsvPanel.gsvPosition(""); globalThis.CSS?.highlights?.delete("dsh-gsv-sentence"); return; }
 			const { status, count, time, caption, error, range, previous, next, toggle, mini, actions, full, subtitles, dl } = gsvPanel.gsvControls;
 			const a = player.audio;
-			const dur = a && isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+			const dur = clipDuration(a, player.queue[player.index]);
 			const cur = a ? (a.currentTime || 0) : 0;
 			const paused = player.state === "paused";
 			const preview = /^(preview|cloud|market):/.test(player.key || "");
-			const message = idle && player.error ? "播放失败" : fullBusy ? "正在生成整段" : finished ? "朗读完成"
-				: paused ? (player.error === "play-denied" ? "点击播放" : "已暂停")
-				: player.buffering ? "正在缓冲" : player.waitingForSegment ? "等待下一句"
-				: player.state === "loading" ? "正在准备" : preview ? "音色试听" : idle ? "朗读播放器" : "正在朗读";
+			const preparing = player.key?.startsWith("market:") && !player.key.startsWith("market:test:")
+				? "opening" : /^(market:test:|preview:(?!welcome))/.test(player.key || "") ? "gsv" : "preparing";
+			const message = idle && player.error ? playerText("fail") : fullBusy ? playerText("generating") : finished ? playerText("complete")
+				: paused ? (player.error === "play-denied" ? playerText("denied") : playerText("paused"))
+				: player.waitingForSegment ? playerText("wait") : player.buffering ? playerText("buffering")
+				: player.state === "loading" || (!idle && !player.audible) ? playerText(preparing) : preview ? playerText("testing") : idle ? playerText("title") : playerText("reading");
 			if (status.textContent !== message) status.textContent = message;
-			const failure = idle && player.error ? ({ "audio-error":"音频播放失败，请重新朗读。", empty:"没有可播放的音频。" }[player.error] || player.error) : fullMessage;
+			const failure = idle && player.error ? ({ "audio-error":playerText("badAudio"), empty:playerText("empty") }[player.error] || player.error) : fullMessage;
 			error.hidden = !failure;
 			if (error.textContent !== failure) error.textContent = failure;
 			const total = finished ? lastCaptions.length : player.queue.length;
@@ -1225,7 +1573,8 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			subtitles.disabled = !lastCaptions.length && !player.queue.some(segment => segment.text && segment.duration);
 			renderCaption(caption, player.queue[player.index], cur);
 			range.max = String(dur);
-			range.disabled = !dur || idle || player.waitingForSegment;
+			const canSeek = Number.isFinite(a?.duration) || a?.seekable?.length > 0;
+			range.disabled = !dur || !canSeek || idle || player.waitingForSegment;
 			if (!range.matches?.(":active")) range.value = String(Math.min(cur, dur));
 			range.style.setProperty?.("--fill", (dur ? 100 * Number(range.value) / dur : finished ? 100 : 0) + "%");
 			const stamp = finished ? formatTime(lastCaptions.reduce((sum, seg) => sum + seg.duration, 0))
@@ -1234,9 +1583,10 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			range.setAttribute("aria-valuetext", stamp);
 			for (const b of [toggle, mini]) {
 				b.disabled = !finished && !paused && player.state !== "playing";
-				playerIcon(b, finished ? "repeat" : paused ? "play" : "pause", finished ? "重新播放" : paused ? "继续播放" : "暂停");
+				playerIcon(b, finished ? "repeat" : paused ? "play" : "pause", finished ? playerText("again") : paused ? playerText("resume") : playerText("pause"));
 			}
 			actions.hidden = preview;
+			gsvPanel.gsvPosition(preview ? "preview" : "chat");
 			full.disabled = dl.disabled = fullBusy || !fullCtx;
 		}
 
@@ -1272,9 +1622,14 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			}
 			const highlights = globalThis.CSS?.highlights;
 			highlights?.delete("dsh-gsv-sentence");
-			const turn = text && document.querySelector("._gsv_turn_active");
-			if (!turn || !highlights || typeof Highlight === "undefined") return;
-			const walker = document.createTreeWalker(turn, NodeFilter.SHOW_TEXT);
+			if (!text || !highlights || typeof Highlight === "undefined") return;
+			// The slot lives in the action row. Highlight the corresponding answer text only.
+			const turn = document.querySelector("._gsv_turn_active")?.dataset.turnTail;
+			if (!turn) return;
+			const answers = document.querySelectorAll('[data-chat-flow-kind="assistant-step"][data-chat-turn="' + CSS.escape(turn) + '"]');
+			const answer = Array.from(answers).reverse().find(node => node.textContent.includes(text));
+			if (!answer) return;
+			const walker = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
 			while (walker.nextNode()) {
 				const node = walker.currentNode;
 				const start = node.textContent.indexOf(text);
@@ -1361,7 +1716,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				if (play) startFull(data.duration || 0);
 			} catch (e) {
 				if (!(e && e.name === "AbortError")) {
-					if (fullAbort === ac && fullCtx === context) fullMessage = "整段音频生成失败，请稍后重试。";
+					if (fullAbort === ac && fullCtx === context) fullMessage = playerText("fullFailure");
 					try { console.warn("[dsh-gsv-tts] 整段生成失败:", e); } catch { /* 忽略 */ }
 				}
 			} finally {
@@ -1407,7 +1762,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			signal?.throwIfAborted();
 			if (data.streamUrl) {
 				// 流式 WAV：<audio> 边下边播，首音≈引擎首块
-				player.play(key, [{ url: data.streamUrl, duration: 0, live: true }]);
+				player.play(key, [{ url: data.streamUrl, duration: 0, live: true, provider }]);
 				onStart?.();
 				return;
 			}
@@ -1432,6 +1787,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const ac = new AbortController();
 			activeSpeak = ac;
 			const key = "selection:" + Date.now();
+			player.prepare(key);
 			showPanel({ text });
 			try {
 				const resp = await pluginFetch("api/dsh-gsv-tts/speak", {
@@ -1443,7 +1799,11 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				await playSpeakResponse(resp, key, ac.signal, undefined, startedAt);
 			} catch (e) {
 				if (!(e && e.name === "AbortError")) {
-					try { console.warn("[dsh-gsv-tts] 朗读选中失败:", e); } catch { /* 忽略 */ }
+					if (player.key === key) {
+						player.stop();
+						player.error = String(e?.message || e);
+						player._emit();
+					}
 				}
 			} finally {
 				if (activeSpeak === ac) activeSpeak = null;
@@ -1458,7 +1818,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			if (gsvChip || typeof document === "undefined" || !document.body) return gsvChip;
 			const b = document.createElement("button");
 			b.type = "button";
-			b.style.cssText = "position:fixed;z-index:2147483001;display:none;padding:6px 10px;border-radius:8px;background:var(--dsw-alias-bg-elevated,#1f1f23);color:var(--dsw-alias-label-primary,#eee);border:1px solid var(--dsw-alias-border-secondary,rgba(255,255,255,.18));box-shadow:0 8px 24px rgba(0,0,0,.4);font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit";
+			b.className = "_gsv_selection";
 			b.addEventListener("mousedown", (e) => e.preventDefault());
 			b.addEventListener("click", async () => {
 				const text = gsvChipText;
@@ -1474,7 +1834,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const sel = window.getSelection && window.getSelection();
 			if (!sel || sel.isCollapsed) return null;
 			const text = String(sel.toString() || "").trim();
-			if (text.length < 2 || text.length > 6000) return null;
+			if (!text || text.length > 6000 || (text.length === 1 && !/\p{Script=Han}/u.test(text))) return null;
 			const node = sel.anchorNode;
 			const el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
 			if (!el) return null;
@@ -1489,9 +1849,14 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const b = ensureChip();
 			if (!b) return;
 			gsvChipText = text;
-			b.textContent = "🔊 朗读选中（" + text.length + " 字）";
-			b.style.display = "block";
-			const w = 190, h = 34;
+			const label = playerText("choose");
+			playerIcon(b, "volume", label);
+			const caption = document.createElement("span");
+			caption.textContent = label + " · " + Array.from(text).length;
+			b.querySelector?.("span")?.remove();
+			b.appendChild(caption);
+			b.style.display = "inline-flex";
+			const w = (b.offsetWidth || 180) + 4, h = (b.offsetHeight || 34) + 4;
 			b.style.left = Math.max(4, Math.min(x, (window.innerWidth || 800) - w)) + "px";
 			b.style.top = Math.max(4, Math.min(y, (window.innerHeight || 600) - h)) + "px";
 		}
@@ -1500,7 +1865,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const capture = { capture: true };
 			let timer;
 			const onUp = (e) => {
-				if ((gsvChip && e.target === gsvChip) || gsvPanel?.contains?.(e.target)) return;
+				if ((gsvChip?.contains?.(e.target)) || gsvPanel?.contains?.(e.target)) return;
 				clearTimeout(timer);
 				timer = setTimeout(() => {
 					const info = selectionInfo();
@@ -1510,7 +1875,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					else showChipAt(80, 120, info.text);
 				}, 0);
 			};
-			const onDown = (e) => { if (gsvChip && e.target === gsvChip) return; hideChip(); };
+			const onDown = (e) => { if (gsvChip?.contains?.(e.target)) return; hideChip(); };
 			const onKey = (e) => { if (e.key === "Escape") hideChip(); };
 			document.addEventListener("mouseup", onUp, capture);
 			document.addEventListener("mousedown", onDown, capture);
@@ -1537,6 +1902,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			react.useSyncExternalStore(player.subscribe, player.getSnapshot);
 			const active = player.isActive(key);
 			const paused = active && player.state === "paused";
+			const preparing = active && player.state === "loading";
 			const progress = active ? player.progress() : null;
 			const onRead = react.useCallback(async () => {
 				if (microphoneActive()) return;
@@ -1549,6 +1915,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				}
 				const ac = new AbortController();
 				activeSpeak = ac;
+				player.prepare(key);
 				showPanel({ sessionId, messageId });
 				try {
 					const resp = await pluginFetch("api/dsh-gsv-tts/speak", {
@@ -1559,29 +1926,36 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					});
 					await playSpeakResponse(resp, key, ac.signal, undefined, startedAt);
 				} catch (e) {
-					if (!(e && e.name === "AbortError")) setFailure(String((e && e.message) || e));
+					if (!ac.signal.aborted && player.key === key) {
+						if (player.state === "loading") player.stop();
+						setFailure(String(e?.message || e));
+					}
 				} finally {
 					if (activeSpeak === ac) activeSpeak = null;
 					setBusy(false);
 				}
 			}, [key, sessionId, messageId]);
-			// 高亮正在朗读的那条消息（插槽 DOM 位于带 data-turn-tail 的消息根节点内）
+			// 记录当前回复的轮次。DSH 将正文与操作栏渲染为相邻节点。
 			react.useEffect(() => {
 				if (!active) return;
 				const el = rootRef.current;
 				const turn = el && el.closest("[data-turn-tail]");
 				if (!turn) return;
 				turn.classList.add("_gsv_turn_active");
+				if (gsvPanel) {
+					delete gsvPanel.gsvControls.caption.dataset.cue;
+					updatePanel();
+				}
 				return () => turn.classList.remove("_gsv_turn_active");
 			}, [active]);
-			const progressText = progress
+			const progressText = preparing ? t("player.preparing") : progress
 				? (progress.total > 0
 					? formatTime(progress.elapsed) + " / " + formatTime(progress.total) + (progress.count > 1 ? " · " + (progress.index + 1) + "/" + progress.count : "")
 					: formatTime(progress.elapsed) + (player.buffering ? " · " + t("speechBuffering") : ""))
 				: null;
 			return jsx.jsxs("div", { ref: rootRef, style: { display: "inline-flex", alignItems: "center", gap: 2 }, children: [
 				active ? jsx.jsxs(react.Fragment, { children: [
-					jsx.jsx(primitives.Tooltip, {
+					!preparing && jsx.jsx(primitives.Tooltip, {
 						label: paused ? t("resume") : t("pause"),
 						side: "bottom",
 						children: jsx.jsx("button", {
@@ -1589,7 +1963,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							className: "_gsv_action _gsv_action_active" + (paused ? " _gsv_paused" : ""),
 							"aria-label": paused ? t("resume") : t("pause"),
 							onClick: paused ? () => player.resume() : () => player.pause(),
-							children: paused ? "▶" : "⏸"
+							children: soundIcon(paused ? "play" : "pause", 16)
 						})
 					}),
 					jsx.jsx(primitives.Tooltip, {
@@ -1600,20 +1974,20 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							className: "_gsv_action",
 							"aria-label": t("stop"),
 							onClick: () => stopPlayback(),
-							children: "⏹"
+							children: soundIcon("stop", 16)
 						})
 					}),
 					progressText !== null && jsx.jsx("span", { className: "_gsv_progress", children: progressText })
 				] }) : jsx.jsx(primitives.Tooltip, {
-					label: busy ? t("reading") : t("read"),
+					label: busy ? t("reading") : t("read") + " · DSH GSV",
 					side: "bottom",
 					children: jsx.jsx("button", {
 						type: "button",
 						className: "_gsv_action",
-						"aria-label": t("read"),
+						"aria-label": t("read") + " · DSH GSV",
 						disabled: busy,
 						onClick: onRead,
-						children: busy ? "…" : "🔊"
+						children: busy ? "…" : soundIcon("volume", 16)
 					})
 				}),
 				failure !== null && jsx.jsx("span", { className: "_gsv_failure", role: "status", title: failure, children: failure })
@@ -1648,7 +2022,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				voice: 'M3 10v4M7.5 5v14M12 2v20M16.5 6v12M21 9v6',
 				engine: 'M7 4h10a3 3 0 013 3v10a3 3 0 01-3 3H7a3 3 0 01-3-3V7a3 3 0 013-3M9 9h6v6H9zM9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2M20 9h2m-2 6h2',
 				market: 'M3 10l2-6h14l2 6M3 10a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0M5 13v7h14v-7M10 20v-4h4v4',
-				play: 'M6 4l14 8-14 8z', go: 'M6 18L18 6M6 6h12v12',
+				stop: playerIcons.stop, pause: "M8 5v14M16 5v14", volume: playerIcons.volume, play: 'M6 4l14 8-14 8z', go: 'M6 18L18 6M6 6h12v12',
 				auto: 'M5 17V9a7 7 0 0114 0v8M5 12H3v6h4v-6H5m14 0h2v6h-4v-6h2m0 6q0 4-7 3',
 				book: 'M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14',
 			};
@@ -1665,7 +2039,226 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				return { local, host: url.host };
 			} catch { return null; }
 		}
-		function TtsSettingsCard({ scope, t, view, setView }) {
+		// The built-in list opens without contacting a remote site. A manual sync can
+		// extend it, but a timeout must not clear the voices already on the screen.
+		function useVoiceMarket(view, lifetime, setDraft, t) {
+			const [catalog, setCatalog] = react.useState(null);
+			const [loading, setLoading] = react.useState(false);
+			const [loadError, setLoadError] = react.useState("");
+			const [busy, setBusy] = react.useState(null);
+			const [action, setAction] = react.useState(null);
+			const [notice, setNotice] = react.useState(null);
+			const pending = react.useRef(null);
+			const writing = react.useRef(false);
+			const post = async (path, body, signal) => {
+				const response = await pluginFetch("api/dsh-gsv-tts/registry/" + path, {
+					method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal
+				}, lifetime);
+				const data = await response.json().catch(() => ({}));
+				lifetime?.throwIfAborted();
+				signal?.throwIfAborted();
+				if (!response.ok || data.ok === false) throw new Error(data.message || "HTTP " + response.status);
+				return data;
+			};
+			const load = async bundledOnly => {
+				pending.current?.abort();
+				const ac = new AbortController();
+				pending.current = ac;
+				setLoading(true);
+				setLoadError("");
+				setAction(null);
+				try {
+					const listing = await post("list", { bundledOnly }, ac.signal);
+					if (!Array.isArray(listing.voices)) throw new Error(t("cardLoadFailed"));
+					if (pending.current === ac) setCatalog(listing);
+				} catch (err) {
+					if (!ac.signal.aborted && !lifetime?.aborted) setLoadError(String(err?.message || err));
+				} finally {
+					if (pending.current === ac) {
+						pending.current = null;
+						setLoading(false);
+					}
+				}
+			};
+			react.useEffect(() => {
+				if (view !== "voice") return;
+				setAction(null);
+				if (!catalog) void load(true);
+				return () => pending.current?.abort();
+			}, [view]);
+			const write = async (pkg, kind, options) => {
+				if (writing.current) return;
+				writing.current = true;
+				setBusy(kind + ":" + pkg.id);
+				setNotice(null);
+				try {
+					const result = await post(kind, { id:pkg.id, ...options });
+					if (!result.ok || !Array.isArray(result.voices)) throw new Error(result.message || t("saveRejected"));
+					setAction(null);
+					setDraft(prev => ({ ...prev, voices:result.voices }));
+					setNotice({ id:pkg.id, message:t(kind === "install" ? "market.saved" : "market.removed") });
+				} catch (err) {
+					if (!lifetime?.aborted) setNotice({ id:pkg.id, error:true, message:String(err?.message || err) });
+				} finally {
+					writing.current = false;
+					setBusy(null);
+				}
+			};
+			const remove = (pkg, deleteFiles) => {
+				// An active local test may still be reading the preset files.
+				if (/^(market:|preview:)/.test(player.key || "")) stopPlayback();
+				return write(pkg, "remove", { deleteFiles });
+			};
+			return { catalog, load, loading, loadError, busy, action, setAction, notice, setNotice, remove,
+				install:(pkg, confirm) => write(pkg, "install", { revision:pkg.revision, confirm }) };
+		}
+
+		function marketNotice(market, id) {
+			const note = market.notice;
+			if (!note || note.id !== id) return null;
+			return jsx.jsx("p", { className:"_gs_hint", role:note.error ? "alert" : "status",
+				style:{ color:note.error ? "var(--alert)" : "var(--accent)" }, children:note.message });
+		}
+
+		function marketRemovePrompt(t, market, preset, locked, slot, selected) {
+			const action = market.action;
+			if (!preset || action?.kind !== "remove" || action.id !== preset.id || action.slot !== slot) return null;
+			return jsx.jsxs("div", { className:"_gs_consent", role:"group", "aria-label":t("market.confirmRemoveTitle"), children:[
+				jsx.jsx("b",{ children:t("market.confirmRemoveTitle") + " " + preset.name }),
+				jsx.jsx("div",{className:"_gs_hint",children:t("market.confirmRemoveBody")}),
+				selected && jsx.jsx("div",{className:"_gs_hint",children:t("market.reselect")}),
+				jsx.jsxs("div",{className:"_gs_row",children:[
+					jsx.jsx("button",{type:"button",className:"_gs_btn",disabled:locked,onClick:()=>market.remove(preset,false),children:t("market.removeKeep")}),
+					jsx.jsx("button",{type:"button",className:"_gs_btn",style:{color:"var(--alert)"},disabled:locked,onClick:()=>market.remove(preset,true),children:t("market.removeDelete")}),
+					jsx.jsx("button",{type:"button",className:"_gs_link",disabled:!!market.busy,onClick:()=>market.setAction(null),children:t("market.cancel")})
+				]})
+			]});
+		}
+
+		function PreviewWait({ original = false }) {
+			const [elapsed, setElapsed] = react.useState(0);
+			react.useEffect(() => {
+				const start = performance.now();
+				const timer = setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 1000);
+				return () => clearInterval(timer);
+			}, []);
+			return jsx.jsxs("div",{className:"_gs_hint _gs_wait",children:[
+				jsx.jsx("span",{role:"status",children:playerText(original ? "sourceNote" : "previewNote")}),
+				jsx.jsx("span",{"aria-hidden":true,children:formatTime(elapsed)})
+			]});
+		}
+
+		function VoiceMarket({ t, market, presets, provider, current, locked, changed, switchProvider, changeVoice,
+			canSwitch, preview, previewError, localRequest }) {
+			const [query, setQuery] = react.useState("");
+			const [installedOnly, setInstalledOnly] = react.useState(false);
+			const [limit, setLimit] = react.useState(12);
+			const { catalog, busy, loading, action, setAction } = market;
+			const installed = new Map(presets.filter(v => v.source === "registry" && v.id).map(v => [v.id, v]));
+			const styles = ["cn-changhenge-female", "en-hebang", "cn-yujie", "voice-5cadda94"];
+			const styleLabel = pkg => styles.includes(pkg.id) ? t("market." + pkg.id)
+				: typeof pkg.language === "string" ? pkg.language : "";
+			const match = query.trim().toLowerCase();
+			const voices = (catalog?.voices || []).filter(pkg => (!installedOnly || installed.has(pkg.id))
+				&& [pkg.name, pkg.license, pkg.author, pkg.id, installed.get(pkg.id)?.name, styleLabel(pkg)]
+					.join(" ").toLowerCase().includes(match));
+			const row = pkg => {
+				const preset = installed.get(pkg.id);
+				const selected = !!preset && provider === "gsv" && current === preset.name;
+				const originalKey = "market:" + pkg.id;
+				const testKey = "market:test:" + pkg.id;
+				const playing = player.isActive(originalKey);
+				const testing = player.isActive(testKey);
+				const active = action?.id === pkg.id && action.slot === "market" ? action.kind : null;
+				const consent = active === "install" || active === "sample";
+				const previewFailed = previewError && [originalKey, testKey].includes(previewError.key);
+				const start = kind => {
+					setAction(null);
+					market.setNotice(null);
+					if (kind === "install") return market.install(pkg, !pkg.trusted);
+					return preview(originalKey, [{path:"registry/sample", body:{id:pkg.id, revision:pkg.revision, confirm:!pkg.trusted}}]);
+				};
+				const choose = kind => {
+					if (kind === "sample" && playing) return stopPlayback();
+					if (pkg.trusted && kind !== "remove") return start(kind);
+					market.setNotice(null);
+					setAction(active === kind ? null : { kind, id:pkg.id, slot:"market" });
+				};
+				const use = () => {
+					setAction(null);
+					market.setNotice(null);
+					void changeVoice("gsv", preset.name, message => market.setNotice({id:pkg.id,error:true,message}));
+				};
+				const origin = url => { try { return new URL(url).hostname; } catch { return "—"; } };
+				return jsx.jsxs("section",{className:"_gs_card _gs_entry","data-voice-id":pkg.id,"data-selected":selected,children:[
+					jsx.jsx("span",{className:"_gs_avatar","aria-hidden":true,children:soundIcon("voice",24)}),
+					jsx.jsxs("div",{children:[
+						jsx.jsxs("div",{className:"_gs_row",children:[
+							jsx.jsx("b",{className:"_gs_title",children:pkg.name}),
+							preset && jsx.jsx("span",{className:"_gs_badge",children:t(selected?"market.using":"market.installed")})
+						]}),
+						jsx.jsx("div",{className:"_gs_byline",children:[styleLabel(pkg),pkg.author].filter(Boolean).join(" · ")}),
+						preset && preset.name!==pkg.name && jsx.jsx("div",{className:"_gs_hint",children:t("market.renamed")+" · "+preset.name}),
+						jsx.jsx("p",{className:"_gs_lic",children:t(pkg.trusted?"market.trusted":"market.untrusted")+" · "+pkg.license}),
+						jsx.jsxs("footer",{className:"_gs_row",children:[
+							jsx.jsxs("button",{type:"button",className:"_gs_btn",disabled:!!busy&&!playing,
+								onClick:()=>choose("sample"),children:[soundIcon(playing?"stop":"play",13),t(playing?"stop":"market.sample")]}),
+							preset && jsx.jsxs("button",{type:"button",className:"_gs_btn",disabled:!!busy&&!testing,
+								onClick:()=>{ setAction(null); return preview(testKey,[localRequest(preset)]); },
+								children:[soundIcon(testing?"stop":"voice",13),t(testing?"stop":"market.render")]}),
+							preset && !selected && jsx.jsx("button",{type:"button",className:"_gs_btn _gs_primary",
+								onClick:use,disabled:locked,children:t(provider==="gsv"?"market.use":"market.useLocal")}),
+							jsx.jsx("button",{type:"button",className:preset?"_gs_link":"_gs_btn _gs_primary",style:{marginLeft:"auto"},
+								onClick:()=>choose(preset?"remove":"install"),disabled:locked||loading,
+								children:t(busy?.endsWith(":"+pkg.id)?"market.busy":preset?"market.uninstall":"market.install")})
+						]}),
+						(playing || testing) && player.state==="loading" && jsx.jsx(PreviewWait,{original:playing},player.key),
+						consent && jsx.jsxs("div",{className:"_gs_consent",role:"group","aria-label":t("market.caution"),children:[
+							jsx.jsx("b",{children:t(active==="sample"?"market.confirmSampleTitle":"market.confirmInstallTitle")}),
+							jsx.jsx("div",{className:"_gs_hint",children:t("market.origin")+" · "+[...new Set([...(active==="install"?[pkg.speaker,pkg.prompt]:[pkg.speaker]).map(origin),...(pkg.mirrors||[])])].join(" · ")}),
+							active==="sample" && jsx.jsx("div",{className:"_gs_hint",children:t("market.sampleInfo")}),
+							jsx.jsxs("div",{className:"_gs_row",children:[
+								jsx.jsx("button",{type:"button",className:"_gs_btn _gs_primary",disabled:!!busy||(active==="install"&&locked),onClick:()=>start(active),
+									children:t(active==="install"?"market.confirm":"market.confirmSample")}),
+								jsx.jsx("button",{type:"button",className:"_gs_link",disabled:!!busy,onClick:()=>setAction(null),children:t("market.cancel")})
+							]})
+						]}),
+						marketRemovePrompt(t,market,preset,locked,"market",selected),
+						previewFailed && jsx.jsx("p",{className:"_gs_hint",role:"alert",style:{color:"var(--alert)"},children:previewError.message}),
+						marketNotice(market,pkg.id)
+					]})
+				]},pkg.id);
+			};
+			return jsx.jsxs(react.Fragment,{children:[
+				jsx.jsxs("section",{className:"_gs_card",children:[
+					jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
+						jsx.jsxs("div",{className:"_gs_title",children:[soundIcon("market"),t("market.title")]}),
+						jsx.jsx("a",{className:"_gs_link",href:"https://taoruiliu19.github.io/gsv-market/",target:"_blank",rel:"noopener noreferrer",children:t("market.website")+" ↗"})
+					]}),
+					jsx.jsx("p",{className:"_gs_hint",children:t(provider==="gsv"?"market.caution":"mode.marketGsvOnly")}),
+					provider!=="gsv" && jsx.jsx("button",{className:"_gs_link",type:"button",disabled:!canSwitch||!!busy,onClick:()=>switchProvider("gsv"),children:t("market.local")}),
+					catalog && jsx.jsxs("div",{className:"_gs_row",style:{marginTop:10},children:[
+						jsx.jsx("input",{type:"search",className:"_gs_search",value:query,"aria-label":t("market.search"),placeholder:t("market.search"),
+							onChange:e=>{setQuery(e.target.value);setLimit(12);setAction(null);}}),
+						jsx.jsx("button",{type:"button",className:"_gs_btn","aria-pressed":installedOnly,style:installedOnly?{background:"var(--tint)"}:undefined,
+							onClick:()=>{setInstalledOnly(!installedOnly);setLimit(12);setAction(null);},children:t("market.only")})
+					]}),
+					jsx.jsxs("div",{className:"_gs_row _gs_between",style:{marginTop:5},children:[
+						catalog && jsx.jsx("div",{className:"_gs_hint",children:t(catalog.source==="bundled"?"market.sourceBundled":"market.sourceRemote")+" · v"+catalog.version+" · "+voices.length+" / "+catalog.voices.length}),
+						jsx.jsx("button",{className:"_gs_link",type:"button",disabled:loading||!!busy,
+							onClick:()=>market.load(!catalog),children:t(loading?"market.loading":catalog?"market.refresh":"market.load")})
+					]}),
+					market.loadError && jsx.jsx("p",{role:"alert",className:"_gs_hint",children:(catalog?t("market.unavailable")+" ":"")+market.loadError}),
+					changed && jsx.jsx("p",{className:"_gs_hint",role:"alert",children:t("market.clean")}),
+					market.notice && !voices.slice(0,limit).some(v=>v.id===market.notice.id) && marketNotice(market,market.notice.id)
+				]}),
+				catalog && !voices.length && jsx.jsx("div",{className:"_gs_card",role:"status",children:t("market.empty")}),
+				voices.slice(0,limit).map(row),
+				voices.length>limit && jsx.jsx("button",{className:"_gs_btn",type:"button",style:{marginBottom:12},onClick:()=>setLimit(n=>n+12),children:t("market.more")})
+			]});
+		}
+
+		function TtsSettingsCard({ scope, t, view, setView, children }) {
 			const lifetime = lifecycle?.signal;
 			const settingsFetch = (url, options) => pluginFetch(url, options, lifetime);
 			// 防御：settings 作用域异常（如服务端命名空间未注册）时显示错误而非整段空白
@@ -1694,24 +2287,17 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const [error, setError] = react.useState(null);
 			const [speechMetrics, setSpeechMetrics] = react.useState(null);
 			const [modelIntegrity, setModelIntegrity] = react.useState(null);
-			const [previewBusy, setPreviewBusy] = react.useState(null); // 单条:索引 | 批量:"all" | null
+			const previewTask = react.useRef(null);
 			const [previewError, setPreviewError] = react.useState(null);
+			const [testLine, setTestLine] = react.useState("");
 			// 每个音色行内「高级参数」的展开状态与融合输入的草稿
 			const [advancedOpen, setAdvancedOpen] = react.useState(null);
 			const [mixDraft, setMixDraft] = react.useState(null); // { index, text } | null
-			// ─── 音色市场状态：必须在下方提前 return 之前声明（hook 数量跨渲染一致，否则 React #310） ───
-			const [query,setQuery] = react.useState("");
-			const [installedOnly,setInstalledOnly] = react.useState(false);
-			const [market, setMarket] = react.useState(null); // { source, trusted, version, voices }
-			const [marketLoading, setMarketLoading] = react.useState(false);
-			const [marketBusy, setMarketBusy] = react.useState(null); // 'install:<id>' | 'remove:<id>' | null
-			const [marketError, setMarketError] = react.useState(null);
-			const [confirmInstall, setConfirmInstall] = react.useState(null); // { pkg }
-			const [confirmRemove, setConfirmRemove] = react.useState(null); // { id, name }
+			const market = useVoiceMarket(view, lifetime, setDraft, t);
+			const marketBusy = market.busy;
 			// ─── 4.0.0 简单模式状态（同样必须在提前 return 之前声明） ───
 			const [edgeVoices, setEdgeVoices] = react.useState([]);
 			const [providerHealth, setProviderHealth] = react.useState(null); // { available, rateLimited?, message? } | null
-			const [cloudBusy, setCloudBusy] = react.useState(null); // 'one' | 'all' | null
 			// 提供方目录：模式 Tab / 字段 / 能力由服务端 /provider/catalog 决定，客户端不再硬编码分支
 			const [providerCatalog, setProviderCatalog] = react.useState(DEFAULT_PROVIDER_CATALOG);
 			react.useEffect(() => {
@@ -1738,22 +2324,34 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					return next;
 				});
 			}, [valueJson]);
-			// provider 判定：迁移写回完成前默认按 gsv 展示（服务端已写回后快照即含 provider）
-			const provider = draft && providerCatalog.some((p) => p.id === draft.provider)
-				? draft.provider
-				: (providerCatalog.some((p) => p.id === 'gsv') ? 'gsv' : (providerCatalog[0] ? providerCatalog[0].id : 'gsv'));
+			// Match server migration even while the first settings write is pending.
+			const provider = draft && providerCatalog.some(p => p.id === draft.provider)
+				? draft.provider : draft?.voices?.length ? "gsv" : "edge";
+			const stopPreview = () => {
+				const task = previewTask.current;
+				if (!task) return;
+				previewTask.current = null;
+				task.cancel();
+				// A response can be fully downloaded while its audio is still playing.
+				// Never interrupt an unrelated reply started since the last test.
+				if (player.onInterrupt === task.cancel && player.key === task.key) stopPlayback();
+			};
+			react.useEffect(() => {
+				setPreviewError(null);
+				return stopPreview;
+			}, [provider, view]);
 			// 目录驱动：能力决定显示哪些字段，而不是枚举 provider 名
 			const descriptor = providerCatalog.find((p) => p.id === provider) || DEFAULT_PROVIDER_CATALOG.find((p) => p.id === 'gsv') || DEFAULT_PROVIDER_CATALOG[0];
 			const caps = descriptor.capabilities;
-			const cloudVoices = provider === "deepseek" ? DEEPSEEK_VOICE_OPTIONS : provider === "edge" ? edgeVoices : [];
+			const cloudVoices = provider === "deepseek" ? DEEPSEEK_VOICE_OPTIONS : provider === "edge" ? (edgeVoices.length ? edgeVoices : STARTER_EDGE_VOICES) : [];
 			// Edge 音色按需加载。DeepSeek 使用固定的内置列表。
 			react.useEffect(() => {
-				if (draft === null || !caps.network) return;
+				if (draft === null || !caps.network || (provider !== "edge" && view !== "engine")) return;
 				let alive = true;
 				setProviderHealth(null);
 				let loadedVoices = edgeVoices.length > 0;
 				const load = async () => {
-					if (provider === 'edge' && !loadedVoices) {
+					if (provider === 'edge' && !loadedVoices && view !== "engine") {
 						try {
 							const vr = await settingsFetch("api/dsh-gsv-tts/provider/voices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider }) });
 							const vd = await vr.json().catch(() => ({}));
@@ -1764,6 +2362,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						} catch { /* 忽略 */ }
 					}
 					try {
+						if (view !== "engine") return;
 						const hr = await settingsFetch("api/dsh-gsv-tts/provider/health", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider }) });
 						const hd = await hr.json().catch(() => ({}));
 						if (alive) setProviderHealth({ available: !!hd.available, rateLimited: !!hd.rateLimited, message: hd.message || null });
@@ -1774,7 +2373,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				load();
 				const timer = setInterval(load, 60000); // 每分钟轻量刷新一次（服务端退避缓存）
 				return onDeactivate(() => { alive = false; clearInterval(timer); }, lifetime);
-			}, [provider, draft === null ? 0 : 1, provider === 'deepseek' ? String((draft && draft.deepseekApiKey) || '') : '']);
+			}, [provider, view === 'engine', draft === null ? 0 : 1, provider === 'deepseek' ? String((draft && draft.deepseekApiKey) || '') : '']);
 			const persistVoice = async (kind, voice) => {
 				const resp = await settingsFetch("api/dsh-gsv-tts/settings/voice", {
 					method: "POST", headers: { "Content-Type": "application/json" },
@@ -1785,9 +2384,10 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				if (!resp.ok) throw new Error(selection.message || t("saveRejected"));
 				setDraft(current => ({ ...current, ...selection }));
 			};
-			const changeVoice = async (kind, voice) => {
+			const changeVoice = async (kind, voice, onError = setError) => {
 				if (voiceWrite.current) return;
 				voiceWrite.current = true;
+				stopPreview();
 				setChangingVoice(true);
 				setError(null);
 				try {
@@ -1796,7 +2396,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						void settingsFetch("api/dsh-gsv-tts/engine/start", { method: "POST" }).catch(() => {});
 					}
 				} catch (error) {
-					setError(String(error?.message || error));
+					onError(String(error?.message || error));
 				} finally {
 					voiceWrite.current = false;
 					setChangingVoice(false);
@@ -1805,60 +2405,82 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const switchProvider = kind => {
 				if (kind !== provider) void changeVoice(kind);
 			};
-			// ─── 云端音色试听：单条（当前选中）+ 全部（串行合成→排队播放，防限流） ───
-			const cloudPreview = async (voiceId) => {
-				if (!voiceId) return;
-				const key = "cloud:" + voiceId;
-				if (player.isActive(key)) { player.stop(); return; }
-				setCloudBusy("one");
+			// 串行试听，最多只多准备一个文件。换音色、停止、切走设置页均中断旧任务。
+			const preview = async (key, requests, loop = false) => {
+				if (player.isActive(key)) { stopPlayback(); return; }
+				if (microphoneActive() || !requests.length) return;
+				activeSpeak?.abort();
+				const ac = new AbortController();
+				activeSpeak = ac;
+				const task = { key, cancel:() => ac.abort() };
+				previewTask.current = task;
+				const signal = ac.signal;
 				setPreviewError(null);
+				player.prepare(key);
+				showPanel(null);
+				player.onInterrupt = task.cancel;
+				player.beginStream(key);
+				const failures = [];
+				let started = false;
 				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/provider/preview", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ voice: voiceId, provider })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok || !data.audioUrl) throw new Error(data.message || "no audio");
-					if (!lifetime?.aborted) player.play(key, [{ url: data.audioUrl, duration: data.audioLen || 0 }]);
-				} catch (e) {
-					setPreviewError(String((e && e.message) || e));
-				} finally {
-					setCloudBusy(null);
-				}
-			};
-			const cloudPreviewAll = async () => {
-				if (player.isActive("cloud:all")) { player.stop(); return; }
-				const voices = cloudVoices || [];
-				if (voices.length === 0) return;
-				setCloudBusy("all");
-				setPreviewError(null);
-				try {
-					let first = true;
-					const errs = [];
-					for (const v of voices) {
-						if (lifetime?.aborted) return;
+					for (const req of requests) {
+						signal.throwIfAborted();
+						if (started) await waitForPreviewSlot(signal);
+						signal.throwIfAborted();
+						if (player.key !== key) return;
 						try {
-							const resp = await settingsFetch("api/dsh-gsv-tts/provider/preview", {
-								method: "POST",
-								headers: { "Content-Type": "application/json" },
-								body: JSON.stringify({ voice: v.id, provider })
-							});
-							const data = await resp.json().catch(() => ({}));
-							if (!resp.ok || !data.audioUrl) { errs.push(data.message || ("HTTP " + resp.status)); continue; }
-							if (lifetime?.aborted) return;
-							const seg = [{ url: data.audioUrl, duration: data.audioLen || 0 }];
-							if (first) { player.play("cloud:all", seg); first = false; }
-							else { player.enqueue("cloud:all", seg); }
+							let url = req.url, duration = 0;
+							if (!url) {
+								const resp = await settingsFetch("api/dsh-gsv-tts/" + req.path, {
+									method:"POST", headers:{ "Content-Type":"application/json" },
+									body:JSON.stringify(req.body), signal
+								});
+								const data = await resp.json().catch(() => ({}));
+								if (!resp.ok || !data.audioUrl) throw new Error(data.message || "HTTP " + resp.status);
+								url = data.audioUrl;
+								duration = data.audioLen || 0;
+							}
+							signal.throwIfAborted();
+							if (player.key !== key || microphoneActive()) return;
+							if (started) player.push(key, [{ url, duration }]);
+							else player._start(key, [{ url, duration }], { loop });
+							started = true;
 						} catch (e) {
-							errs.push(String((e && e.message) || e));
+							signal.throwIfAborted();
+							failures.push(String(e?.message || e));
+							if (failures.length >= 2 && !started) break;
 						}
 					}
-					if (errs.length) setPreviewError(errs.join("；"));
+					if (failures.length) setPreviewError({ key, message:[...new Set(failures)].join(" · ") });
+				} catch (e) {
+					if (!signal.aborted) setPreviewError({ key, message:String(e?.message || e) });
 				} finally {
-					setCloudBusy(null);
+					if (activeSpeak === ac) activeSpeak = null;
+					// An earlier request can finish after stop → replay with the same key.
+					if (previewTask.current === task) {
+						if (player.key === key && (!started || signal.aborted)) {
+							previewTask.current = null;
+							player.stop();
+						} else player.endStream(key);
+					}
 				}
 			};
+			const cloudRequest = id => ({ path:"provider/preview", body:{ voice:id, provider } });
+			const cloudPreview = id => preview("cloud:" + id, [cloudRequest(id)]);
+			const cloudPreviewAll = () => preview("cloud:all", cloudVoices.map(v => cloudRequest(v.id)));
+			const localRequest = v => ({ path:"preview", body:{
+				sample:view === "voice" ? testLine.trim() : "",
+				language:v.source === "registry" && v.id === "en-hebang" ? "en" : "zh",
+				voice:{
+				name:v.name, speakerAudioPath:v.speakerAudioPath, promptAudioPath:v.promptAudioPath,
+				promptText:v.promptText, speakerMix:v.speakerMix, noiseScale:v.noiseScale ?? undefined
+			} } });
+			const previewKey = (i, name) => "preview:" + i + ":" + (name || "");
+			const previewOne = i => {
+				const v = draft.voices?.[i];
+				if (v) return preview(previewKey(i, v.name), [localRequest(v)]);
+			};
+			const previewAll = () => preview("preview:all", (draft.voices || []).map(localRequest), true);
 			const dirty = draft !== null && JSON.stringify(draft) !== valueJson;
 			if (draft === null) return null;
 			if (snapshot && snapshot.error) {
@@ -1914,145 +2536,11 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				setAdvancedOpen(i);
 				setMixDraft({ index: i, text: formatMix(voice) });
 			};
-			// ─── 音色试听（未保存的草稿音色也可直接试听） ───
-			const previewKey = (i, name) => "preview:" + i + ":" + (name || "");
-			const previewOne = async (i) => {
-				const v = (draft.voices || [])[i];
-				if (!v) return;
-				const key = previewKey(i, v.name);
-				if (player.isActive(key)) { player.stop(); return; }
-				setPreviewBusy(i);
-				setPreviewError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/preview", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ voice: { name: v.name ?? "", speakerAudioPath: v.speakerAudioPath ?? "", promptAudioPath: v.promptAudioPath ?? "", promptText: v.promptText ?? "" } })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok) throw new Error(data.message || ("HTTP " + resp.status));
-					if (!data.audioUrl) throw new Error("no audio");
-					if (!lifetime?.aborted) player.play(key, [{ url: data.audioUrl, duration: data.audioLen || 0 }]);
-				} catch (e) {
-					setPreviewError(String((e && e.message) || e));
-				} finally {
-					setPreviewBusy(null);
-				}
-			};
-			const previewAll = async () => {
-				if (player.isActive("preview:all")) { player.stop(); return; }
-				const voices = draft.voices || [];
-				if (voices.length === 0) return;
-				setPreviewBusy("all");
-				setPreviewError(null);
-				try {
-					const results = await Promise.all(voices.map(async (v) => {
-						try {
-							const resp = await settingsFetch("api/dsh-gsv-tts/preview", {
-								method: "POST",
-								headers: { "Content-Type": "application/json" },
-								body: JSON.stringify({ voice: { name: v.name ?? "", speakerAudioPath: v.speakerAudioPath ?? "", promptAudioPath: v.promptAudioPath ?? "", promptText: v.promptText ?? "" } })
-							});
-							const data = await resp.json().catch(() => ({}));
-							if (!resp.ok || !data.audioUrl) return { error: data.message || ("HTTP " + resp.status) };
-							return { url: data.audioUrl, duration: data.audioLen || 0 };
-						} catch (e) {
-							return { error: String((e && e.message) || e) };
-						}
-					}));
-					const ok = results.filter((r) => r.url);
-					const errs = results.filter((r) => r.error);
-					if (!lifetime?.aborted && ok.length > 0) player.play("preview:all", ok, { loop: true });
-					if (errs.length > 0) setPreviewError(errs.map((r) => r.error).join("；"));
-				} finally {
-					setPreviewBusy(null);
-				}
-			};
 			const batchActive = player.isActive("preview:all");
 			const batchProgress = batchActive ? player.progress() : null;
 			const batchProgressText = batchProgress
 				? formatTime(batchProgress.elapsed) + " / " + formatTime(batchProgress.total) + " · " + (batchProgress.index + 1) + "/" + batchProgress.count + " 🔁"
 				: null;
-			// ─── 音色市场（注册表：拉取 / 两阶段安装 / 卸载确认） ───
-			const marketLoad = async () => {
-				setMarketLoading(true);
-				setMarketError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/registry/list", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({})
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok || data.ok === false) throw new Error(data.message || ("HTTP " + resp.status));
-					setMarket(data);
-				} catch (e) {
-					setMarketError(String((e && e.message) || e));
-				} finally {
-					setMarketLoading(false);
-				}
-			};
-			const marketPreview = async (pkg) => {
-				if (player.isActive("market:" + pkg.id)) { player.stop(); return; }
-				setMarketBusy("preview:"+pkg.id);
-				setMarketError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/preview", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ voice: { name: pkg.name, speakerAudioPath: pkg.speaker, promptAudioPath: pkg.prompt, promptText: pkg.promptText } })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok || !data.audioUrl) throw new Error(data.message || "no audio");
-					if (!lifetime?.aborted) player.play("market:" + pkg.id, [{ url: data.audioUrl, duration: data.audioLen || 0 }]);
-				} catch (e) {
-					setMarketError(String((e && e.message) || e));
-				} finally { setMarketBusy(null); }
-			};
-			const marketInstall = async (pkg, confirm) => {
-				setMarketBusy("install:" + pkg.id);
-				setMarketError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/registry/install", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ id: pkg.id, confirm: confirm === true })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok) throw new Error(data.message || ("HTTP " + resp.status));
-					if (data.ok) {
-						setConfirmInstall(null);
-						await marketLoad();
-					} else if (data.needsConfirm) {
-						setConfirmInstall(pkg);
-					} else {
-						throw new Error(data.message || "安装失败");
-					}
-				} catch (e) {
-					setMarketError(String((e && e.message) || e));
-				} finally {
-					setMarketBusy(null);
-				}
-			};
-			const marketRemoveById = async (id, deleteFiles) => {
-				setMarketBusy("remove:" + id);
-				setMarketError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/registry/remove", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ id, deleteFiles })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok || !data.ok) throw new Error(data.message || ("HTTP " + resp.status));
-					setConfirmRemove(null);
-					await marketLoad();
-				} catch (e) {
-					setMarketError(String((e && e.message) || e));
-				} finally {
-					setMarketBusy(null);
-				}
-			};
 			const save = async () => {
 				setSaving(true);
 				setError(null);
@@ -2085,39 +2573,173 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			};
 			const selectedIndex = voiceOptions.findIndex(item => item.id === effectiveVoice);
 			const changedVoices = JSON.stringify(draft.voices || []) !== JSON.stringify(value.voices || []);
-			const listings = (market?.voices || []).filter(pkg => (!installedOnly || pkg.installed)
-				&& [pkg.name,pkg.license,pkg.author,pkg.id].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+			const marketChanged = changedVoices || draft.installDir !== value.installDir;
+			const marketLocked = !writable || !!marketBusy || marketChanged || saving || changingVoice;
 			const inputStyle = {};
 			const labelStyle = { display:"block", color:"var(--muted)", fontSize:12, margin:"10px 0 4px" };
 			const linkBtn = { color:"var(--accent)",fontSize:12,fontWeight:550 };
 			const dangerBtn = { color:"var(--alert)",fontSize:12 };
-			const primaryBtn = { background:"var(--fill)",color:"white",fontSize:12,padding:"6px 10px" };
 			const heading = (icon,title) => jsx.jsxs("div",{className:"_gs_title",children:[soundIcon(icon),t(title)]});
 			return jsx.jsxs("div",{children:[
 				!writable && jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 6 }, children: t("readOnly") }),
-									confirmInstall !== null && jsx.jsx("div", { style: { border: "1px solid var(--dsw-alias-warning,#f5a524)", borderRadius: 8, padding: 8, marginTop: 8 }, children: [
-						jsx.jsx("div", { style: { fontWeight: 600, fontSize: 13, color: "var(--dsw-alias-label-primary)" }, children: t("market.confirmInstallTitle") }),
-						jsx.jsx("div", { style: { color: "var(--dsw-alias-label-secondary)", fontSize: 12, marginTop: 4 }, children: t("market.confirmInstallBody") }),
-						jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: confirmInstall.name + " · " + (confirmInstall.author || "—") + " · " + confirmInstall.license }),
-						jsx.jsxs("div", { style: { display: "flex", gap: 10, marginTop: 8 }, children: [
-							jsx.jsx("button", { type: "button", disabled: !writable || !!marketBusy || changedVoices, onClick: () => marketInstall(confirmInstall, true), style: primaryBtn, children: t("market.confirm") }),
-							jsx.jsx("button", { type: "button", onClick: () => setConfirmInstall(null), style: linkBtn, children: t("market.cancel") })
-						] })
-					] }),
-					confirmRemove !== null && jsx.jsx("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: 8, padding: 8, marginTop: 8 }, children: [
-						jsx.jsx("div", { style: { fontWeight: 600, fontSize: 13, color: "var(--dsw-alias-label-primary)" }, children: t("market.confirmRemoveTitle") + " " + confirmRemove.name }),
-						jsx.jsx("div", { style: { color: "var(--dsw-alias-label-secondary)", fontSize: 12, marginTop: 4 }, children: t("market.confirmRemoveBody") }),
-						jsx.jsxs("div", { style: { display: "flex", gap: 10, marginTop: 8 }, children: [
-							jsx.jsx("button", { type: "button", disabled: !writable || !!marketBusy || changedVoices, onClick: () => marketRemoveById(confirmRemove.id, true), style: primaryBtn, children: t("market.removeDelete") }),
-							jsx.jsx("button", { type: "button", disabled: !writable || !!marketBusy || changedVoices, onClick: () => marketRemoveById(confirmRemove.id, false), style: linkBtn, children: t("market.removeKeep") }),
-							jsx.jsx("button", { type: "button", onClick: () => setConfirmRemove(null), style: linkBtn, children: t("market.cancel") })
-						] })
-					] }),
-					marketError !== null && jsx.jsx("div", { style: { color: "var(--dsw-alias-danger, #e5484d)", fontSize: 12, marginTop: 6 }, children: marketError }),
+				(view === "reading" || view === "voice") && jsx.jsxs("section",{className:"_gs_card",children:[
+					jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
+						heading("voice","currentVoice"),
+						jsx.jsxs("button",{type:"button",className:"_gs_link",onClick:()=>setView("engine"),
+							children:[descriptor.i18nKey ? t(descriptor.i18nKey) : descriptor.label," · ",t("tab.engine")," →"]})
+					]}),
+						jsx.jsx("label",{htmlFor:"_gs_default",style:labelStyle,children:caps.voiceSource !== "presets" ? t("field.cloudVoice") : t("field.defaultVoice")}),
+						jsx.jsxs("div",{className:"_gs_row",children:[
+				voiceOptions.length > 0
+					? jsx.jsx("select", { id:"_gs_default", style:{flex:"1 1 135px",width:"auto"}, disabled: !writable || changingVoice || saving, value: effectiveVoice, onChange: (e) => {
+						const voice = e.target.value;
+						if (provider === "gsv" && !(value.voices || []).some(preset => preset.name === voice)) patchField("defaultVoice", voice);
+						else void changeVoice(provider, voice);
+					}, children: [
+						...voiceOptions.map((o) => jsx.jsx("option", { key: o.id, value: o.id, children: o.label }))
+					] })
+					: jsx.jsx("input", { id:"_gs_default", style:{flex:"1 1 135px",width:"auto"}, disabled: !writable, value: draft.defaultVoice ?? "", placeholder: t("field.defaultVoiceHint"), onChange: (e) => patchField("defaultVoice", e.target.value) }),
+							caps.voiceSource === "presets" && selectedIndex>=0 && jsx.jsxs("button",{
+								type:"button",className:"_gs_btn _gs_primary _gs_preview",onClick:()=>previewOne(selectedIndex),
+								children:[soundIcon(player.isActive(previewKey(selectedIndex,effectiveVoice))?"stop":"play",15),player.isActive(previewKey(selectedIndex,effectiveVoice))?t("stop"):t("voice.preview")]
+							}),
+							caps.voiceSource === "presets" && selectedIndex<0 && view === "reading" && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:()=>setView("voice"),children:t("tab.voice")}),
+							caps.voiceSource !== "presets" && jsx.jsxs("button",{
+								type:"button",className:"_gs_btn _gs_primary _gs_preview",disabled:!effectiveVoice,onClick:()=>cloudPreview(effectiveVoice),
+								children:[soundIcon(player.isActive("cloud:"+effectiveVoice)?"stop":"play",15),player.isActive("cloud:"+effectiveVoice)?t("stop"):t("voice.preview")]
+							})
+						]}),
+						provider === "edge" && view === "reading" && jsx.jsxs("div",{className:"_gs_row _gs_between",style:{marginTop:8},children:[
+							jsx.jsx("span",{className:"_gs_hint",children:t("quick.listen")}),
+							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>preview("preview:welcome",[{url:"/api/dsh-gsv-tts/welcome.mp3"}]),children:t(player.isActive("preview:welcome")?"stop":"quick.sample")})
+						]}),
+						provider === "gsv" && player.state==="loading" && player.key?.startsWith("preview:")
+							? jsx.jsx(PreviewWait,{},player.key)
+							: provider === "gsv" && view === "reading" && jsx.jsx("div",{className:"_gs_hint",
+							children:t(selectedIndex<0?"quick.noPreset":"quick.local")}),
+						view==="voice" && cloudVoices.length>1 && jsx.jsx("button",{type:"button",onClick:cloudPreviewAll,style:linkBtn,
+							children:player.isActive("cloud:all")?t("stop"):t("voice.previewAllSeq")}),
+						view==="voice" && draft.voices?.length>0 && jsx.jsxs("details",{className:"_gs_audition",children:[
+							jsx.jsxs("summary",{children:[t("voice.audition"),testLine.trim() && jsx.jsx("small",{children:testLine.trim()})]}),
+							jsx.jsx("input",{type:"text","aria-label":t("voice.audition"),maxLength:120,placeholder:t("voice.example"),
+								value:testLine,onChange:e=>{stopPreview();setTestLine(e.target.value);}}),
+							jsx.jsxs("div",{className:"_gs_row",children:[
+								...[[t("voice.resetLine"),""],[t("voice.mood"),"真的吗？太好了！我还以为你不会来了呢。"],
+									[t("voice.poly"),"重庆的银行行长说，这条路很长，我们可以重新走一遍。"],
+									[t("voice.short"),"好。"],["English","Hi, welcome back. How was your day?"]].map(([label,line])=>
+									jsx.jsx("button",{type:"button",className:"_gs_link","aria-pressed":testLine===line,
+										onClick:()=>{stopPreview();setTestLine(line);},children:label},label))
+							]}),
+							jsx.jsx("div",{className:"_gs_hint",children:t("voice.once")})
+						]}),
+						previewError && !previewError.key.startsWith("market:") && jsx.jsxs("div",{role:"alert",style:dangerBtn,children:[
+							previewError.message,
+							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>setView("engine"),children:t("tab.engine")+" →"})
+						]})
+					]}),
+				view === "reading" && jsx.jsxs(react.Fragment,{children:[
+					jsx.jsxs("section",{className:"_gs_card",children:[
+						heading("auto","title.play"),
+				jsx.jsx("label", { style: { ...labelStyle, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }, children: jsx.jsxs(react.Fragment, { children: [
+					jsx.jsx("input", { type: "checkbox", disabled: !writable, checked: !!draft.autoPlay, onChange: (e) => patchField("autoPlay", e.target.checked) }),
+					t("field.autoPlay")
+				] }) }),
+				jsx.jsxs("label", { style: labelStyle, children: [
+					jsx.jsx("input", { type: "checkbox", disabled: !writable || !draft.autoPlay, checked: !!draft.liveReply,
+						onChange: e => patchField("liveReply", e.target.checked) }), t("field.liveReply")
+				] }),
+				provider === "deepseek" && jsx.jsxs("label", { style: labelStyle, children: [
+					t("field.deepseekBudget"), jsx.jsx("input", { type: "number", min: 0, step: 1, style: inputStyle,
+						disabled: !writable, value: draft.deepseekAutoCharsPerDay ?? "",
+						onChange: e => patchField("deepseekAutoCharsPerDay", e.target.value === "" ? null : Number(e.target.value)) })
+				] }),
+				jsx.jsx("label", { style: { ...labelStyle, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }, children: jsx.jsxs(react.Fragment, { children: [
+					jsx.jsx("input", { type: "checkbox", disabled: !writable, checked: draft.interruptOnNew !== false, onChange: (e) => patchField("interruptOnNew", e.target.checked) }),
+					t("field.interruptOnNew")
+				] }) }),
+				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: t("field.interruptOnNewHint") }),
+					]}),
+					jsx.jsxs("details",{className:"_gs_card",children:[
+						jsx.jsx("summary",{children:t("field.usage")}),
+				jsx.jsx("button", { type: "button", style: linkBtn, onClick: async () => {
+					try { setSpeechMetrics(await (await settingsFetch("api/dsh-gsv-tts/metrics")).json()); }
+					catch (error) { setSpeechMetrics({ message: String(error) }); }
+				}, children: t("field.usage") }),
+				speechMetrics && jsx.jsx("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12 }, children:
+					speechMetrics.message || [
+						speechMetrics.day + " · DeepSeek: " + speechMetrics.deepseekCharacters + " (" +
+							speechMetrics.deepseekAutomaticCharacters + " auto)",
+						...(speechMetrics.providers || []).map(metric => metric.provider +
+							" · first P50/P95: " + (metric.firstAudioP50 ?? "—") + "/" + (metric.firstAudioP95 ?? "—") +
+							" ms · cancel P95: " + (metric.cancelP95 ?? "—") + " ms · cache: " + metric.cacheHits +
+							" · cancelled: " + (metric.cancellationRate == null ? "—" : Math.round(metric.cancellationRate * 100) + "%") +
+							" · errors: " + metric.failed)
+					].join("\n")
+				}),
+					]})
+				]}),
 				view === "voice" && jsx.jsxs(react.Fragment,{children:[
+					caps.voiceSource === "presets" && jsx.jsxs("section",{className:"_gs_card","aria-busy":!!marketBusy,inert:marketBusy ? true : undefined,children:[
+						heading("voice","title.voice"),
+						jsx.jsx("span",{className:"_gs_hint",children:t("field.voices")}),
+					(draft.voices || []).map((v, i) => {
+						const isReg = v.source === "registry"; // 市场安装来源（可编辑，卸载走市场）
+							return jsx.jsxs("details",{className:"_gs_preset",children:[
+								jsx.jsxs("summary",{children:[
+									jsx.jsx("span",{className:"_gs_avatar","aria-hidden":true,children:Array.from(v.name||"+")[0]}),
+									v.name || t("voice.name"),
+									v.name && v.name===effectiveVoice && jsx.jsx("span",{className:"_gs_badge",children:t("field.defaultVoice")})
+								]}),
+								jsx.jsxs("label",{style:labelStyle,children:[t("voice.name"),jsx.jsx("input", { style: inputStyle, disabled: !writable, value: v.name ?? "", placeholder: t("voice.name"), onChange: (e) => patchVoice(i, "name", e.target.value) })]}),
+								jsx.jsxs("label",{style:labelStyle,children:[t("voice.speaker"),jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.speakerAudioPath ?? "", placeholder: t("voice.speaker"), onChange: (e) => patchVoice(i, "speakerAudioPath", e.target.value) })]}),
+								jsx.jsxs("label",{style:labelStyle,children:[t("voice.prompt"),jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.promptAudioPath ?? "", placeholder: t("voice.prompt"), onChange: (e) => patchVoice(i, "promptAudioPath", e.target.value) })]}),
+								jsx.jsxs("label",{style:labelStyle,children:[t("voice.promptText"),jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.promptText ?? "", placeholder: t("voice.promptText"), onChange: (e) => patchVoice(i, "promptText", e.target.value) })]}),
+							jsx.jsx("div", { style: { display: "flex", flexWrap:"wrap", gap: 10, marginTop: 6, alignItems: "center" }, children: [
+								jsx.jsx("button", { type: "button", onClick: () => previewOne(i), style: linkBtn, children: (player.isActive(previewKey(i, v.name)) ? t("stop") : t("voice.preview")) }),
+								jsx.jsx("button", { type: "button", disabled: !writable, onClick: () => toggleAdvanced(i), style: linkBtn, children: advancedOpen === i ? t("voice.advancedHide") : t("voice.advanced") }),
+								isReg ? jsx.jsxs(react.Fragment, { children: [
+									jsx.jsx("span", { style: { color: "var(--muted)", fontSize: 12 }, children: t("market.registryTag") }),
+									writable && jsx.jsx("button", { type: "button", disabled: marketLocked, onClick: () => market.setAction({kind:"remove",id:v.id,slot:"preset"}), style: dangerBtn, children: marketBusy === "remove:" + v.id ? "…" : t("market.uninstall") })
+								] }) : (writable && jsx.jsx("button", { type: "button", onClick: () => removeVoice(i), style: { cursor: "pointer", border: "none", background: "0 0", color: "var(--muted)", fontSize: 12, padding: 0 }, children: t("voice.remove") }))
+							] }),
+						isReg && marketRemovePrompt(t,market,v,marketLocked,"preset",v.name===effectiveVoice),
+						isReg && market.action?.slot === "preset" && marketNotice(market,v.id),
+						advancedOpen === i && jsx.jsxs("div", { style: { borderTop: "1px dashed var(--dsw-alias-border-l2)", marginTop: 8, paddingTop: 8 }, children: [
+							isReg && jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginBottom: 6 }, children: t("voice.registryEditable") }),
+							jsx.jsx("div", { style: { fontWeight: 600, fontSize: 12, color: "var(--dsw-alias-label-primary)" }, children: t("voice.mixTitle") }),
+							jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: t("voice.mixDesc") }),
+							jsx.jsx("textarea", { style: { ...inputStyle, marginTop: 4, minHeight: 56, fontFamily: "ui-monospace, Consolas, monospace", lineHeight: 1.5 }, disabled: !writable, value: mixDraft && mixDraft.index === i ? mixDraft.text : formatMix(v), placeholder: t("voice.mixPlaceholder"), onChange: (e) => { const text = e.target.value; setMixDraft({ index: i, text }); patchVoice(i, "speakerMix", parseMix(text)); } }),
+							jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: t("voice.mixHint") }),
+							jsx.jsx("div", { style: { fontWeight: 600, fontSize: 12, color: "var(--dsw-alias-label-primary)", marginTop: 10 }, children: t("voice.noiseTitle") }),
+							jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: t("voice.noiseDesc") }),
+							jsx.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 4 }, children: [
+								jsx.jsx("input", { type: "number", min: 0, max: 2, step: 0.05, style: { ...inputStyle, width: 120 }, disabled: !writable, value: v.noiseScale ?? "", placeholder: t("voice.noiseDefault"), onChange: (e) => patchVoice(i, "noiseScale", e.target.value === "" ? undefined : Number(e.target.value)) }),
+								jsx.jsx("button", { type: "button", disabled: !writable || v.noiseScale === undefined, onClick: () => patchVoice(i, "noiseScale", undefined), style: linkBtn, children: t("voice.noiseReset") })
+							] })
+						] })
+						] }, i);
+					}),
+						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
+							writable && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:addVoice,children:"+ "+t("voice.add")}),
+					(draft.voices || []).length > 0 && jsx.jsx("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 8 }, children: [
+						jsx.jsx("button", { type: "button", onClick: previewAll, style: { cursor: "pointer", border: "none", background: "0 0", color: "var(--accent)", fontSize: 13, padding: 0 }, children: (batchActive ? t("stop") : t("voice.previewAll")) }),
+						batchProgressText !== null && jsx.jsx("span", { className: "_gsv_progress", children: batchProgressText })
+					] }),
+						]})
+					]}),
+					jsx.jsx(VoiceMarket,{ t, market, presets:draft.voices||[], provider, current:effectiveVoice,
+						locked:marketLocked, changed:marketChanged, canSwitch:writable&&!changingVoice&&!saving,
+						switchProvider, changeVoice, preview, previewError, localRequest }),
+					jsx.jsxs("details",{className:"_gs_card",children:[
+						jsx.jsxs("summary",{children:[soundIcon("book"),t("field.lexicon")]}),
+				jsx.jsx("textarea", { "aria-label":t("field.lexicon"), style: { ...inputStyle, minHeight: 64, fontFamily: "ui-monospace, Consolas, monospace", lineHeight: 1.5 }, disabled: !writable, value: draft.lexicon ?? "", placeholder: t("field.lexiconHint"), onChange: (e) => patchField("lexicon", e.target.value) }),
+				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: t("field.lexiconDesc") }),
+					]}),
+				]}),
+				view === "engine" && jsx.jsxs(react.Fragment,{children:[
 					jsx.jsxs("section",{className:"_gs_card",children:[
 						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
-							heading("voice","title.engine"),
+							heading("engine","title.engine"),
 							jsx.jsx("span",{className:"_gs_hint",children:t("title.hint")})
 						]}),
 						jsx.jsx("div",{className:"_gs_modes",children:providerCatalog.map(p => jsx.jsx("button",{
@@ -2125,7 +2747,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							"aria-pressed":provider===p.id, children:p.i18nKey ? t(p.i18nKey) : p.label
 						},p.id))}),
 				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: provider === "deepseek" ? t("mode.officialDesc") : provider === "edge" ? t("mode.quickDesc") : provider === "custom" ? descriptor.description : t("mode.proDesc") }),
-				caps.network && providerHealth !== null && jsx.jsx("div", { style: { fontSize: 12, marginTop: 4, color: providerHealth.available ? "var(--dsw-alias-success, #30a46c)" : "var(--dsw-alias-danger, #e5484d)" }, children: providerHealth.available ? t("mode.healthOk") : (providerHealth.rateLimited ? t("mode.healthBusy") : (providerHealth.message || t("mode.healthDown"))) }),
+				caps.network && providerHealth !== null && jsx.jsx("div", { style: { fontSize: 12, marginTop: 4, color: providerHealth.available ? "var(--accent)" : "var(--alert)" }, children: providerHealth.available ? t("mode.healthOk") : (providerHealth.rateLimited ? t("mode.healthBusy") : (providerHealth.message || t("mode.healthDown"))) }),
 				caps.network && providerHealth !== null && !providerHealth.available && jsx.jsx("button", { type: "button", disabled: !writable || saving || changingVoice, onClick: () => switchProvider("gsv"), style: linkBtn, children: t("mode.switchPro") }),
 				caps.needsKey && jsx.jsx(react.Fragment, { children: [
 					jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 6 }, children: t("field.apiKeyReuse") }),
@@ -2159,104 +2781,8 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							children: [1, 2, 3, 4].map(value => jsx.jsx("option", { value, children: String(value) }, value)) })
 					] })
 				] }),
-						jsx.jsx("label",{htmlFor:"_gs_default",style:labelStyle,children:caps.voiceSource !== "presets" ? t("field.cloudVoice") : t("field.defaultVoice")}),
-						jsx.jsxs("div",{className:"_gs_row",children:[
-				voiceOptions.length > 0
-					? jsx.jsx("select", { id:"_gs_default", style:{flex:"1 1 135px",width:"auto"}, disabled: !writable || changingVoice || saving, value: effectiveVoice, onChange: (e) => {
-						const voice = e.target.value;
-						if (provider === "gsv" && !(value.voices || []).some(preset => preset.name === voice)) patchField("defaultVoice", voice);
-						else void changeVoice(provider, voice);
-					}, children: [
-						...voiceOptions.map((o) => jsx.jsx("option", { key: o.id, value: o.id, children: o.label }))
-					] })
-					: jsx.jsx("input", { id:"_gs_default", style:{flex:"1 1 135px",width:"auto"}, disabled: !writable, value: draft.defaultVoice ?? "", placeholder: t("field.defaultVoiceHint"), onChange: (e) => patchField("defaultVoice", e.target.value) }),
-							caps.voiceSource === "presets" && selectedIndex>=0 && jsx.jsxs("button",{
-								type:"button",className:"_gs_btn _gs_primary _gs_preview",disabled:previewBusy !== null,
-								onClick:()=>previewOne(selectedIndex), children:[soundIcon("play",15),previewBusy===selectedIndex?t("voice.previewing")
-									:player.isActive(previewKey(selectedIndex,effectiveVoice))?t("stop"):t("voice.preview")]
-							}),
-							caps.voiceSource === "presets" && selectedIndex<0 && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:()=>setView("engine"),children:t("tab.engine")})
-						]}),
-				caps.voiceSource !== "presets" && jsx.jsx("div", { style: { display: "flex", gap: 12, alignItems: "center", marginTop: 4, flexWrap: "wrap" }, children: [
-					jsx.jsx("button", { type: "button", disabled: !effectiveVoice || cloudBusy === "one", onClick: () => cloudPreview(effectiveVoice), style: linkBtn, children: player.isActive("cloud:" + effectiveVoice) ? t("stop") : t("voice.preview") }),
-					cloudVoices.length > 1 && jsx.jsx("button", { type: "button", disabled: cloudBusy === "all", onClick: cloudPreviewAll, style: linkBtn, children: player.isActive("cloud:all") ? t("stop") : t("voice.previewAllSeq") })
-				] }),
-						previewError && jsx.jsx("div",{role:"alert",style:dangerBtn,children:previewError})
 					]}),
-					jsx.jsxs("section",{className:"_gs_card",children:[
-						heading("auto","title.play"),
-				jsx.jsx("label", { style: { ...labelStyle, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }, children: jsx.jsxs(react.Fragment, { children: [
-					jsx.jsx("input", { type: "checkbox", disabled: !writable, checked: !!draft.autoPlay, onChange: (e) => patchField("autoPlay", e.target.checked) }),
-					t("field.autoPlay")
-				] }) }),
-				jsx.jsxs("label", { style: labelStyle, children: [
-					jsx.jsx("input", { type: "checkbox", disabled: !writable || !draft.autoPlay, checked: !!draft.liveReply,
-						onChange: e => patchField("liveReply", e.target.checked) }), t("field.liveReply")
-				] }),
-				provider === "deepseek" && jsx.jsxs("label", { style: labelStyle, children: [
-					t("field.deepseekBudget"), jsx.jsx("input", { type: "number", min: 0, step: 1, style: inputStyle,
-						disabled: !writable, value: draft.deepseekAutoCharsPerDay ?? "",
-						onChange: e => patchField("deepseekAutoCharsPerDay", e.target.value === "" ? null : Number(e.target.value)) })
-				] }),
-				jsx.jsx("label", { style: { ...labelStyle, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }, children: jsx.jsxs(react.Fragment, { children: [
-					jsx.jsx("input", { type: "checkbox", disabled: !writable, checked: draft.interruptOnNew !== false, onChange: (e) => patchField("interruptOnNew", e.target.checked) }),
-					t("field.interruptOnNew")
-				] }) }),
-				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: t("field.interruptOnNewHint") }),
-					]}),
-					caps.voiceSource === "presets" && jsx.jsxs("section",{className:"_gs_card",children:[
-						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[heading("voice","title.voice"),
-							jsx.jsx("button",{className:"_gs_link",type:"button",onClick:()=>setView("market"),children:t("market.title")+" →"})
-						]}),
-						jsx.jsx("span",{className:"_gs_hint",children:t("field.voices")}),
-					(draft.voices || []).map((v, i) => {
-						const isReg = v.source === "registry"; // 市场安装来源（可编辑，卸载走市场）
-							return jsx.jsxs("details",{className:"_gs_preset",children:[
-								jsx.jsxs("summary",{children:[
-									jsx.jsx("span",{className:"_gs_avatar","aria-hidden":true,children:Array.from(v.name||"+")[0]}),
-									v.name || t("voice.name"),
-									v.name && v.name===effectiveVoice && jsx.jsx("span",{className:"_gs_badge",children:t("field.defaultVoice")})
-								]}),
-								jsx.jsxs("label",{style:labelStyle,children:[t("voice.name"),jsx.jsx("input", { style: inputStyle, disabled: !writable, value: v.name ?? "", placeholder: t("voice.name"), onChange: (e) => patchVoice(i, "name", e.target.value) })]}),
-								jsx.jsxs("label",{style:labelStyle,children:[t("voice.speaker"),jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.speakerAudioPath ?? "", placeholder: t("voice.speaker"), onChange: (e) => patchVoice(i, "speakerAudioPath", e.target.value) })]}),
-								jsx.jsxs("label",{style:labelStyle,children:[t("voice.prompt"),jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.promptAudioPath ?? "", placeholder: t("voice.prompt"), onChange: (e) => patchVoice(i, "promptAudioPath", e.target.value) })]}),
-								jsx.jsxs("label",{style:labelStyle,children:[t("voice.promptText"),jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.promptText ?? "", placeholder: t("voice.promptText"), onChange: (e) => patchVoice(i, "promptText", e.target.value) })]}),
-							jsx.jsx("div", { style: { display: "flex", flexWrap:"wrap", gap: 10, marginTop: 6, alignItems: "center" }, children: [
-								jsx.jsx("button", { type: "button", disabled: previewBusy === i, onClick: () => previewOne(i), style: linkBtn, children: previewBusy === i ? t("voice.previewing") : (player.isActive(previewKey(i, v.name)) ? t("stop") : t("voice.preview")) }),
-								jsx.jsx("button", { type: "button", disabled: !writable, onClick: () => toggleAdvanced(i), style: linkBtn, children: advancedOpen === i ? t("voice.advancedHide") : t("voice.advanced") }),
-								isReg ? jsx.jsxs(react.Fragment, { children: [
-									jsx.jsx("span", { style: { color: "var(--muted)", fontSize: 12 }, children: t("market.registryTag") }),
-									writable && jsx.jsx("button", { type: "button", disabled: !!marketBusy || changedVoices, onClick: () => setConfirmRemove({ id: v.id, name: v.name }), style: dangerBtn, children: marketBusy === "remove:" + v.id ? "…" : t("market.uninstall") })
-								] }) : (writable && jsx.jsx("button", { type: "button", onClick: () => removeVoice(i), style: { cursor: "pointer", border: "none", background: "0 0", color: "var(--muted)", fontSize: 12, padding: 0 }, children: t("voice.remove") }))
-							] }),
-						advancedOpen === i && jsx.jsxs("div", { style: { borderTop: "1px dashed var(--dsw-alias-border-l2)", marginTop: 8, paddingTop: 8 }, children: [
-							isReg && jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginBottom: 6 }, children: t("voice.registryEditable") }),
-							jsx.jsx("div", { style: { fontWeight: 600, fontSize: 12, color: "var(--dsw-alias-label-primary)" }, children: t("voice.mixTitle") }),
-							jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: t("voice.mixDesc") }),
-							jsx.jsx("textarea", { style: { ...inputStyle, marginTop: 4, minHeight: 56, fontFamily: "ui-monospace, Consolas, monospace", lineHeight: 1.5 }, disabled: !writable, value: mixDraft && mixDraft.index === i ? mixDraft.text : formatMix(v), placeholder: t("voice.mixPlaceholder"), onChange: (e) => { const text = e.target.value; setMixDraft({ index: i, text }); patchVoice(i, "speakerMix", parseMix(text)); } }),
-							jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: t("voice.mixHint") }),
-							jsx.jsx("div", { style: { fontWeight: 600, fontSize: 12, color: "var(--dsw-alias-label-primary)", marginTop: 10 }, children: t("voice.noiseTitle") }),
-							jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: t("voice.noiseDesc") }),
-							jsx.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 4 }, children: [
-								jsx.jsx("input", { type: "number", min: 0, max: 2, step: 0.05, style: { ...inputStyle, width: 120 }, disabled: !writable, value: v.noiseScale ?? "", placeholder: t("voice.noiseDefault"), onChange: (e) => patchVoice(i, "noiseScale", e.target.value === "" ? undefined : Number(e.target.value)) }),
-								jsx.jsx("button", { type: "button", disabled: !writable || v.noiseScale === undefined, onClick: () => patchVoice(i, "noiseScale", undefined), style: linkBtn, children: t("voice.noiseReset") })
-							] })
-						] })
-						] }, i);
-					}),
-						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
-							writable && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:addVoice,children:"+ "+t("voice.add")}),
-					(draft.voices || []).length > 0 && jsx.jsx("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 8 }, children: [
-						jsx.jsx("button", { type: "button", disabled: previewBusy === "all", onClick: previewAll, style: { cursor: "pointer", border: "none", background: "0 0", color: "var(--accent)", fontSize: 13, padding: 0 }, children: previewBusy === "all" ? t("voice.previewing") : (batchActive ? t("stop") : t("voice.previewAll")) }),
-						batchProgressText !== null && jsx.jsx("span", { className: "_gsv_progress", children: batchProgressText })
-					] }),
-						]})
-					]}),
-					jsx.jsxs("details",{className:"_gs_card",children:[
-						jsx.jsxs("summary",{children:[soundIcon("book"),t("field.lexicon")]}),
-				jsx.jsx("textarea", { "aria-label":t("field.lexicon"), style: { ...inputStyle, minHeight: 64, fontFamily: "ui-monospace, Consolas, monospace", lineHeight: 1.5 }, disabled: !writable, value: draft.lexicon ?? "", placeholder: t("field.lexiconHint"), onChange: (e) => patchField("lexicon", e.target.value) }),
-				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: t("field.lexiconDesc") }),
-					]}),
+					children,
 					caps.voiceSource === "presets" && jsx.jsxs("details",{className:"_gs_card",children:[
 						jsx.jsxs("summary",{children:[soundIcon("engine"),t("title.local")]}),
 					jsx.jsx("label", { style: labelStyle, children: t("field.apiUrl") }),
@@ -2281,66 +2807,6 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					}, children: t("field.modelIntegrity") }),
 					modelIntegrity && jsx.jsx("div", { role: "status", children: modelIntegrity })
 				] }),
-					jsx.jsxs("details",{className:"_gs_card",children:[
-						jsx.jsx("summary",{children:t("field.usage")}),
-				jsx.jsx("button", { type: "button", style: linkBtn, onClick: async () => {
-					try { setSpeechMetrics(await (await settingsFetch("api/dsh-gsv-tts/metrics")).json()); }
-					catch (error) { setSpeechMetrics({ message: String(error) }); }
-				}, children: t("field.usage") }),
-				speechMetrics && jsx.jsx("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12 }, children:
-					speechMetrics.message || [
-						speechMetrics.day + " · DeepSeek: " + speechMetrics.deepseekCharacters + " (" +
-							speechMetrics.deepseekAutomaticCharacters + " auto)",
-						...(speechMetrics.providers || []).map(metric => metric.provider +
-							" · first P50/P95: " + (metric.firstAudioP50 ?? "—") + "/" + (metric.firstAudioP95 ?? "—") +
-							" ms · cancel P95: " + (metric.cancelP95 ?? "—") + " ms · cache: " + metric.cacheHits +
-							" · cancelled: " + (metric.cancellationRate == null ? "—" : Math.round(metric.cancellationRate * 100) + "%") +
-							" · errors: " + metric.failed)
-					].join("\n")
-				}),
-					]})
-				]}),
-				view !== "voice" && provider !== "gsv" && jsx.jsxs("section",{className:"_gs_card",children:[
-					view==="market" && jsx.jsx("p",{className:"_gs_hint",children:t("mode.marketGsvOnly")}),
-					jsx.jsx("button",{className:"_gs_btn _gs_primary",type:"button",disabled:!writable||saving||changingVoice,onClick:()=>switchProvider("gsv"),children:t("market.local")})
-				]}),
-				view==="market" && provider==="gsv" && jsx.jsxs(react.Fragment,{children:[
-					jsx.jsxs("section",{className:"_gs_card",children:[
-						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
-							heading("market","market.title"),
-							jsx.jsx("a",{className:"_gs_link",href:"https://taoruiliu19.github.io/gsv-market/",target:"_blank",rel:"noopener noreferrer",children:t("market.website")+" ↗"})
-						]}),
-						jsx.jsx("p",{className:"_gs_hint",children:market?t("market.caution"):t("market.desc")}),
-						!market && jsx.jsx("button",{className:"_gs_btn _gs_primary",type:"button",disabled:marketLoading,onClick:marketLoad,children:t(marketLoading?"market.loading":"market.load")}),
-						market && jsx.jsxs("div",{className:"_gs_row",children:[
-							jsx.jsx("input",{type:"search",className:"_gs_search",value:query,"aria-label":t("market.search"),placeholder:t("market.search"),onChange:e=>setQuery(e.target.value)}),
-							jsx.jsx("button",{type:"button",className:"_gs_btn","aria-pressed":installedOnly,style:installedOnly?{background:"var(--tint)"}:undefined,onClick:()=>setInstalledOnly(!installedOnly),children:t("market.only")}),
-							jsx.jsx("button",{className:"_gs_link",type:"button",onClick:marketLoad,disabled:!!marketBusy||marketLoading,children:t(marketLoading?"market.loading":"market.refresh")})
-						]}),
-						market && jsx.jsx("div",{className:"_gs_hint",children:t(market.source==="bundled"?"market.sourceBundled":"market.sourceRemote")+"  ·  v"+market.version+"  ·  "+listings.length+" / "+market.voices.length}),
-						changedVoices && jsx.jsx("p",{role:"alert",children:t("market.clean")})
-					]}),
-					market && !listings.length && jsx.jsx("div",{className:"_gs_card",role:"status",children:t("market.empty")}),
-					listings.map(pkg=>jsx.jsxs("section",{className:"_gs_card _gs_entry",children:[
-						jsx.jsx("span",{className:"_gs_avatar","aria-hidden":true,children:soundIcon("voice",24)}),
-						jsx.jsxs("div",{children:[
-							jsx.jsxs("div",{className:"_gs_row",children:[
-								jsx.jsx("b",{className:"_gs_title",children:pkg.name}),
-								jsx.jsx("span",{className:"_gs_badge",children:t(pkg.trusted?"market.trusted":"market.untrusted")}),
-								pkg.installed && jsx.jsx("span",{className:"_gs_badge",children:t("market.installed")})
-							]}),
-							jsx.jsx("p",{className:"_gs_hint",children:pkg.author || "—"}),
-							jsx.jsx("span",{className:"_gs_hint",style:{color:"var(--warn)"},children:pkg.license}),
-							jsx.jsxs("footer",{className:"_gs_row _gs_between",children:[
-								jsx.jsxs("button",{type:"button",className:"_gs_btn",disabled:!!marketBusy,onClick:()=>marketPreview(pkg),
-									children:[soundIcon("play",13),marketBusy==="preview:"+pkg.id?t("voice.previewing"):t(player.isActive("market:"+pkg.id)?"stop":"voice.preview")]}),
-								jsx.jsx("button",{type:"button",className:pkg.installed?"_gs_btn":"_gs_btn _gs_primary",
-									disabled:!writable||!!marketBusy||changedVoices||!!confirmInstall||!!confirmRemove||marketLoading,
-									onClick:()=>pkg.installed?setConfirmRemove({id:pkg.id,name:pkg.name}):marketInstall(pkg,false),
-									children:marketBusy?.endsWith(":"+pkg.id)&&!marketBusy.startsWith("preview:")?"…":t(pkg.installed?"market.uninstall":"market.install")})
-							]})
-						]})
-					]},pkg.id))
 				]}),
 				(dirty || error !== null) && jsx.jsxs("div",{className:"_gs_save",children:[
 					jsx.jsx("button",{type:"button",disabled:!writable || saving || changingVoice,onClick:save,className:"_gs_btn _gs_primary",children:saving?t("saving"):t("save")}),
@@ -2607,10 +3073,10 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						}),
 						jsx.jsxs("div", { className: "_gw_actions", children: [
 							canStart && btn(t("engineOn"), operate, true),
-							next === "voices" && btn(tr("去音色市场", "Voice market"), () => setView("market"), true),
-							next === "test" && btn(tr("去试听", "Preview voice"), () => setView("voice"), true),
+							next === "voices" && btn(tr("去音色市场", "Voice market"), () => setView("voice"), true),
+							next === "test" && btn(tr("去试听", "Preview voice"), () => setView("reading"), true),
 							(next === "voices" || needsDir || next === "models" && !missing.length) &&
-								btn(tr("声音设置", "Voice settings"), () => setView("voice"), next !== "voices"),
+								btn(t("tab.voice"), () => setView("voice"), next !== "voices"),
 							next === "settings" && !needsDir && canChange && btn(tr("修改地址", "Edit URL"), () => edit(external), true),
 							btn(diagnoseLabel, () => inspect(), !report || next === "retry" || next === "models" && !!missing.length || next === "wait"),
 							canStop && btn(t("engineOff"), operate)
@@ -2658,7 +3124,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 
 		// ─── 引擎设置项（settings.section，与"模型""插件"同级） ───
 		function EngineSection({ scope, t }) {
-			const [view,setView] = react.useState("voice");
+			const [view,setView] = react.useState("reading");
 			const [status, setStatus] = react.useState({ loading: true, running: false, busy: false, message: null, phase: "idle" });
 			const [modeError, setModeError] = react.useState(null);
 			// 当前 TTS 模式（云端模式隐藏本地引擎开关，避免重叠）
@@ -2668,7 +3134,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			react.useEffect(() => {
 				try { return onDeactivate(scope.subscribe(() => setSnap(scope.getSnapshot()))); } catch { return () => {}; }
 			}, [scope]);
-			const sectionProvider = snap?.value?.provider || "gsv";
+			const sectionProvider = snap?.value?.provider || (snap?.value?.voices?.length ? "gsv" : "edge");
 			const refresh = react.useCallback(async () => {
 				try {
 					const resp = await pluginFetch("api/dsh-gsv-tts/engine/status");
@@ -2716,22 +3182,28 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				}
 			};
 			return jsx.jsx(GsvErrorBoundary, { children: jsx.jsxs("div", { className:"_gsv_console", children: [
-				jsx.jsxs("button", { type:"button", className:"_gs_banner", style:{width:"100%",textAlign:"left"}, onClick:() => {
-					if (studioSlot && canEmbedStudio()) setStudio(true);
-					else location.assign("/api/dsh-gsv-tts/narration");
-				}, children:[
-					jsx.jsxs("div",{children:[jsx.jsx("b",{children:t("narrationOpen")}), jsx.jsx("small",{children:t("narrationSummary")})]}),
-					jsx.jsx("i",{children:soundIcon("go",20)})
-				]}),
 				jsx.jsx("div", { className:"_gs_tabs", role:"group", "aria-label":t("cardTitle"), children:
-					["voice","engine","market"].map(key => jsx.jsxs("button",{ type:"button","data-view":key,
-						"aria-pressed":view === key, onClick:()=>setView(key), children:[soundIcon(key),t("tab."+key)] },key))
+					["reading","voice","engine"].map(key => jsx.jsxs("button",{ type:"button","data-view":key,
+						"aria-pressed":view === key, onClick:()=>setView(key), children:[soundIcon(key === "reading" ? "auto" : key),t("tab."+key)] },key))
 				}),
-				view === "engine" && (sectionProvider === "gsv"
-					? jsx.jsx(EngineWizard,{ t,scope,status,engineMode,switchEngineMode,toggle,busy:status.busy,refresh,setView,snap })
-					: jsx.jsx("div",{className:"_gs_hint",children:t("engineNotNeeded")})),
-				view === "engine" && modeError && jsx.jsx("div",{role:"alert",children:modeError}),
-				jsx.jsx(TtsSettingsCard, { scope, t, view, setView }),
+				jsx.jsxs(TtsSettingsCard, { scope, t, view, setView, children:[
+					view === "engine" && sectionProvider === "gsv" && jsx.jsx(EngineWizard,{
+						t,scope,status,engineMode,switchEngineMode,toggle,busy:status.busy,refresh,setView,snap
+					}),
+					view === "engine" && modeError && jsx.jsx("div",{role:"alert",children:modeError})
+				]}),
+				jsx.jsxs("section",{className:"_gs_extras","aria-label":t("extras"),children:[
+					jsx.jsx("div",{className:"_gs_hint",children:t("extras")}),
+					jsx.jsxs("button",{type:"button",className:"_gs_studio_link",onClick:()=>{
+						if (studioSlot && canEmbedStudio()) setStudio(true);
+						else location.assign("/api/dsh-gsv-tts/narration");
+					},children:[
+						jsx.jsxs("span",{children:[
+							jsx.jsxs("b",{children:[t("narrationOpen"),soundIcon("go",16)]}),
+							jsx.jsx("small",{children:t("narrationSummary")})
+						]})
+					]})
+				]}),
 				jsx.jsxs("details", { className:"_gs_card", children:[
 					jsx.jsxs("summary",{children:[soundIcon("book"),t("guide")]}),
 					["guide.voice","guide.engine","guide.book"].map(key=>jsx.jsx("p",{className:"_gs_hint",children:t(key)},key))
@@ -2750,7 +3222,11 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				let polling = false;
 				let pending = null;
 				let playingAttempt;
+				let revision;
+				let silenced;
 				let lastPoll = -Infinity;
+				let blocked = false;
+				let pollController;
 				const post = (path, data, signal, accept) => pluginFetch("api/dsh-gsv-tts/autoplay/" + path, {
 					method: "POST",
 					headers: { "Content-Type": "application/json", ...(accept ? { Accept: accept } : {}) },
@@ -2759,10 +3235,13 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				});
 				const tick = async () => {
 					const cfg = scope.getSnapshot()?.value;
+					if (ac.signal.aborted) return;
 					if (!cfg?.autoPlay) {
 						if (enabled) {
 							enabled = false;
-							cursor = undefined;
+							cursor = revision = undefined;
+							pollController?.abort();
+							lastPoll = -Infinity;
 							pending?.controller.abort();
 							pending = null;
 							if (player.key?.startsWith(keyPrefix)) player.stop();
@@ -2772,68 +3251,131 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					enabled = true;
 					if (document.hidden || microphoneActive() || polling) return;
 					const now = performance.now();
-					if (now - lastPoll < (cfg.liveReply ? 245 : 1950)) return;
+					if (now - lastPoll < (cfg.liveReply ? blocked ? 480 : 90 : 1950)) return;
+					blocked = false;
 					lastPoll = now;
 					polling = true;
 					try {
 						const sinceSeq = cursor;
-						const resp = await post("poll", { sinceSeq }, ac.signal);
+						pollController = new AbortController();
+						const watch = AbortSignal.any([ac.signal, pollController.signal, AbortSignal.timeout(8000)]);
+						const resp = await post("poll", { sinceSeq, revision, skipAttempt: silenced,
+							waitMs: cfg.liveReply ? 1250 : 0 }, watch);
 						if (!resp.ok) return;
 						const next = await resp.json();
-						if (!Number.isSafeInteger(next.seq) || ac.signal.aborted || cursor !== sinceSeq
+						if (document.hidden || microphoneActive() || !Number.isSafeInteger(next.seq)
+							|| watch.aborted || ac.signal.aborted || cursor !== sinceSeq
 							|| !scope.getSnapshot()?.value?.autoPlay) return;
+						revision = next.revision;
 						if (pending?.attempt && next.cancelled?.includes(pending.attempt)) {
 							pending.controller.abort();
 							pending = null;
 						}
 						if (playingAttempt && next.cancelled?.includes(playingAttempt) && player.key?.startsWith(keyPrefix)) player.stop();
-						if (!next.messageId) {
+						if (!next.messageId || (silenced && next.attemptId === silenced)) {
 							cursor = next.seq;
 							return;
 						}
+						// Repeated polls for a sentence that cannot play yet waste host
+						// requests. A playback transition wakes the observer immediately.
+						blocked = true;
 						if (pending?.seq === next.seq) return;
-						if (next.attemptId && (pending?.attempt === next.attemptId ||
-							(playingAttempt === next.attemptId && player.key?.startsWith(keyPrefix) && player.state !== "idle"))) return;
-						if (!cfg.interruptOnNew && (player.state !== "idle" || activeSpeak)) return;
+						if (next.attemptId && pending?.attempt === next.attemptId) return;
+						const ahead = Boolean(next.attemptId && next.attemptId === playingAttempt && player.key?.startsWith(keyPrefix));
+						if (ahead) {
+							// At most one queued clip. Paid providers only run after playback ends.
+							if (!next.canPrepareNext || !cfg.liveReply || !player.audible || player.state !== "playing"
+								|| player.index !== player.queue.length - 1 || activeSpeak) return;
+						} else if (!cfg.interruptOnNew && (player.state !== "idle" || activeSpeak)) return;
+						blocked = false;
+						// Interrupt as soon as the replacement is accepted, even if
+						// preparing its audio takes seconds. Keep manual previews separate.
+						if (!ahead && cfg.interruptOnNew && player.key?.startsWith(keyPrefix)) player.stop();
 						activeSpeak?.abort();
 						const controller = new AbortController();
 						const item = { seq: next.seq, attempt: next.attemptId, controller };
+						const key = ahead ? player.key : keyPrefix + next.messageId;
+						const compact = ahead && !playbackPrefs.follow;
+						const startedAt = performance.now();
+						if (ahead) player.beginStream(key);
 						pending = item;
 						activeSpeak = controller;
 						const signal = AbortSignal.any([ac.signal, controller.signal]);
 						void (async () => {
 							try {
-								const speech = await post("speak", { seq: next.seq, messageId: next.messageId }, signal,
-									acceptSpeech());
-								if (speech.status === 404) return; // 消息刚被回收，重新轮询。
-								await playSpeakResponse(speech, keyPrefix + next.messageId, signal, () => {
+								const speech = await post("speak", { seq: next.seq, messageId: next.messageId, ahead, compact }, signal, acceptSpeech());
+								if (speech.status === 404 || (ahead && speech.status === 409)) return;
+								if (ahead) {
+									if (!speech.ok) throw new Error((await speech.json().catch(() => ({}))).message || "HTTP " + speech.status);
+									if (compact && speech.headers.get("X-DSH-GSV-Provider") === "gsv"
+										&& !speech.headers.get("content-type")?.includes("application/x-ndjson")) {
+										const data = await speech.json();
+										signal.throwIfAborted();
+										if (player.key !== key || microphoneActive()) throw new DOMException("Interrupted", "AbortError");
+										const clips = data.streamUrl
+											? [{ url:data.streamUrl, duration:0, live:true, provider:"gsv", preloadLive:true }]
+											: data.segments;
+										if (!clips?.length) throw new Error("no audio");
+										player.push(key, clips);
+										cursor = next.seq;
+										return;
+									}
+									const through = Number(speech.headers.get("X-DSH-GSV-Through-Seq"));
+									const grouped = compact && Number.isSafeInteger(through) && through > next.seq && through <= next.seq + 2;
+									const { count, error } = await readSpeakStream(speech, segment => {
+										signal.throwIfAborted();
+										if (player.key !== key || microphoneActive()) throw new DOMException("Interrupted", "AbortError");
+										player.push(key, [segment]);
+										cursor = grouped ? through : next.seq;
+									});
+									if (error || !count) throw new Error(error || "no audio");
+									return;
+								}
+								await playSpeakResponse(speech, key, signal, () => {
 									cursor = next.seq;
 									playingAttempt = next.attemptId;
+									if (playingAttempt) player.onInterrupt = () => {
+										silenced = next.attemptId;
+										if (pending?.attempt === silenced) pending.controller.abort();
+									};
 									showPanel(next.attemptId ? null : { sessionId, messageId: next.messageId });
-								}, now);
+								}, startedAt);
 							} catch (error) {
 								if (pending !== item) return;
+								// A failed reply must not skip a sentence and continue to request more.
+								if (item.attempt) silenced = item.attempt;
 								cursor = next.seq; // 合成失败或主动取消后，不自动重复付费请求。
 								if (!signal.aborted) {
 									player.error = String(error?.message || error);
 									player._emit();
 								}
 							} finally {
+								if (ahead) player.endStream(key);
 								if (pending === item) pending = null;
 								if (activeSpeak === controller) activeSpeak = null;
 							}
 						})();
 					} catch (error) {
-						if (!ac.signal.aborted) console.warn("[dsh-gsv-tts] 自动朗读轮询失败:", error);
+						if (!ac.signal.aborted && !pollController?.signal.aborted) console.warn("[dsh-gsv-tts] 自动朗读轮询失败:", error);
 					} finally {
 						polling = false;
 					}
 				};
 				void tick();
-				const timer = setInterval(tick, 250);
+				const timer = setInterval(tick, 100);
+				let ready = null;
+				const observe = player.subscribe(() => {
+					const next = player.audible && player.state === "playing" ? player.audio : null;
+					if (blocked && ((next && next !== ready) || player.state === "idle")) {
+						lastPoll = -Infinity;
+						queueMicrotask(tick);
+					}
+					ready = next;
+				});
 				const unsubscribe = scope.subscribe(() => { void tick(); });
 				return onDeactivate(() => {
 					clearInterval(timer);
+					observe();
 					unsubscribe();
 					ac.abort();
 					if (player.key?.startsWith(keyPrefix)) player.stop();
@@ -2857,19 +3399,20 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			lifecycle = new AbortController();
 			const controller = lifecycle;
 			const t = ctx.locale.bind(NS);
+			playerLocale = t;
 			ctx.effect(() => ctx.locale.register(NS, { zh, en }), "gsv-tts: dictionaries");
 			// 朗读按钮
 			ctx.slots.inject("conversation.chat.assistant-actions", () => {
 				const dispose = ctx.slots.register({
 					name: "conversation.chat.assistant-actions",
-					id: "read-aloud",
-					order: 20,
+					id: "gsv-tts-read-aloud",
+					order: 21,
 					locale: NS,
 					inject: (sessionId) => ({ sessionId })
 				}, ReadAloudButton);
 				return () => { dispose(); };
 			});
-			// 引擎设置项（与"模型""插件"同级）：引擎开关 + 声音设置（TTS 配置）+ 帮助文档
+			// 声音设置默认打开日常朗读，配音工作台保留独立入口
 			ctx.slots.inject("settings.section", () => ctx.slots.register({
 				name: "settings.section",
 				id: "engine",

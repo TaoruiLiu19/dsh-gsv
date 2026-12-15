@@ -69,7 +69,7 @@ function runEffects() {
   }
 }
 
-function renderSection({ provider, deepseekApiKey = '', voices = [], ...settings }) {
+function renderSection({ provider, deepseekApiKey = '', voices = [], ...settings }, view = "reading") {
   fibers.clear();
   const value = {
     apiUrl: '',
@@ -128,7 +128,12 @@ function renderSection({ provider, deepseekApiKey = '', voices = [], ...settings
   };
   render();            // 第一遍：draft=null，提前 return
   runEffects();        // 跑 effect：draft 同步为快照值
-  const out = render(); // 第二遍：完整渲染
+  const initial = render();
+  const tabs = initial.filter(n => n.props['data-view']);
+  assert.deepEqual(tabs.map(n => n.props['data-view']), ['reading', 'voice', 'engine']);
+  assert.equal(tabs[0].props['aria-pressed'], true);
+  tabs.find(n => n.props['data-view'] === view).props.onClick();
+  const out = render();
 
   // 清理：设置 effect 返回的 cleanup（例如云端音色轮询）+ apply() 注册的定时器
   for (const fiber of fibers.values()) for (const c of fiber.cleanups) { try { c(); } catch { /* 忽略 */ } }
@@ -146,11 +151,11 @@ const optionIds = (list) => {
 };
 
 test('deepseek 模式：渲染出官方 Tab、Key 输入与官方音色说明', () => {
-  const list = renderSection({ provider: 'deepseek', deepseekApiKey: 'sk-abc' });
+  const list = renderSection({ provider: 'deepseek', deepseekApiKey: 'sk-abc' }, 'engine');
   assert.ok(hasText(list, 'mode.official'), '模式 Tab 含“官方语音”');
   assert.ok(hasText(list, 'mode.officialDesc'), '展示官方语音说明');
   assert.ok(hasText(list, 'field.apiKey'), '展示 Key 标签');
-  assert.ok(lexiconBox(list), '发音词典对所有模式可见');
+  assert.ok(lexiconBox(renderSection({ provider: 'deepseek' }, 'voice')), '官方语音也可编辑词典');
   assert.ok(hasText(list, 'field.apiKeyReuse'), '提示默认复用 Harness 凭据');
   assert.ok(hasText(list, 'field.apiKeyRef'), '展示凭据名称字段');
   const key = passwordInput(list);
@@ -159,9 +164,9 @@ test('deepseek 模式：渲染出官方 Tab、Key 输入与官方音色说明', 
 });
 
 test('gsv 模式：不出现官方 Key 输入，本地字段仍渲染', () => {
-  const list = renderSection({ provider: 'gsv', voices: [{ name: 'v', speakerAudioPath: 'a.wav', promptAudioPath: 'p.wav', promptText: '' }] });
+  const list = renderSection({ provider: 'gsv', voices: [{ name: 'v', speakerAudioPath: 'a.wav', promptAudioPath: 'p.wav', promptText: '' }] }, 'voice');
   assert.equal(passwordInput(list), undefined);
-  assert.ok(hasText(list, 'field.apiUrl'));
+  assert.ok(hasText(renderSection({ provider: 'gsv' }, 'engine'), 'field.apiUrl'));
   assert.ok(hasText(list, 'voice.advanced'), '音色行有高级参数入口');
   assert.ok(hasText(list, 'field.voices'));
 });
@@ -173,12 +178,32 @@ test('edge 模式：不出现官方 Key 输入，云端音色标签可见', () =
 });
 
 test('自定义模式使用自己的地址、音色和凭据引用', () => {
-  const list = renderSection({ provider: 'custom', customBaseUrl: 'http://127.0.0.1:8880/v1',
-    customKeyRef: 'CUSTOM_SPEECH', defaultVoice: 'af_sarah' });
+  const config = { provider: 'custom', customBaseUrl: 'http://127.0.0.1:8880/v1',
+    customKeyRef: 'CUSTOM_SPEECH', defaultVoice: 'af_sarah' };
+  const list = renderSection(config, 'engine');
   assert.ok(hasText(list, 'mode.custom'));
   const values = list.filter(node => node.type === 'input').map(node => node.props.value);
   assert.ok(values.includes('http://127.0.0.1:8880/v1'));
   assert.ok(values.includes('CUSTOM_SPEECH'));
-  assert.ok(values.includes('af_sarah'));
+  assert.ok(renderSection(config).some(n => n.props.id === '_gs_default' && n.props.value === 'af_sarah'));
   assert.equal(passwordInput(list), undefined);
+});
+
+test('日常朗读优先，创作入口在朗读设置之后，浏览声音中心不需要切换引擎', () => {
+  for (const provider of ['edge', 'gsv', 'deepseek', 'custom']) {
+    const reading = renderSection({ provider });
+    const voice = reading.findIndex(n => n.props.id === '_gs_default');
+    const playback = reading.findIndex(n => n.props.className === '_gs_save' || n.props.children === 'field.interruptOnNewHint');
+    const studio = reading.findIndex(n => n.props.className === '_gs_studio_link');
+    assert.ok(voice >= 0 && playback > voice && studio > playback);
+    assert.equal(reading.filter(n => n.props.className === '_gs_studio_link').length, 1);
+    assert.ok(!reading.some(n => n.type === 'iframe' || n.props.className === '_gs_banner'));
+    assert.equal(lexiconBox(reading), undefined);
+    assert.equal(passwordInput(reading), undefined);
+    const center = renderSection({ provider }, 'voice');
+    assert.ok(lexiconBox(center));
+    assert.ok(center.some(n => n.props.href === 'https://taoruiliu19.github.io/gsv-market/'));
+    assert.ok(!hasText(center, 'field.interruptOnNewHint'));
+    assert.equal(hasText(center, 'market.local'), provider !== 'gsv');
+  }
 });

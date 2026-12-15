@@ -73,7 +73,7 @@
 
 ### 安装与使用
 
-- **插件内**：设置 → 声音设置 → 音色市场 → 选择音色安装。
+- **插件内**：设置 → 声音设置 → 声音中心 → 音色市场 → 选择音色安装。
 - **让 agent 安装**：复制音色卡片上的安装命令，例如
   `帮我安装音色 voice-xxxxxxxx（来自 dsh-gsv-tts 音色市场）`。
 - **网页上**：试听、下载音频，或复制安装命令。
@@ -156,7 +156,7 @@ Yes, submit each voice separately so they can be reviewed and credited individua
 
 ### Install and use
 
-- **In the plugin**: Settings → Voice Settings → Voice Market → install.
+- **In the plugin**: Settings → Voice Settings → Voices → Voice Market → install.
 - **Ask the agent**: copy the install command from the voice card, for example
   `帮我安装音色 voice-xxxxxxxx（来自 dsh-gsv-tts 音色市场）`.
 - **On the website**: preview, download the audio, or copy the install command.

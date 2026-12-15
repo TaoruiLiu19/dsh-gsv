@@ -7,7 +7,7 @@ const providerOptions = `<option value="">沿用插件设置</option><option val
   <option value="gsv">GSV 本地克隆</option><option value="deepseek">DeepSeek 官方</option><option value="custom">自定义 TTS</option>`;
 
 export const studioMark = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-        <rect width="36" height="36" rx="11" fill="#0e6f63"/>
+        <rect width="36" height="36" rx="11" fill="#265cc4"/>
         <path d="M7 16v5m5-10v14m6-18v22m6-17v12m5-9v6" stroke="white" stroke-width="2.6" stroke-linecap="round"/>
       </svg>`;
 
@@ -180,6 +180,16 @@ export const narrationPage = `<!doctype html>
     <p id="bookCastState" role="status" hidden></p>
     </div>
   </form>
+  <dialog id="leaveStudio" aria-labelledby="leaveHeading" aria-describedby="leaveWarning">
+    <form method="dialog">
+      <h2 id="leaveHeading">要离开配音工作台吗？</h2>
+      <p id="leaveWarning">当前文稿有未保存的修改。离开后，这些修改将丢失。</p>
+      <div class="actions">
+        <button type="submit" id="stayInStudio" autofocus>继续编辑</button>
+        <button type="button" id="discardStudioEdits">放弃修改并离开</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="roleDialog" aria-labelledby="roleHeading">
     <form method="dialog" id="roleForm">
       <h2 id="roleHeading">新增角色</h2>
@@ -247,14 +257,38 @@ let statusRequest;
 let audioVersion = 0;
 let pendingStart = id && initialUrl.hash === '${NARRATION_LISTEN_FRAGMENT}' ? { seconds: 0 } : undefined;
 let focusReview = initialUrl.hash === '#review';
-fields.backToDsh.addEventListener('click', () => {
+function exitStudio() {
   if (window.parent !== window) {
     window.parent.postMessage({ type: 'dsh-gsv-close-studio' }, '*');
     return;
   }
   if (history.length > 1) history.back();
   else location.assign('/');
+}
+function requestStudioExit() {
+  if (fields.leaveStudio.open) { fields.stayInStudio.focus(); return; }
+  if (fields.roleDialog.open) { fields.roleDialog.close(); return; }
+  if (editorDirty) { fields.leaveStudio.showModal(); return; }
+  exitStudio();
+}
+fields.backToDsh.addEventListener('click', requestStudioExit);
+fields.discardStudioEdits.addEventListener('click', () => {
+  fields.leaveStudio.close();
+  editorDirty = false;
+  exitStudio();
 });
+if (window.parent !== window) {
+  window.addEventListener('message', event => {
+    if (event.source === window.parent && event.data?.type === 'dsh-gsv-request-close') requestStudioExit();
+  });
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat
+      || document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    requestStudioExit();
+  });
+  window.parent.postMessage({ type: 'dsh-gsv-studio-ready' }, '*');
+}
 if (focusReview) fields.chapterScope.value = 'review';
 if (pendingStart) {
   initialUrl.hash = '';
@@ -278,17 +312,28 @@ async function request(path, input, signal) {
 // desktop app the studio is served from dsh-app://app, so keep same-service
 // URLs relative: they then use the authenticated protocol proxy instead of a
 // cross-origin http request that the page CSP and session cookie reject.
+function pluginPath(value) {
+  if (typeof value !== 'string') return value;
+  try {
+    const url = new URL(value, location.href);
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && url.pathname.startsWith('/api/dsh-gsv-tts/')) {
+      return url.pathname + url.search + url.hash;
+    }
+  } catch { /* Leave unrecognized URLs unchanged. */ }
+  return value;
+}
+// Never rewrite free-form script, title, pronunciation or cast values.
 function localizeUrls(value) {
   if (Array.isArray(value)) return value.map(localizeUrls);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, localizeUrls(item)]));
+  if (!value || typeof value !== 'object') return value;
+  for (const key of ['viewUrl', 'audioUrl', 'previewUrl']) {
+    if (typeof value[key] === 'string') value[key] = pluginPath(value[key]);
   }
-  if (typeof value === 'string' && /^https?:\/\/[^/]+\/api\/dsh-gsv-tts\//u.test(value)) {
-    try {
-      const url = new URL(value);
-      return url.pathname + url.search + url.hash;
-    } catch { return value; }
+  if (Array.isArray(value.parts)) for (const part of value.parts) {
+    if (typeof part?.url === 'string') part.url = pluginPath(part.url);
   }
+  if (Array.isArray(value.chapters)) value.chapters.forEach(localizeUrls);
+  if (value.listening) localizeUrls(value.listening);
   return value;
 }
 fields.cleanHistory.addEventListener('click', async () => {
@@ -1599,7 +1644,7 @@ fields.bookUpload.addEventListener('submit', async event => {
     if (!response.ok) throw Error(book.message || (response.status === 413 ? '文件超过上传大小上限' : response.statusText));
     if (!book.viewUrl) throw Error('没有取得有声书任务，请重试');
     editorDirty = false;
-    openGeneratedChapter(book, listen);
+    openGeneratedChapter(localizeUrls(book), listen);
   } catch (error) {
     fields.bookUploadStatus.textContent = error.message;
     fields.bookUploadStatus.scrollIntoView({ block: 'nearest' });

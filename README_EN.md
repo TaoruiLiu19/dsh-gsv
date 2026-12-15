@@ -1,14 +1,8 @@
-<p align="center">
-  <img src="docs/images/readme-cover.webp" width="100%" alt="An open book turns into a ferry crossing at dusk">
-</p>
+# dsh-gsv-tts · Read DeepSeek Harness replies aloud
 
-# dsh-gsv-tts: a DeepSeek Harness voice plugin and audiobook plugin
+**Press the speaker button next to a DSH reply to hear it.** Select a passage to listen to just that part, or start listening while the assistant is still writing. The floating player lets you pause, skip sentences, adjust the speed and download audio.
 
-**A voice plugin for DeepSeek Harness (DSH), and an audiobook plugin.**
-
-It reads DSH replies aloud; the same voices also turn whole books into multi-voice audiobooks.
-
-Once installed, a speaker button appears next to messages; select any passage to hear just that. To make a book, open the narration studio from Settings → Voice Settings, paste text or import TXT / Markdown / EPUB, cast each character, review, then export subtitles or the finished audio.
+New installs use Edge online speech. All you need is an internet connection. For offline synthesis, set up local GSV with your own recordings or community voices.
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-gsv-tts"><img alt="npm version" src="https://img.shields.io/npm/v/dsh-gsv-tts"></a>
@@ -17,59 +11,85 @@ Once installed, a speaker button appears next to messages; select any passage to
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
-<p align="center">
-  <a href="#install"><strong>Install</strong></a> ·
-  <a href="https://taoruiliu19.github.io/gsv-market/">Preview voices</a> ·
-  <a href="GUIDE_EN.md">Guide</a> ·
-  <a href="README.md">中文</a>
-</p>
-
-**[▶ Hear a scene from The Ferry](docs/images/novel-three-voices.mp3?raw=true)**: a narrator and two characters, about nine seconds.
+[Install](#install) · [Read aloud](#read-aloud) · [Preview voices](https://taoruiliu19.github.io/gsv-market/) · [Guide](GUIDE_EN.md) · [中文](README.md)
 
 ## Install
 
-DSH 0.2.2 and 0.3 RC share one package; install it directly:
+This branch contains **5.9.0-rc.1**, a release candidate. If you already have `dsh-gsv-tts-5.9.0-rc.1.tgz`, run one of the install commands below from its directory. To build the archive from source, run these commands in the project root first.
 
 ```bash
-dsh plugin --profile web add dsh-gsv-tts
+pnpm install --frozen-lockfile
+pnpm pack
 ```
 
-Use the `desktop` profile for the desktop app. Quit DSH completely first; the desktop app needs its `dsh` command installed from the app menu. Restart DSH and enable `dsh-gsv-tts` on the plugin page; the speaker button then appears next to messages.
+**Desktop** users should launch DSH once and let the main window load. Install the `dsh` command from the app menu if needed, then quit the app completely.
 
-The current npm version is `5.9.0-beta.5`. Its `engines.dsh` covers both DSH 0.2.2 and 0.3 RC, so you do not need a separate package for 0.3. Pin it if you want: `dsh-gsv-tts@5.9.0-beta.5`.
+```bash
+dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
+```
 
-Re-run the install command to update; remove it with `dsh plugin --profile desktop remove dsh-gsv-tts`.
+**Web** users should stop the relevant DSH Web instance before installing.
 
-Node.js requires `^24.9.0` or `>=26.13.1`; DSH 0.3 RC itself needs 24.22.3 or newer.
+```bash
+dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
+```
 
-## What it does
+Restart DSH, check that `dsh-gsv-tts` is enabled on the plugins page and click the speaker button next to an assistant reply. Keep the archive in place in case DSH resolves local dependencies again.
 
-- **Read aloud**: speak a whole reply or just the selected passage, with auto-read, sentence tracking, speed, sentence jumps and downloads.
-- **Audiobooks**: paste text or import TXT / Markdown / EPUB, auto-cast characters, review line by line, resume where you stopped, and export SRT subtitles or an M4B.
-- **Character voices**: a separate voice for every role, plus single-character voices and a book-wide pronunciation lexicon.
-- **Voice Market**: preview and install community voices.
-- **Four providers**: Edge, local GSV-TTS-Lite (voice cloning), DeepSeek's official speech, and any OpenAI-compatible service — the same voices work for replies and audiobooks.
+<details>
+<summary>Compatibility, npm packages and removal</summary>
 
-![Narration studio](docs/images/narration-studio.png)
+- This branch supports DSH 0.2.2 and 0.3 RC. The plugin requires Node.js `^24.9.0 || >=26.13.1`. The DSH 0.3 RC host requires `^24.22.3 || >=26.13.1`. Desktop uses its bundled runtime.
+- To use a published version, check `pnpm view dsh-gsv-tts dist-tags engines` before running `dsh plugin --profile desktop add dsh-gsv-tts`. The npm `latest` tag can differ from this candidate.
+- To upgrade, install the new package. To remove it, run `dsh plugin --profile desktop remove dsh-gsv-tts`. For Web, replace `desktop` with `web`.
 
-## Questions
+</details>
 
-**Is this a voice plugin?** Yes. It reads DSH replies or a selected passage aloud with Edge, local GSV-TTS-Lite, DeepSeek's official speech or an OpenAI-compatible service.
+## Read aloud
 
-**Can it make audiobooks?** Yes. The studio imports TXT, Markdown and EPUB, casts characters, supports line-by-line review and resume, and exports SRT subtitles or an M4B.
+Open **Settings → Voice Settings**. Choose a voice under **Read aloud** and preview it. The [bundled Xiaoxiao sample](docs/images/welcome-zh-cn.mp3?raw=true) checks local playback even when Edge is offline.
 
-**What does M4B export require?** FFmpeg (including ffprobe) installed and available on the command line. SRT subtitle export does not need it.
+| To listen | What to do |
+| --- | --- |
+| Hear a reply | Click the speaker button next to the message |
+| Hear part of a reply | Select one Chinese character or a passage and choose **Read selection** |
+| Listen as DSH writes | Enable **Auto-read assistant replies** and **Read visible sentences while the reply streams**, then save. Speech can start at a natural pause |
+| Keep listening to the current reply | Turn off **New replies interrupt current read** and save |
+| Replay a sentence | Enable sentence tracking in the player. Highlighting and sentence jumps apply to the next reading |
 
-**Do I need a GPU?** Not for Edge, DeepSeek or OpenAI-compatible services. Local GSV voice cloning works best with an NVIDIA GPU and the model files.
+Automatic reading is off by default. Edge and GSV can start at a natural pause in a long opening sentence and prepare one audio clip ahead. Once a reply is complete, Edge can combine adjacent short sentences to reduce network requests. Stop silences the rest of that reply. When DSH retries or cancels a response, the plugin removes its pending speech from the queue.
 
-## Docs
+## Voices
 
-- [Plugin page](https://taoruiliu19.github.io/gsv-market/plugin.html): what the voice and audiobook plugin does
-- [Guide](GUIDE_EN.md): install, voice settings, narration studio, advanced options, troubleshooting
-- [Submit a voice](docs/VOICE_MARKET.md) · [Publishing and tests](docs/PUBLISHING.md) · [Changelog](CHANGELOG_EN.md)
-- [Voice Market](https://taoruiliu19.github.io/gsv-market/)
+- **My voices** lets you add a recording you have permission to use and its exact transcript for local GSV. Preview before saving.
+- **Voice Market** is available with every provider. Review the license and select **Sample** to hear the original recording. Installing a voice keeps the current provider. Choose **Sync catalog** to look for new voices or [submit a voice](docs/VOICE_MARKET.md#english).
+- **Test with GSV** lets you compare installed voices. Expand **GSV test line**, type a phrase you often read and try it with each preset before selecting a voice for daily reading.
+- **Pronunciation lexicon** accepts one rule per line, such as `DSH=DeepSeek`. Set provider-specific readings for names and abbreviations.
 
-## Development
+Downloading a recording for the first time requires internet access. Try English reference voices in English first. Short interjections, dialects and proper names still benefit from a listening check.
+
+## Engines
+
+Choose a provider in **Settings → Voice Settings → Engines**. DSH remembers your voice for each provider.
+
+| Provider | Getting started |
+| --- | --- |
+| Edge | Requires internet access and sends the text to the online service. No API key or GPU required |
+| Local GSV-TTS-Lite | Select **Run checks**, follow the setup steps and add a preset under Voices. Once configured, synthesis works offline |
+| DeepSeek | Can reuse your DSH credentials. Usage is billed. You can set a daily character limit for automatic reading |
+| Custom TTS | Supply an OpenAI-compatible speech endpoint, model and voice |
+
+## Extras · Narration studio
+
+Open **Voice Settings → Extras → Narration studio** to paste dialogue or import TXT, Markdown or EPUB. Assign voices, review individual lines and resume playback from your library.
+
+[Listen to a nine-second scene from The Ferry](docs/images/novel-three-voices.mp3?raw=true) · [Studio guide](GUIDE_EN.md#studio)
+
+M4B export requires FFmpeg and ffprobe. Reading messages and exporting SRT subtitles work without them.
+
+## Help and development
+
+[Guide and troubleshooting](GUIDE_EN.md) · [Changelog](CHANGELOG_EN.md) · [Publishing and tests](docs/PUBLISHING.md) · [Report an issue](https://github.com/TaoruiLiu19/dsh-gsv/issues)
 
 ```bash
 pnpm install --frozen-lockfile
