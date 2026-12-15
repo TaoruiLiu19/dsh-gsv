@@ -1,6 +1,11 @@
-# dsh-gsv-tts · DeepSeek Harness 语音朗读插件
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-zh-dark.png">
+    <img src="docs/images/readme-zh-light.png" alt="dsh-gsv-tts — 让 DeepSeek 的回答，有自己的声音。语音朗读 · 声音克隆 · 有声书制作" width="900">
+  </picture>
+</h1>
 
-**在 DSH 里，点一下就能听回复。** 选中一段文字可以只听重点，也可以让助手边回答边朗读。浮动播放器支持暂停、跳句、调速和下载。
+**在 DeepSeek Harness（DSH）里，点一下就能听回复。** 选中一段文字可以只听重点，也可以让助手边回答边朗读。浮动播放器支持暂停、跳句、调速和下载。
 
 首次安装默认使用 Edge 云端语音，联网即可试听，无需 API Key 或显卡。想在本机合成，可以切换到 GSV，使用自己的录音或社区音色。
 

@@ -34,9 +34,9 @@ try {
     const content = readFileSync(join(unpacked, file));
     assert.ok(content.equals(readFileSync(join(repo, file))), 'Outdated file: ' + file);
     if (!file.endsWith('.md')) continue;
-    // The npm archive omits sources, artwork and test fixtures. Check local
+    // The npm archive omits sources, unrelated artwork and test fixtures. Check local
     // links in the distributed guides without contacting any external site.
-    for (const [, link] of content.toString('utf8').matchAll(/(?:\]\(|\s(?:src|href)=["'])([^)"'\s]+)/gu)) {
+    for (const [, link] of content.toString('utf8').matchAll(/(?:\]\(|\s(?:src|srcset|href)=["'])([^)"'\s]+)/gu)) {
       const path = link.split(/[?#]/u)[0];
       if (!path || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(path)) continue;
       const target = posix.join(posix.dirname(file), decodeURIComponent(path));

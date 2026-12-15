@@ -53,6 +53,8 @@
     "scripts/gsv-lazy-featurizers.patch",
     "cordis.patch.yml",
     "docs/voices.json",
+    "docs/images/readme-zh-light.png",
+    "docs/images/readme-zh-dark.png",
     "docs/images/read-button.png",
     "docs/images/floating-player.png",
     "docs/images/reading-before.wav",
