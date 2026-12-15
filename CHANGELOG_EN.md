@@ -4,6 +4,7 @@ All notable changes to dsh-gsv-tts are documented in this file. Format based on 
 
 ## [5.9.0-rc.1] - 2026-12-15
 
+- Use a shared blue palette for voice settings, the Voice Market, floating controls and studio. The bundled Whalesong animation appears on the studio shortcut and sample player and respects reduced motion.
 - Browse the Voice Market with any provider. Play the source recording, install a voice and switch the reading provider in separate steps. Test a custom line, a short reply or an English greeting with GSV.
 - Bind preview and installation to the listed files and license. Retry known public recordings on alternate hosts after connection failures. Recheck cached files and prevent preset name collisions.
 - Improve contextual Mandarin readings in the managed GSV engine. Keep single-character responses with the following sentence when possible.

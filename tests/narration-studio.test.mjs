@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -74,7 +74,6 @@ test('工作台脚本可解析，安装包内三声样片可直接播放', async
   assert.equal(seek.status, 206);
   assert.equal(seek.headers.get('content-range'), 'bytes 345-567/' + full.length);
   assert.deepEqual(Buffer.from(await seek.arrayBuffer()), full.subarray(345, 568));
-  assert.doesNotMatch(narrationStyle, /cover\.webp|narration-ferry/);
   assert.equal((await request('mark.svg')).headers.get('content-type'), 'image/svg+xml');
 });
 
@@ -84,4 +83,27 @@ test('离线扬声器示例独立于配音工作台，支持播放器 Range 请�
   assert.equal(res.status, 206);
   assert.equal(res.headers.get('content-type'), 'audio/mpeg');
   assert.equal((await res.arrayBuffer()).byteLength, 128);
+});
+
+test('工作台与设置共用随包 GIF，支持 HEAD、私有缓存和系统减少动态效果', async t => {
+  const request = await workbench(t);
+  const asset = 'whalesong-ascii.gif';
+  const original = await readFile(new URL('../docs/images/' + asset, import.meta.url));
+  const head = await request('../' + asset, undefined, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.body, null);
+  assert.equal(head.headers.get('content-length'), String(original.length));
+  const res = await request('../' + asset);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/gif');
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(res.headers.get('cache-control'), /private/);
+  assert.equal(original.toString('ascii', 0, 6), 'GIF89a');
+  assert.ok(Buffer.from(await res.arrayBuffer()).equals(original));
+  const client = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+  for (const template of [narrationStyle, client]) {
+    assert.ok(template.includes('/api/dsh-gsv-tts/' + asset));
+    assert.match(template, /prefers-reduced-motion:\s*no-preference/);
+    assert.doesNotMatch(template, /narration-ferry|narration\/cover\.webp/);
+  }
 });

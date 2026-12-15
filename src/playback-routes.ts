@@ -1,3 +1,4 @@
+import { openAsBlob } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { serveAudioBytes, TTS_API_PATH, type AudioStore } from './audio-store.js';
@@ -236,6 +237,15 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   route('/narration/mark.svg', ['GET'], () => new Response(studioMark, { headers: {
     'Content-Type': 'image/svg+xml', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
   } }));
+  // Both the settings link and the studio use the same private, same-origin
+  // image. Loading the artwork does not need to open the book archive.
+  route('/whalesong-ascii.gif', ['GET', 'HEAD'], async request => {
+    const art = await openAsBlob(new URL('../docs/images/whalesong-ascii.gif', import.meta.url));
+    return new Response(request.method === 'HEAD' ? null : art, { headers: {
+      'Content-Type': 'image/gif', 'Content-Length': String(art.size),
+      'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+    } });
+  });
   const sample = (file: string) => async (request: Request) => {
     const clip = await readFile(new URL('../docs/images/' + file, import.meta.url));
     const response = serveAudioBytes(request, clip.length, 'audio/mpeg', (start, end) =>

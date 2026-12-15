@@ -11,6 +11,7 @@ export function releaseFiles(root) {
     'docs/voices.json',
     // Bundled audio and documentation assets.
     'docs/images/novel-three-voices.mp3', 'docs/images/welcome-zh-cn.mp3',
+    'docs/images/whalesong-ascii.gif',
     'docs/images/read-button.png',
     'docs/images/floating-player.png',
     'docs/images/reading-before.wav', 'docs/images/reading-after.wav',
@@ -25,7 +26,7 @@ export function releaseFiles(root) {
   }
   for (const readme of ['README.md', 'README_EN.md', 'GUIDE.md', 'GUIDE_EN.md']) {
     const body = readFileSync(join(root, readme), 'utf8');
-    for (const [path] of body.matchAll(/docs\/images\/[\w.-]+\.(?:png|webp|jpg|svg|wav)/gu)) files.add(path);
+    for (const [path] of body.matchAll(/docs\/images\/[\w.-]+\.(?:png|webp|gif|jpg|svg|wav)/gu)) files.add(path);
   }
   return [...files].sort();
 }

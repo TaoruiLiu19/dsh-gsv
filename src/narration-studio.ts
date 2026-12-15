@@ -184,6 +184,7 @@ const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
 function updateTheme() {
   const dark = (root.dataset.theme || (darkMedia.matches ? 'dark' : 'light')) === 'dark';
   root.classList.toggle('dark', dark);
+  if (window.parent !== window) window.parent.postMessage({ type: 'dsh-gsv-studio-theme', dark }, '*');
   fields.theme.title = dark ? '切换至浅色' : '切换至深色';
   fields.theme.setAttribute('aria-label', fields.theme.title);
 }

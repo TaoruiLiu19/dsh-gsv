@@ -407,9 +407,26 @@ function switchStudioViews() {
       query.dispatchEvent(new Event('input'));
       check(one('#books li').hidden === (term !== '渡口'), 'Search');
     }
+    const checkPalette = () => {
+      const style = selector => getComputedStyle(one(selector));
+      const button = style('#generateListen');
+      const accent = button.backgroundColor;
+      check(style('nav [aria-current]').color === accent && style('.brand rect').fill === accent
+        && style('#playSample').backgroundColor === accent, 'Studio accents diverged');
+      check(style('.brand path').stroke === button.color && style('#playSample').color === button.color,
+        'Studio foreground colors diverged');
+      const luminance = color => color.match(/\d+/g).slice(0, 3).map(v => Number(v) / 255)
+        .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const [low, high] = [luminance(accent), luminance(button.color)].sort((a, b) => a - b);
+      check((high + 0.05) / (low + 0.05) >= 4.5, 'Primary button text contrast');
+      return accent;
+    };
     const dark = document.documentElement.classList.contains('dark');
+    const before = checkPalette();
     click('#theme');
     check(dark !== document.documentElement.classList.contains('dark'), 'Theme did not change');
+    check(checkPalette() !== before, 'Accent did not follow the theme');
     click('button[aria-controls=editor]');
     check(!one('#editor').hidden && one('#bookUpload').hidden && one('#history').hidden, 'Editor');
     check(input.value === script && one('#review').open, 'Lost script or review state');

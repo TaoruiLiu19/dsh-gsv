@@ -263,6 +263,13 @@ test('真实 DSH Web 验证小说工具调用、续章、认证音频路由与�
     assert.equal(welcome.headers.get('content-type'), 'audio/mpeg');
     assert.match(welcome.headers.get('content-range'), /^bytes 0-127\/\d+$/);
     assert.equal((await welcome.arrayBuffer()).byteLength, 128);
+    assert.equal((await fetchRoute(api + '/whalesong-ascii.gif')).status, 401);
+    const illustration = await fetchRoute(api + '/whalesong-ascii.gif', { headers: { cookie } });
+    assert.equal(illustration.status, 200);
+    assert.equal(illustration.headers.get('content-type'), 'image/gif');
+    const image = Buffer.from(await illustration.arrayBuffer());
+    assert.equal(image.toString('ascii', 0, 6), 'GIF89a');
+    assert.equal(image.at(-1), 0x3b);
     const marketplace = await json('/registry/list', { bundledOnly: true });
     assert.equal(marketplace.status, 200);
     const listed = await marketplace.json();
