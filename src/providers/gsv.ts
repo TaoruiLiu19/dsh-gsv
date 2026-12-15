@@ -132,11 +132,32 @@ export class GsvProvider implements TTSProvider {
     // promptText 留空时交给服务端：引擎支持 ASR 则自动转写，否则返回明确错误
 
     const cfg = opts.config ?? this.opts.getConfig();
+    // An installed, managed engine may be asleep for reading and auditions
+    // too. Boot has a separate deadline and is shared by concurrent callers.
+    // Never repeat a request that has already produced any visible output.
+    const caller = signal ?? new AbortController().signal;
+    let delivered = false;
+    try {
+      for await (const chunk of this.checkedAudio(text, voice, caller, cfg, opts)) {
+        delivered = true;
+        yield chunk;
+      }
+    } catch (error) {
+      caller.throwIfAborted();
+      if (delivered || !connectionRefused(error) || !this.opts.startNarrationEngine) throw error;
+      if (!await this.opts.startNarrationEngine(cfg, caller, voice)) throw error;
+      caller.throwIfAborted();
+      yield* this.checkedAudio(text, voice, caller, cfg, opts);
+    }
+  }
+
+  private async *checkedAudio(text: string, voice: VoicePreset, signal: AbortSignal,
+    cfg: Config, opts: GsvStreamOptions): AsyncIterable<ProviderChunk> {
     const input = gsvReading(text, cfg.lexicon);
     const minimum = minimumAudioSeconds(input, cfg.gsvSpeed);
     const timeoutMs = opts.timeoutMs ?? cfg.timeout;
-    const signals = [signal, timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined];
-    const operation = AbortSignal.any(signals.filter((item): item is AbortSignal => Boolean(item)));
+    const operation = timeoutMs > 0 ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : signal;
+    operation.throwIfAborted();
     if (!minimum) {
       yield* this.requestAudio(input, voice, operation, cfg, opts, text);
       return;
@@ -201,21 +222,13 @@ export class GsvProvider implements TTSProvider {
       return_subtitles: opts?.captions ?? false,
     };
 
-    const send = () => fetch(`${cfg.apiUrl.replace(/\/$/, '')}/tts/stream`, {
+    const resp = await fetch(`${cfg.apiUrl.replace(/\/$/, '')}/tts/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...this.opts.headers?.(cfg.apiUrl) },
       body: JSON.stringify(body),
       redirect: 'error',
       signal: operation,
     });
-    let resp: Response;
-    try { resp = await send(); }
-    catch (error) {
-      if (!opts?.narration || !connectionRefused(error)) throw error;
-      operation.throwIfAborted();
-      if (!await this.opts.startNarrationEngine?.(cfg, operation, voice)) throw error;
-      resp = await send();
-    }
 
     if (!resp.ok) {
       const detail = await resp.text().catch(() => '');

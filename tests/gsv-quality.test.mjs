@@ -69,3 +69,29 @@ test('短句、中英混合、加速播放及主动取消', async t => {
   await assert.rejects(run(text, {}, AbortSignal.abort()).next(), { name: 'AbortError' });
   assert.equal(bodies.length, 3);
 });
+
+test('普通朗读与试听在拒绝连接时各自只启动一次，模型加载不占合成时限', async t => {
+  const cfg = snapshotConfig({ provider:'gsv', voices:[preset] });
+  const seen = [];
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (++calls % 2) throw new TypeError('fetch failed', { cause: Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }) });
+    return new Response('event: audio\ndata: {"audio":"AAAAAA==","sample_rate":32000}\n\nevent: done\ndata: {"total_duration":1}\n\n');
+  });
+  const gsv = new GsvProvider({
+    getConfig: () => cfg,
+    async startNarrationEngine(config, signal, voice) {
+      assert.equal(config, cfg);
+      seen.push(voice);
+      await new Promise(resolve => setTimeout(resolve, 65));
+      signal.throwIfAborted();
+      return true;
+    },
+  });
+  for (const captions of [true, false]) {
+    const items = await Array.fromAsync(gsv.streamWithPreset('你好', preset, t.signal, { timeoutMs: 45, captions }));
+    assert.equal(items[0].data.length, 4);
+  }
+  assert.deepEqual(seen, [preset, preset]);
+  assert.equal(calls, 4);
+});

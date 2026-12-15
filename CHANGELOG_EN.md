@@ -2,6 +2,13 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0-beta.9] - 2026-12-15
+
+- Prepare one sentence ahead for live Edge and GSV replies. Stop cancels pending speech for the same turn. A waiting reader can use a short-lived Edge connection before sending any text.
+- Start the installed local engine on demand for reading and voice previews. Preserve speaker mixes and noise settings in previews.
+- Include a one-click offline speaker check, starter Edge voices and cancellable sequential previews. Avoid switching speakers on transport failures.
+- Keep split URLs, code spans, tables and decimal numbers from disrupting streamed sentences.
+
 ## [5.9.0-beta.8] - 2026-12-15
 
 - Open Voice Settings on Read aloud. Use Voices to manage presets, the market and pronunciation, and Engines to configure providers.

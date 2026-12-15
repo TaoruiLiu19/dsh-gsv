@@ -51,6 +51,9 @@ Switch in **Settings → Voice Settings → Engines → Speech provider**. Each 
 
 ## Playback and reliability
 
+- **First listen.** The Edge voice menu includes starter voices while the wider catalog loads. The offline sample is a bundled recording. Real Edge synthesis needs a network connection.
+- **Live replies.** When live reading is enabled and a listener is waiting, Edge can open a short-lived connection while DSH writes. No text is sent until speech is requested. During playback, Edge and GSV can prepare one sentence ahead. DeepSeek and custom services wait for playback to finish. Stopping a live reply skips its remaining sentences.
+
 - **Listen while you download.** Concurrent playback and downloads of identical speech can share a synthesis job. Each listener can cancel independently. The upstream task stops when the last listener cancels.
 - **Keep your budget across workspaces.** The optional DeepSeek auto-read character limit uses one daily ledger per DSH user directory, shared by its workspaces and profiles. Leave the limit blank for unlimited auto-read or set it to `0` to stop new automatic synthesis. Check the provider's bill for actual charges.
 - **Install both voice files together.** The Voice Market enforces transfer limits and verifies SHA-256 during download. It publishes the speaker and prompt files after both pass, and preserves the old voice if saving the new configuration fails.

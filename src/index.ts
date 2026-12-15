@@ -172,7 +172,7 @@ export function apply(ctx: any, config: any) {
     return result;
   };
 
-  // 常驻模式在后台启动并尝试预热。节能模式在小说合成需要时才启动。
+  // 常驻模式在后台启动并尝试预热。节能模式在朗读、试听或配音实际需要本机合成时启动。
   let autoStartStarted = false;
   const autoStartEngine = async (): Promise<void> => {
     if (autoStartStarted) return;

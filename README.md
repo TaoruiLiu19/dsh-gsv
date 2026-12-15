@@ -39,7 +39,7 @@ dsh plugin --profile web add dsh-gsv-tts
 用 `pnpm view dsh-gsv-tts dist-tags` 查看 npm 发布版本。要使用下文的新布局，请使用随附的 TGZ，或在源码目录运行 `pnpm install --frozen-lockfile` 和 `pnpm pack`。在安装包所在目录执行以下命令，安装后保留该文件。Web 用户将 `desktop` 换成 `web`。
 
 ```bash
-dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-beta.8.tgz"
+dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-beta.9.tgz"
 ```
 
 更新时重新运行安装命令。卸载可用 `dsh plugin --profile desktop remove dsh-gsv-tts`。
@@ -48,7 +48,7 @@ dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-beta.8.tgz"
 
 ## 日常朗读
 
-打开 **设置 → 声音设置**，默认进入 **日常朗读**。在这里选音色并试听。
+打开 **设置 → 声音设置**，默认进入 **日常朗读**。在这里选音色并试听。联网不稳定时，可先点「离线示例 · 晓晓」[播放内置录音](docs/images/welcome-zh-cn.mp3?raw=true)，单独检查扬声器。
 
 | 想怎么听 | 操作 |
 | --- | --- |
@@ -58,7 +58,7 @@ dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-beta.8.tgz"
 | 保留当前播放 | 关闭「新回复打断当前朗读」并保存 |
 | 回听某一句 | 在播放器开启逐句跟读，从下一次朗读开始可跳句、看高亮 |
 
-自动朗读默认关闭。开启后，模型重试或取消时，插件会撤销对应的待播语音。
+自动朗读默认关闭。边生成边听时，Edge 和 GSV 可以在播放期间准备下一句。点击停止会跳过这次回复的剩余内容。开启后，模型重试或取消时，插件会撤销对应的待播语音。
 
 ## 声音中心
 

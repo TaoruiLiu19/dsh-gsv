@@ -60,3 +60,8 @@ test('长度常量存在且顺序合理', () => {
   assert.equal(typeof SEGMENT_MAX_CHARS, 'number');
   assert.ok(MAX_SEGMENTED_TEXT_LENGTH > MAX_TEXT_LENGTH);
 });
+
+test('全角标点紧邻网址时保留下一句，未闭合的代码块不送入合成', () => {
+  assert.equal(TextCleaner.clean('详见https://example.org/guide。接下来听我说。'), '详见。接下来听我说。');
+  assert.equal(TextCleaner.clean('正文。\n~~~js\nsecret();'), '正文。');
+});

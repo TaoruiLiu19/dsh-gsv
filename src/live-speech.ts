@@ -1,5 +1,5 @@
 import { speechSentences } from './segmenter.js';
-import { MAX_SEGMENTED_TEXT_LENGTH } from './text-cleaner.js';
+import { MAX_SEGMENTED_TEXT_LENGTH, speechSurface, TextCleaner } from './text-cleaner.js';
 import type { Config } from './types.js';
 
 export type AssistantFrame =
@@ -20,7 +20,7 @@ interface Attempt {
   id: string;
   controller: AbortController;
   raw: string;
-  fenced: boolean;
+  fenced: string;
   overflow: boolean;
   committed?: { id: string; text: string };
   emitted: boolean;
@@ -31,6 +31,38 @@ export class LiveSpeechQueue {
   readonly items: PendingSpeech[] = [];
   readonly cancelled: string[] = [];
   sequence = 0;
+  revision = 0;
+  private readonly listeners = new Set<() => void>();
+  private retained = 0;
+
+  get liveReaderSignal(): AbortSignal | undefined {
+    return this.listeners.size ? this.attempt?.controller.signal : undefined;
+  }
+
+  // Long polls carry only a cursor. A withdrawal wakes the player even if
+  // there is no new sentence. A bounded timeout tolerates lost connections.
+  async waitForChange(revision: number, timeout: number, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    if (revision !== this.revision || this.listeners.size >= 16 || timeout <= 0) return;
+    await new Promise<void>(resolve => {
+      const finish = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', finish);
+        this.listeners.delete(finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, Math.min(timeout, 1500));
+      this.listeners.add(finish);
+      signal.addEventListener('abort', finish, { once: true });
+    });
+    signal.throwIfAborted();
+  }
+
+  private notify() {
+    this.revision++;
+    for (const wake of this.listeners) wake();
+  }
+
   private attempt?: Attempt;
 
   add(messageId: string, text: string, attempt?: Attempt): void {
@@ -38,7 +70,14 @@ export class LiveSpeechQueue {
     this.items.push({ seq: ++this.sequence, messageId, text, ...(attempt ? {
       attemptId: attempt.id, signal: attempt.controller.signal, config: attempt.settings,
     } : {}) });
-    if (this.items.length > 32) this.items.shift();
+    this.retained += text.length;
+    // One rapidly generated answer can easily contain more than 32 sentences.
+    // Bound both the item count and the text held per session.
+    while (this.items.length > (attempt ? 512 : 32) ||
+      (this.items.length > 1 && this.retained > MAX_SEGMENTED_TEXT_LENGTH * 2)) {
+      this.retained -= this.items.shift()!.text.length;
+    }
+    this.notify();
   }
 
   commit(messageId: string, text: string, live: boolean): void {
@@ -54,7 +93,7 @@ export class LiveSpeechQueue {
     }
     if (frame.type === 'start') {
       if (this.attempt) this.withdraw(this.attempt);
-      this.attempt = { id: frame.attemptId, raw: '', fenced: false, overflow: false,
+      this.attempt = { id: frame.attemptId, raw: '', fenced: '', overflow: false,
         emitted: false, controller: new AbortController(), settings: config };
       return;
     }
@@ -66,7 +105,9 @@ export class LiveSpeechQueue {
     }
     if (frame.outcome.kind === 'committed' && frame.outcome.eventType === 'assistant/message') {
       this.consume(active, '', true);
-      if (!active.emitted && active.committed) this.add(active.committed.id, active.committed.text, active);
+      if (!active.emitted && active.committed && TextCleaner.clean(active.committed.text)) {
+        this.add(active.committed.id, active.committed.text, active);
+      }
     } else {
       this.withdraw(active);
     }
@@ -78,8 +119,12 @@ export class LiveSpeechQueue {
     this.cancelled.push(attempt.id);
     if (this.cancelled.length > 16) this.cancelled.shift();
     for (let i = this.items.length - 1; i >= 0; i--) {
-      if (this.items[i].attemptId === attempt.id) this.items.splice(i, 1);
+      if (this.items[i].attemptId === attempt.id) {
+        this.retained -= this.items[i].text.length;
+        this.items.splice(i, 1);
+      }
     }
+    this.notify();
   }
 
   private consume(attempt: Attempt, delta: string, final: boolean): void {
@@ -91,23 +136,26 @@ export class LiveSpeechQueue {
       return;
     }
     const emit = (text: string) => {
-      if (!text.trim()) return;
+      if (!/[\p{L}\p{N}]/u.test(text)) return;
       attempt.emitted = true;
       this.add(`${attempt.id}:${this.sequence + 1}`, text, attempt);
     };
     for (;;) {
-      const marker = attempt.raw.indexOf('```');
+      const token = attempt.fenced || /```|~~~/u.exec(attempt.raw)?.[0];
+      if (!token) break;
+      const marker = attempt.raw.indexOf(token);
       if (marker < 0) break;
-      if (!attempt.fenced) emit(attempt.raw.slice(0, marker));
+      if (!attempt.fenced) emit(speechSurface(attempt.raw.slice(0, marker), false));
       attempt.raw = attempt.raw.slice(marker + 3);
-      attempt.fenced = !attempt.fenced;
+      attempt.fenced = attempt.fenced ? '' : token;
     }
     if (attempt.fenced) {
-      attempt.raw = final ? '' : attempt.raw.match(/`{1,2}$/)?.[0] ?? '';
+      attempt.raw = final ? '' : attempt.raw.match(/(?:`{1,2}|~{1,2})$/)?.[0] ?? '';
       return;
     }
     let consumed = 0;
-    for (const segment of speechSentences(attempt.raw, !final)) {
+    const visible = speechSurface(attempt.raw, !final);
+    for (const segment of speechSentences(visible, !final)) {
       emit(segment);
       consumed += segment.length;
     }

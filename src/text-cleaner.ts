@@ -7,16 +7,40 @@ export const FIRST_SEGMENT_MAX_CHARS = 30;
 /** 后续单段最大字符数：兼顾引擎单请求超时（默认 30 秒）与逐段请求开销。 */
 export const SEGMENT_MAX_CHARS = 150;
 
+// Preserve every UTF-16 offset so the stream reader can slice the original
+// (possibly incomplete) Markdown at a sentence boundary without rereading it.
+const blank = (value: string) => ' '.repeat(value.length);
+const link = /\[([^\[\]\n]+)\]\([^\n)]*\)/gu;
+const webAddress = /https?:\/\/[^\s，。！？；、）”》」』]+/giu;
+const inlineCode = /`[^`\n]*`/gu;
+
+export function speechSurface(input: string, partial: boolean): string {
+  // If an unfinished URL follows a complete sentence, padding it with
+  // spaces would let the segmenter consume only its prefix.
+  if (partial) input = input.replace(/https?:\/\/[^\s，。！？；、）”》」』]*$/iu, '');
+  let surface = input.replace(inlineCode, blank)
+    .replace(link, (match, label) => ' ' + label + ' '.repeat(match.length - label.length - 1))
+    .replace(webAddress, blank)
+    .replace(/^[ \t]*\|[^\n]*\|[ \t]*$/gmu, blank);
+  if (partial) {
+    // Do not expose the inside of an unfinished inline span, link or table
+    // while the model streams a URL, code or punctuation one token at a time.
+    const line = surface.lastIndexOf('\n') + 1;
+    const pending = surface.slice(line).search(/`|\[[^\[\]\n]*(?:\](?:\([^)\n]*)?)?$|^[ \t]*\|/u);
+    if (pending >= 0) surface = surface.slice(0, line + pending);
+  }
+  return surface;
+}
+
 export class TextCleaner {
   static clean(text: string): string {
     return text
-      // 先处理 markdown 链接，再删裸 URL —— 顺序不能反，否则 URL 被吃掉后
-      // 链接正则匹配不到 `)`，会残留 "[文本](" 残片
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-      .replace(/https?:\/\/\S+/g, '')
+      // Keep adjacent Chinese text when a link has no trailing whitespace.
+      .replace(link, '$1')
+      .replace(webAddress, '')
       // 代码块 / 行内代码
-      .replace(/```[\s\S]*?```/g, '')
-      .replace(/`[^`]*`/g, '')
+      .replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, '')
+      .replace(inlineCode, '')
       // markdown 结构标记：标题、引用、无序/有序列表
       .replace(/^#{1,6}\s+/gm, '')
       .replace(/^>\s?/gm, '')

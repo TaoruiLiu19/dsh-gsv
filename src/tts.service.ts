@@ -129,6 +129,10 @@ export class TTSService {
     return this.gsv;
   }
 
+  prepareLiveEdge(signal: AbortSignal) {
+    this.edge.prepareLive?.(signal);
+  }
+
   listVoices(kind?: ProviderKind): Promise<VoiceInfo[]> {
     return this.provider(kind).listVoices();
   }
@@ -432,7 +436,7 @@ export class TTSService {
     if (config.provider === 'edge') {
       const operation = AbortSignal.timeout(Math.ceil(config.timeout));
       const combined = signal ? AbortSignal.any([signal, operation]) : operation;
-      const { mp3, cues } = await this.edgeAudio(text, String(voice), combined, job.strictVoice, job.openingNarration);
+      const { mp3, cues } = await this.edgeAudio(text, String(voice), combined, job.strictVoice, job.openingNarration, 4, job.automatic);
       signal.throwIfAborted();
       const saved = this.audioStore.saveRaw(name, mp3);
       this.remember(name, { audioUrl: saved.url, bytes: mp3.length, duration: mp3.length * 8 / 48000, parts: 1, cues });
@@ -755,10 +759,9 @@ export class TTSService {
   }
 
   private async edgeAudio(text: string | (() => string), voice: string, signal: AbortSignal,
-    strictVoice = false, opening = false, attemptBudget = 4): Promise<{ mp3: Buffer; cues: SpeechCue[] }> {
-    const fallback = defaultVoiceFor('edge') || 'zh-CN-XiaoxiaoNeural';
-    const attempts = strictVoice ? Array<string>(attemptBudget).fill(voice)
-      : voice === fallback ? [voice, voice, voice] : [voice, voice, voice, fallback];
+    strictVoice = false, opening = false, attemptBudget = 4, automatic = false): Promise<{ mp3: Buffer; cues: SpeechCue[] }> {
+    // Never cache a fallback speaker under the user's chosen voice ID.
+    const attempts = Array<string>(strictVoice ? attemptBudget : 3).fill(voice);
     let lastError: unknown;
     let rejections = 0;
     let recoverable = strictVoice;
@@ -772,8 +775,8 @@ export class TTSService {
       try {
         const input = typeof text === 'function' ? text() : text;
         // Leave time for a retry even if a single connection stops responding.
-        const timeoutMs = strictVoice ? (input.length <= 120 ? 7500 : 12000) : undefined;
-        for await (const chunk of this.edge.stream(input, id, signal, timeoutMs)) {
+        const timeoutMs = input.length <= 120 ? 7500 : input.length <= 300 || strictVoice ? 12000 : undefined;
+        for await (const chunk of this.edge.stream(input, id, signal, timeoutMs, automatic)) {
           if (chunk.mime === 'audio/mpeg' && chunk.data.length) parts.push(Buffer.from(chunk.data));
           if (chunk.cues) cues.push(...chunk.cues);
         }
@@ -784,7 +787,8 @@ export class TTSService {
       } catch (error) {
         signal.throwIfAborted();
         lastError = error;
-        rateLimited = strictVoice && /\b429\b|rate\s*limit|throttl/iu.test(String(error));
+        rateLimited = /\b429\b|rate\s*limit|throttl/iu.test(String(error));
+        if (rateLimited && !strictVoice) throw new Error('Edge 暂时限流（429），请稍后再试。', { cause: error });
         if (rateLimited) {
           const now = Date.now();
           this.edgeNarrationRetryAt = Math.max(this.edgeNarrationRetryAt, now + 3500 * 2 ** index);

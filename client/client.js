@@ -250,6 +250,10 @@ const DEEPSEEK_VOICE_OPTIONS = [
 ];
 
 // 提供方目录兜底（服务端 /provider/catalog 可用时以其为准）：Tab、能力、默认音色都从这里来
+const STARTER_EDGE_VOICES = [
+	{ id:"zh-CN-XiaoxiaoNeural", name:"晓晓" }, { id:"zh-CN-YunxiNeural", name:"云希" },
+	{ id:"zh-CN-XiaoyiNeural", name:"晓伊" }, { id:"en-US-AriaNeural", name:"Aria" }
+];
 const DEFAULT_PROVIDER_CATALOG = [
 	{
 		id: "custom", label: "自定义 TTS", i18nKey: "mode.custom", badge: "cloud", defaultVoice: "af_sarah",
@@ -300,6 +304,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"stop": "停止",
 			"cardTitle": "声音设置",
 			"tab.reading": "日常朗读",
+			"quick.listen": "Edge 需要联网。检查扬声器可直接播放内置录音。",
+			"quick.sample": "离线示例 · 晓晓",
+			"quick.local": "首次合成会按需启动已安装的本地引擎，加载模型需要一些时间。",
+			"quick.noPreset": "还没有本地音色。请到声音中心安装音色，或添加已获授权的参考录音。",
 			"tab.voice": "声音中心",
 			"tab.engine": "引擎管理",
 			"extras": "附加功能",
@@ -451,6 +459,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"stop": "Stop",
 			"cardTitle": "Voice Settings",
 			"tab.reading": "Read aloud",
+			"quick.listen": "Edge needs internet access. Test your speakers with the bundled clip.",
+			"quick.sample": "Offline sample · Xiaoxiao",
+			"quick.local": "The local engine starts on demand. Loading models may take a moment.",
+			"quick.noPreset": "Open Voices to install a preset or add a recording you have permission to use.",
 			"tab.voice": "Voices",
 			"tab.engine": "Engines",
 			"extras": "Extras",
@@ -647,6 +659,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 			index: 0,
 			audio: null,
 			error: null,
+			onInterrupt: null,
+			preloaded: null,
+			audible: false,
 			streamingKey: null, // 流式朗读中：队列暂时播空时保持 loading，等下一段到达
 			waitingForSegment: false,
 			buffering: false,
@@ -671,11 +686,34 @@ const DEFAULT_PROVIDER_CATALOG = [
 					const a = player.audio;
 					player.audio = null;
 					a.pause();
-					try { a.src = ""; a.load(); } catch { /* 忽略 */ }
+					try { if (a.removeAttribute) a.removeAttribute("src"); else a.src = ""; a.load(); } catch { /* 忽略 */ }
 				}
 			},
+			_clearPreload() {
+				const next = player.preloaded;
+				player.preloaded = null;
+				if (next) {
+					try { next.audio.removeAttribute("src"); next.audio.load(); } catch {}
+				}
+			},
+			_preloadNext() {
+				// A stream ticket is single-use. Only preload a completed file,
+				// and only once the browser has actually started playback.
+				const segment = player.queue[player.index + 1];
+				if (!player.audible || player.state !== "playing" || !segment?.url || segment.live
+					|| player.preloaded?.segment === segment) return;
+				player._clearPreload();
+				const audio = new Audio(localAudioUrl(segment.url));
+				audio.preload = "auto";
+				player.preloaded = { segment, audio };
+			},
 			stop() {
-					player.streamingKey = null;
+				const interrupt = player.onInterrupt;
+				player.onInterrupt = null;
+				interrupt?.();
+				player._clearPreload();
+				player.audible = false;
+				player.streamingKey = null;
 					player.waitingForSegment = false;
 					player._stopAudio();
 					player.state = "idle";
@@ -687,7 +725,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 					player.loop = false;
 					player._emit();
 				},
-				play(key, segments, opts) {
+				prepare(key) {
+				player.stop();
+				player.key = key;
+				player.state = "loading";
+				player._emit();
+			},
+			play(key, segments, opts) {
 					// 打断式播放（barge-in）：停止当前并清空待播队列
 					player.stop();
 					player._start(key, segments, opts);
@@ -718,6 +762,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 					if (player.key === key || player.streamingKey === key) {
 						const startAt = player.queue.length;
 						player.queue.push(...list);
+					player._preloadNext();
 						if (player.state === "loading" && startAt === player.index + 1) {
 							player._playIndex(startAt);
 						} else {
@@ -765,6 +810,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 						player._start(next.key, next.segments, next.opts);
 					} else {
 						lastCaptions = player.queue.filter(segment => segment.text && segment.duration);
+					player.onInterrupt = null; // natural completion, later sentences are still welcome
 						player.stop();
 					}
 				},
@@ -778,17 +824,22 @@ const DEFAULT_PROVIDER_CATALOG = [
 				player.index = i;
 				player.waitingForSegment = false;
 				player.buffering = false;
-				const audio = new Audio(localAudioUrl(seg.url));
+				player.audible = false;
+				const ready = player.preloaded;
+				const reuse = ready?.segment === seg && !ready.audio.error;
+				if (reuse) player.preloaded = null;
+				else player._clearPreload();
+				const audio = reuse ? ready.audio : new Audio(localAudioUrl(seg.url));
 				player.audio = audio;
 				applyPlaybackPrefs(audio);
 				player.state = "playing";
 				player._emit();
 				audio.addEventListener("playing", () => {
 					if (player.audio !== audio) return;
-					if (player.buffering) {
-						player.buffering = false;
-						player._emit();
-					}
+					player.audible = true;
+					player._preloadNext();
+					player.buffering = false;
+					player._emit();
 					const probe = firstAudioProbe;
 					if (!probe || probe.key !== player.key) return;
 					firstAudioProbe = null;
@@ -807,7 +858,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				audio.addEventListener("error", () => {
 					if (player.audio !== audio) return;
 					player.stop();
-					player.error = "audio-error";
+					player.error = seg.live && seg.provider === "gsv" ? "本地朗读未完成，请在声音设置的引擎管理中检查模型和连接，再试听当前音色。" : "audio-error";
 					player._emit();
 				});
 				audio.addEventListener("timeupdate", () => {
@@ -876,6 +927,29 @@ const DEFAULT_PROVIDER_CATALOG = [
 				return { elapsed, total, index: player.index, count: player.queue.length };
 			}
 		};
+
+		// A batch preview shares the player queue. Don't send more requests
+		// while paused or once the next clip has already been prepared.
+		function waitForPreviewSlot(signal) {
+			signal.throwIfAborted();
+			return new Promise((resolve, reject) => {
+				const cleanup = () => {
+					unsubscribe();
+					signal.removeEventListener("abort", abort);
+				};
+				const abort = () => { cleanup(); reject(signal.reason); };
+				const check = () => {
+					if (player.waitingForSegment || (player.audible && player.state === "playing"
+						&& player.index === player.queue.length - 1)) {
+						cleanup();
+						resolve();
+					}
+				};
+				const unsubscribe = player.subscribe(check);
+				signal.addEventListener("abort", abort, { once:true });
+				check();
+			});
+		}
 
 		// 自动播放解锁：首次用户手势时触碰一次 AudioContext，规避浏览器自动播放策略
 		function installAudioUnlock() {
@@ -1240,8 +1314,8 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const preview = /^(preview|cloud|market):/.test(player.key || "");
 			const message = idle && player.error ? "播放失败" : fullBusy ? "正在生成整段" : finished ? "朗读完成"
 				: paused ? (player.error === "play-denied" ? "点击播放" : "已暂停")
-				: player.buffering ? "正在缓冲" : player.waitingForSegment ? "等待下一句"
-				: player.state === "loading" ? "正在准备" : preview ? "音色试听" : idle ? "朗读播放器" : "正在朗读";
+				: player.waitingForSegment ? "等待下一句" : player.buffering ? "正在缓冲"
+				: player.state === "loading" || (!idle && !player.audible) ? "正在准备" : preview ? "音色试听" : idle ? "朗读播放器" : "正在朗读";
 			if (status.textContent !== message) status.textContent = message;
 			const failure = idle && player.error ? ({ "audio-error":"音频播放失败，请重新朗读。", empty:"没有可播放的音频。" }[player.error] || player.error) : fullMessage;
 			error.hidden = !failure;
@@ -1437,7 +1511,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			signal?.throwIfAborted();
 			if (data.streamUrl) {
 				// 流式 WAV：<audio> 边下边播，首音≈引擎首块
-				player.play(key, [{ url: data.streamUrl, duration: 0, live: true }]);
+				player.play(key, [{ url: data.streamUrl, duration: 0, live: true, provider }]);
 				onStart?.();
 				return;
 			}
@@ -1462,6 +1536,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const ac = new AbortController();
 			activeSpeak = ac;
 			const key = "selection:" + Date.now();
+			player.prepare(key);
 			showPanel({ text });
 			try {
 				const resp = await pluginFetch("api/dsh-gsv-tts/speak", {
@@ -1473,7 +1548,11 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				await playSpeakResponse(resp, key, ac.signal, undefined, startedAt);
 			} catch (e) {
 				if (!(e && e.name === "AbortError")) {
-					try { console.warn("[dsh-gsv-tts] 朗读选中失败:", e); } catch { /* 忽略 */ }
+					if (player.key === key) {
+						player.stop();
+						player.error = String(e?.message || e);
+						player._emit();
+					}
 				}
 			} finally {
 				if (activeSpeak === ac) activeSpeak = null;
@@ -1579,6 +1658,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				}
 				const ac = new AbortController();
 				activeSpeak = ac;
+				player.prepare(key);
 				showPanel({ sessionId, messageId });
 				try {
 					const resp = await pluginFetch("api/dsh-gsv-tts/speak", {
@@ -1589,7 +1669,10 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					});
 					await playSpeakResponse(resp, key, ac.signal, undefined, startedAt);
 				} catch (e) {
-					if (!(e && e.name === "AbortError")) setFailure(String((e && e.message) || e));
+					if (!ac.signal.aborted && player.key === key) {
+						if (player.state === "loading") player.stop();
+						setFailure(String(e?.message || e));
+					}
 				} finally {
 					if (activeSpeak === ac) activeSpeak = null;
 					setBusy(false);
@@ -1724,7 +1807,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const [error, setError] = react.useState(null);
 			const [speechMetrics, setSpeechMetrics] = react.useState(null);
 			const [modelIntegrity, setModelIntegrity] = react.useState(null);
-			const [previewBusy, setPreviewBusy] = react.useState(null); // 单条:索引 | 批量:"all" | null
+			const previewTask = react.useRef(null);
 			const [previewError, setPreviewError] = react.useState(null);
 			// 每个音色行内「高级参数」的展开状态与融合输入的草稿
 			const [advancedOpen, setAdvancedOpen] = react.useState(null);
@@ -1741,7 +1824,6 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			// ─── 4.0.0 简单模式状态（同样必须在提前 return 之前声明） ───
 			const [edgeVoices, setEdgeVoices] = react.useState([]);
 			const [providerHealth, setProviderHealth] = react.useState(null); // { available, rateLimited?, message? } | null
-			const [cloudBusy, setCloudBusy] = react.useState(null); // 'one' | 'all' | null
 			// 提供方目录：模式 Tab / 字段 / 能力由服务端 /provider/catalog 决定，客户端不再硬编码分支
 			const [providerCatalog, setProviderCatalog] = react.useState(DEFAULT_PROVIDER_CATALOG);
 			react.useEffect(() => {
@@ -1768,22 +1850,31 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					return next;
 				});
 			}, [valueJson]);
-			// provider 判定：迁移写回完成前默认按 gsv 展示（服务端已写回后快照即含 provider）
-			const provider = draft && providerCatalog.some((p) => p.id === draft.provider)
-				? draft.provider
-				: (providerCatalog.some((p) => p.id === 'gsv') ? 'gsv' : (providerCatalog[0] ? providerCatalog[0].id : 'gsv'));
+			// Match server migration even while the first settings write is pending.
+			const provider = draft && providerCatalog.some(p => p.id === draft.provider)
+				? draft.provider : draft?.voices?.length ? "gsv" : "edge";
+			react.useEffect(() => {
+				setPreviewError(null);
+				return () => {
+					const active = previewTask.current;
+					if (active) {
+						active.abort();
+						if (activeSpeak === active) stopPlayback();
+					}
+				};
+			}, [provider]);
 			// 目录驱动：能力决定显示哪些字段，而不是枚举 provider 名
 			const descriptor = providerCatalog.find((p) => p.id === provider) || DEFAULT_PROVIDER_CATALOG.find((p) => p.id === 'gsv') || DEFAULT_PROVIDER_CATALOG[0];
 			const caps = descriptor.capabilities;
-			const cloudVoices = provider === "deepseek" ? DEEPSEEK_VOICE_OPTIONS : provider === "edge" ? edgeVoices : [];
+			const cloudVoices = provider === "deepseek" ? DEEPSEEK_VOICE_OPTIONS : provider === "edge" ? (edgeVoices.length ? edgeVoices : STARTER_EDGE_VOICES) : [];
 			// Edge 音色按需加载。DeepSeek 使用固定的内置列表。
 			react.useEffect(() => {
-				if (draft === null || !caps.network) return;
+				if (draft === null || !caps.network || (provider !== "edge" && view !== "engine")) return;
 				let alive = true;
 				setProviderHealth(null);
 				let loadedVoices = edgeVoices.length > 0;
 				const load = async () => {
-					if (provider === 'edge' && !loadedVoices) {
+					if (provider === 'edge' && !loadedVoices && view !== "engine") {
 						try {
 							const vr = await settingsFetch("api/dsh-gsv-tts/provider/voices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider }) });
 							const vd = await vr.json().catch(() => ({}));
@@ -1794,6 +1885,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						} catch { /* 忽略 */ }
 					}
 					try {
+						if (view !== "engine") return;
 						const hr = await settingsFetch("api/dsh-gsv-tts/provider/health", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider }) });
 						const hd = await hr.json().catch(() => ({}));
 						if (alive) setProviderHealth({ available: !!hd.available, rateLimited: !!hd.rateLimited, message: hd.message || null });
@@ -1804,7 +1896,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				load();
 				const timer = setInterval(load, 60000); // 每分钟轻量刷新一次（服务端退避缓存）
 				return onDeactivate(() => { alive = false; clearInterval(timer); }, lifetime);
-			}, [provider, draft === null ? 0 : 1, provider === 'deepseek' ? String((draft && draft.deepseekApiKey) || '') : '']);
+			}, [provider, view === 'engine', draft === null ? 0 : 1, provider === 'deepseek' ? String((draft && draft.deepseekApiKey) || '') : '']);
 			const persistVoice = async (kind, voice) => {
 				const resp = await settingsFetch("api/dsh-gsv-tts/settings/voice", {
 					method: "POST", headers: { "Content-Type": "application/json" },
@@ -1835,60 +1927,74 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const switchProvider = kind => {
 				if (kind !== provider) void changeVoice(kind);
 			};
-			// ─── 云端音色试听：单条（当前选中）+ 全部（串行合成→排队播放，防限流） ───
-			const cloudPreview = async (voiceId) => {
-				if (!voiceId) return;
-				const key = "cloud:" + voiceId;
-				if (player.isActive(key)) { player.stop(); return; }
-				setCloudBusy("one");
+			// 串行试听，最多只多准备一个文件。换音色、停止、切走设置页均中断旧任务。
+			const preview = async (key, requests, loop = false) => {
+				if (player.isActive(key)) { stopPlayback(); return; }
+				if (microphoneActive() || !requests.length) return;
+				activeSpeak?.abort();
+				const ac = new AbortController();
+				activeSpeak = ac;
+				previewTask.current = ac;
+				const signal = ac.signal;
 				setPreviewError(null);
+				player.prepare(key);
+				showPanel(null);
+				player.onInterrupt = () => ac.abort();
+				player.beginStream(key);
+				const failures = [];
+				let started = false;
 				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/provider/preview", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ voice: voiceId, provider })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok || !data.audioUrl) throw new Error(data.message || "no audio");
-					if (!lifetime?.aborted) player.play(key, [{ url: data.audioUrl, duration: data.audioLen || 0 }]);
-				} catch (e) {
-					setPreviewError(String((e && e.message) || e));
-				} finally {
-					setCloudBusy(null);
-				}
-			};
-			const cloudPreviewAll = async () => {
-				if (player.isActive("cloud:all")) { player.stop(); return; }
-				const voices = cloudVoices || [];
-				if (voices.length === 0) return;
-				setCloudBusy("all");
-				setPreviewError(null);
-				try {
-					let first = true;
-					const errs = [];
-					for (const v of voices) {
-						if (lifetime?.aborted) return;
+					for (const req of requests) {
+						signal.throwIfAborted();
+						if (started) await waitForPreviewSlot(signal);
+						signal.throwIfAborted();
+						if (player.key !== key) return;
 						try {
-							const resp = await settingsFetch("api/dsh-gsv-tts/provider/preview", {
-								method: "POST",
-								headers: { "Content-Type": "application/json" },
-								body: JSON.stringify({ voice: v.id, provider })
-							});
-							const data = await resp.json().catch(() => ({}));
-							if (!resp.ok || !data.audioUrl) { errs.push(data.message || ("HTTP " + resp.status)); continue; }
-							if (lifetime?.aborted) return;
-							const seg = [{ url: data.audioUrl, duration: data.audioLen || 0 }];
-							if (first) { player.play("cloud:all", seg); first = false; }
-							else { player.enqueue("cloud:all", seg); }
+							let url = req.url, duration = 0;
+							if (!url) {
+								const resp = await settingsFetch("api/dsh-gsv-tts/" + req.path, {
+									method:"POST", headers:{ "Content-Type":"application/json" },
+									body:JSON.stringify(req.body), signal
+								});
+								const data = await resp.json().catch(() => ({}));
+								if (!resp.ok || !data.audioUrl) throw new Error(data.message || "HTTP " + resp.status);
+								url = data.audioUrl;
+								duration = data.audioLen || 0;
+							}
+							signal.throwIfAborted();
+							if (player.key !== key || microphoneActive()) return;
+							if (started) player.push(key, [{ url, duration }]);
+							else player._start(key, [{ url, duration }], { loop });
+							started = true;
 						} catch (e) {
-							errs.push(String((e && e.message) || e));
+							signal.throwIfAborted();
+							failures.push(String(e?.message || e));
+							if (failures.length >= 2 && !started) break;
 						}
 					}
-					if (errs.length) setPreviewError(errs.join("；"));
+					if (failures.length) setPreviewError([...new Set(failures)].join(" · "));
+				} catch (e) {
+					if (!signal.aborted) setPreviewError(String(e?.message || e));
 				} finally {
-					setCloudBusy(null);
+					if (activeSpeak === ac) activeSpeak = null;
+					if (previewTask.current === ac) previewTask.current = null;
+					if (player.key === key && (!started || signal.aborted)) player.stop();
+					else player.endStream(key);
 				}
 			};
+			const cloudRequest = id => ({ path:"provider/preview", body:{ voice:id, provider } });
+			const cloudPreview = id => preview("cloud:" + id, [cloudRequest(id)]);
+			const cloudPreviewAll = () => preview("cloud:all", cloudVoices.map(v => cloudRequest(v.id)));
+			const localRequest = v => ({ path:"preview", body:{ voice:{
+				name:v.name, speakerAudioPath:v.speakerAudioPath, promptAudioPath:v.promptAudioPath,
+				promptText:v.promptText, speakerMix:v.speakerMix, noiseScale:v.noiseScale ?? undefined
+			} } });
+			const previewKey = (i, name) => "preview:" + i + ":" + (name || "");
+			const previewOne = i => {
+				const v = draft.voices?.[i];
+				if (v) return preview(previewKey(i, v.name), [localRequest(v)]);
+			};
+			const previewAll = () => preview("preview:all", (draft.voices || []).map(localRequest), true);
 			const dirty = draft !== null && JSON.stringify(draft) !== valueJson;
 			if (draft === null) return null;
 			if (snapshot && snapshot.error) {
@@ -1943,60 +2049,6 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				const voice = (draft.voices || [])[i];
 				setAdvancedOpen(i);
 				setMixDraft({ index: i, text: formatMix(voice) });
-			};
-			// ─── 音色试听（未保存的草稿音色也可直接试听） ───
-			const previewKey = (i, name) => "preview:" + i + ":" + (name || "");
-			const previewOne = async (i) => {
-				const v = (draft.voices || [])[i];
-				if (!v) return;
-				const key = previewKey(i, v.name);
-				if (player.isActive(key)) { player.stop(); return; }
-				setPreviewBusy(i);
-				setPreviewError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/preview", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ voice: { name: v.name ?? "", speakerAudioPath: v.speakerAudioPath ?? "", promptAudioPath: v.promptAudioPath ?? "", promptText: v.promptText ?? "" } })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok) throw new Error(data.message || ("HTTP " + resp.status));
-					if (!data.audioUrl) throw new Error("no audio");
-					if (!lifetime?.aborted) player.play(key, [{ url: data.audioUrl, duration: data.audioLen || 0 }]);
-				} catch (e) {
-					setPreviewError(String((e && e.message) || e));
-				} finally {
-					setPreviewBusy(null);
-				}
-			};
-			const previewAll = async () => {
-				if (player.isActive("preview:all")) { player.stop(); return; }
-				const voices = draft.voices || [];
-				if (voices.length === 0) return;
-				setPreviewBusy("all");
-				setPreviewError(null);
-				try {
-					const results = await Promise.all(voices.map(async (v) => {
-						try {
-							const resp = await settingsFetch("api/dsh-gsv-tts/preview", {
-								method: "POST",
-								headers: { "Content-Type": "application/json" },
-								body: JSON.stringify({ voice: { name: v.name ?? "", speakerAudioPath: v.speakerAudioPath ?? "", promptAudioPath: v.promptAudioPath ?? "", promptText: v.promptText ?? "" } })
-							});
-							const data = await resp.json().catch(() => ({}));
-							if (!resp.ok || !data.audioUrl) return { error: data.message || ("HTTP " + resp.status) };
-							return { url: data.audioUrl, duration: data.audioLen || 0 };
-						} catch (e) {
-							return { error: String((e && e.message) || e) };
-						}
-					}));
-					const ok = results.filter((r) => r.url);
-					const errs = results.filter((r) => r.error);
-					if (!lifetime?.aborted && ok.length > 0) player.play("preview:all", ok, { loop: true });
-					if (errs.length > 0) setPreviewError(errs.map((r) => r.error).join("；"));
-				} finally {
-					setPreviewBusy(null);
-				}
 			};
 			const batchActive = player.isActive("preview:all");
 			const batchProgress = batchActive ? player.progress() : null;
@@ -2162,17 +2214,27 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					] })
 					: jsx.jsx("input", { id:"_gs_default", style:{flex:"1 1 135px",width:"auto"}, disabled: !writable, value: draft.defaultVoice ?? "", placeholder: t("field.defaultVoiceHint"), onChange: (e) => patchField("defaultVoice", e.target.value) }),
 							caps.voiceSource === "presets" && selectedIndex>=0 && jsx.jsxs("button",{
-								type:"button",className:"_gs_btn _gs_primary _gs_preview",disabled:previewBusy !== null,
-								onClick:()=>previewOne(selectedIndex), children:[soundIcon("play",15),previewBusy===selectedIndex?t("voice.previewing")
-									:player.isActive(previewKey(selectedIndex,effectiveVoice))?t("stop"):t("voice.preview")]
+								type:"button",className:"_gs_btn _gs_primary _gs_preview",onClick:()=>previewOne(selectedIndex),
+								children:[soundIcon("play",15),player.isActive(previewKey(selectedIndex,effectiveVoice))?t("stop"):t("voice.preview")]
 							}),
-							caps.voiceSource === "presets" && selectedIndex<0 && view === "reading" && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:()=>setView("voice"),children:t("tab.voice")})
+							caps.voiceSource === "presets" && selectedIndex<0 && view === "reading" && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:()=>setView("voice"),children:t("tab.voice")}),
+							caps.voiceSource !== "presets" && jsx.jsxs("button",{
+								type:"button",className:"_gs_btn _gs_primary _gs_preview",disabled:!effectiveVoice,onClick:()=>cloudPreview(effectiveVoice),
+								children:[soundIcon("play",15),player.isActive("cloud:"+effectiveVoice)?t("stop"):t("voice.preview")]
+							})
 						]}),
-				caps.voiceSource !== "presets" && jsx.jsx("div", { style: { display: "flex", gap: 12, alignItems: "center", marginTop: 4, flexWrap: "wrap" }, children: [
-					jsx.jsx("button", { type: "button", disabled: !effectiveVoice || cloudBusy === "one", onClick: () => cloudPreview(effectiveVoice), style: linkBtn, children: player.isActive("cloud:" + effectiveVoice) ? t("stop") : t("voice.preview") }),
-					cloudVoices.length > 1 && jsx.jsx("button", { type: "button", disabled: cloudBusy === "all", onClick: cloudPreviewAll, style: linkBtn, children: player.isActive("cloud:all") ? t("stop") : t("voice.previewAllSeq") })
-				] }),
-						previewError && jsx.jsx("div",{role:"alert",style:dangerBtn,children:previewError})
+						provider === "edge" && view === "reading" && jsx.jsxs("div",{className:"_gs_row _gs_between",style:{marginTop:8},children:[
+							jsx.jsx("span",{className:"_gs_hint",children:t("quick.listen")}),
+							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>preview("preview:welcome",[{url:"/api/dsh-gsv-tts/welcome.mp3"}]),children:t(player.isActive("preview:welcome")?"stop":"quick.sample")})
+						]}),
+						provider === "gsv" && view === "reading" && jsx.jsx("div",{className:"_gs_hint",
+							children:t(selectedIndex<0?"quick.noPreset":"quick.local")}),
+						view==="voice" && cloudVoices.length>1 && jsx.jsx("button",{type:"button",onClick:cloudPreviewAll,style:linkBtn,
+							children:player.isActive("cloud:all")?t("stop"):t("voice.previewAllSeq")}),
+						previewError && jsx.jsxs("div",{role:"alert",style:dangerBtn,children:[
+							previewError,
+							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>setView("engine"),children:t("tab.engine")+" →"})
+						]})
 					]}),
 				view === "reading" && jsx.jsxs(react.Fragment,{children:[
 					jsx.jsxs("section",{className:"_gs_card",children:[
@@ -2232,7 +2294,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 								jsx.jsxs("label",{style:labelStyle,children:[t("voice.prompt"),jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.promptAudioPath ?? "", placeholder: t("voice.prompt"), onChange: (e) => patchVoice(i, "promptAudioPath", e.target.value) })]}),
 								jsx.jsxs("label",{style:labelStyle,children:[t("voice.promptText"),jsx.jsx("input", { style: { ...inputStyle, marginTop: 4 }, disabled: !writable, value: v.promptText ?? "", placeholder: t("voice.promptText"), onChange: (e) => patchVoice(i, "promptText", e.target.value) })]}),
 							jsx.jsx("div", { style: { display: "flex", flexWrap:"wrap", gap: 10, marginTop: 6, alignItems: "center" }, children: [
-								jsx.jsx("button", { type: "button", disabled: previewBusy === i, onClick: () => previewOne(i), style: linkBtn, children: previewBusy === i ? t("voice.previewing") : (player.isActive(previewKey(i, v.name)) ? t("stop") : t("voice.preview")) }),
+								jsx.jsx("button", { type: "button", onClick: () => previewOne(i), style: linkBtn, children: (player.isActive(previewKey(i, v.name)) ? t("stop") : t("voice.preview")) }),
 								jsx.jsx("button", { type: "button", disabled: !writable, onClick: () => toggleAdvanced(i), style: linkBtn, children: advancedOpen === i ? t("voice.advancedHide") : t("voice.advanced") }),
 								isReg ? jsx.jsxs(react.Fragment, { children: [
 									jsx.jsx("span", { style: { color: "var(--muted)", fontSize: 12 }, children: t("market.registryTag") }),
@@ -2257,7 +2319,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
 							writable && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:addVoice,children:"+ "+t("voice.add")}),
 					(draft.voices || []).length > 0 && jsx.jsx("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 8 }, children: [
-						jsx.jsx("button", { type: "button", disabled: previewBusy === "all", onClick: previewAll, style: { cursor: "pointer", border: "none", background: "0 0", color: "var(--accent)", fontSize: 13, padding: 0 }, children: previewBusy === "all" ? t("voice.previewing") : (batchActive ? t("stop") : t("voice.previewAll")) }),
+						jsx.jsx("button", { type: "button", onClick: previewAll, style: { cursor: "pointer", border: "none", background: "0 0", color: "var(--accent)", fontSize: 13, padding: 0 }, children: (batchActive ? t("stop") : t("voice.previewAll")) }),
 						batchProgressText !== null && jsx.jsx("span", { className: "_gsv_progress", children: batchProgressText })
 					] }),
 						]})
@@ -2710,7 +2772,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			react.useEffect(() => {
 				try { return onDeactivate(scope.subscribe(() => setSnap(scope.getSnapshot()))); } catch { return () => {}; }
 			}, [scope]);
-			const sectionProvider = snap?.value?.provider || "gsv";
+			const sectionProvider = snap?.value?.provider || (snap?.value?.voices?.length ? "gsv" : "edge");
 			const refresh = react.useCallback(async () => {
 				try {
 					const resp = await pluginFetch("api/dsh-gsv-tts/engine/status");
@@ -2797,7 +2859,11 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				let polling = false;
 				let pending = null;
 				let playingAttempt;
+				let revision;
+				let silenced;
 				let lastPoll = -Infinity;
+				let blocked = false;
+				let pollController;
 				const post = (path, data, signal, accept) => pluginFetch("api/dsh-gsv-tts/autoplay/" + path, {
 					method: "POST",
 					headers: { "Content-Type": "application/json", ...(accept ? { Accept: accept } : {}) },
@@ -2806,10 +2872,13 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				});
 				const tick = async () => {
 					const cfg = scope.getSnapshot()?.value;
+					if (ac.signal.aborted) return;
 					if (!cfg?.autoPlay) {
 						if (enabled) {
 							enabled = false;
-							cursor = undefined;
+							cursor = revision = undefined;
+							pollController?.abort();
+							lastPoll = -Infinity;
 							pending?.controller.abort();
 							pending = null;
 							if (player.key?.startsWith(keyPrefix)) player.stop();
@@ -2819,68 +2888,112 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					enabled = true;
 					if (document.hidden || microphoneActive() || polling) return;
 					const now = performance.now();
-					if (now - lastPoll < (cfg.liveReply ? 245 : 1950)) return;
+					if (now - lastPoll < (cfg.liveReply ? blocked ? 480 : 90 : 1950)) return;
+					blocked = false;
 					lastPoll = now;
 					polling = true;
 					try {
 						const sinceSeq = cursor;
-						const resp = await post("poll", { sinceSeq }, ac.signal);
+						pollController = new AbortController();
+						const watch = AbortSignal.any([ac.signal, pollController.signal, AbortSignal.timeout(8000)]);
+						const resp = await post("poll", { sinceSeq, revision, skipAttempt: silenced,
+							waitMs: cfg.liveReply ? 1250 : 0 }, watch);
 						if (!resp.ok) return;
 						const next = await resp.json();
-						if (!Number.isSafeInteger(next.seq) || ac.signal.aborted || cursor !== sinceSeq
+						if (document.hidden || microphoneActive() || !Number.isSafeInteger(next.seq)
+							|| ac.signal.aborted || cursor !== sinceSeq
 							|| !scope.getSnapshot()?.value?.autoPlay) return;
+						revision = next.revision;
 						if (pending?.attempt && next.cancelled?.includes(pending.attempt)) {
 							pending.controller.abort();
 							pending = null;
 						}
 						if (playingAttempt && next.cancelled?.includes(playingAttempt) && player.key?.startsWith(keyPrefix)) player.stop();
-						if (!next.messageId) {
+						if (!next.messageId || (silenced && next.attemptId === silenced)) {
 							cursor = next.seq;
 							return;
 						}
+						// Repeated polls for a sentence that cannot play yet waste host
+						// requests. A playback transition wakes the observer immediately.
+						blocked = true;
 						if (pending?.seq === next.seq) return;
-						if (next.attemptId && (pending?.attempt === next.attemptId ||
-							(playingAttempt === next.attemptId && player.key?.startsWith(keyPrefix) && player.state !== "idle"))) return;
-						if (!cfg.interruptOnNew && (player.state !== "idle" || activeSpeak)) return;
+						if (next.attemptId && pending?.attempt === next.attemptId) return;
+						const ahead = Boolean(next.attemptId && next.attemptId === playingAttempt && player.key?.startsWith(keyPrefix));
+						if (ahead) {
+							// At most one queued sentence. Paid providers only run after playback ends.
+							if (!next.canPrepareNext || !cfg.liveReply || !player.audible || player.state !== "playing"
+								|| player.index !== player.queue.length - 1 || activeSpeak) return;
+						} else if (!cfg.interruptOnNew && (player.state !== "idle" || activeSpeak)) return;
+						blocked = false;
 						activeSpeak?.abort();
 						const controller = new AbortController();
 						const item = { seq: next.seq, attempt: next.attemptId, controller };
+						const key = ahead ? player.key : keyPrefix + next.messageId;
+						const startedAt = performance.now();
+						if (ahead) player.beginStream(key);
 						pending = item;
 						activeSpeak = controller;
 						const signal = AbortSignal.any([ac.signal, controller.signal]);
 						void (async () => {
 							try {
-								const speech = await post("speak", { seq: next.seq, messageId: next.messageId }, signal,
-									acceptSpeech());
-								if (speech.status === 404) return; // 消息刚被回收，重新轮询。
-								await playSpeakResponse(speech, keyPrefix + next.messageId, signal, () => {
+								const speech = await post("speak", { seq: next.seq, messageId: next.messageId, ahead }, signal,
+									ahead ? "application/x-ndjson" : acceptSpeech());
+								if (speech.status === 404 || (ahead && speech.status === 409)) return;
+								if (ahead) {
+									if (!speech.ok) throw new Error((await speech.json().catch(() => ({}))).message || "HTTP " + speech.status);
+									const { count, error } = await readSpeakStream(speech, segment => {
+										signal.throwIfAborted();
+										if (player.key !== key || microphoneActive()) throw new DOMException("Interrupted", "AbortError");
+										player.push(key, [segment]);
+										cursor = next.seq;
+									});
+									if (error || !count) throw new Error(error || "no audio");
+									return;
+								}
+								await playSpeakResponse(speech, key, signal, () => {
 									cursor = next.seq;
 									playingAttempt = next.attemptId;
+									if (playingAttempt) player.onInterrupt = () => {
+										silenced = next.attemptId;
+										if (pending?.attempt === silenced) pending.controller.abort();
+									};
 									showPanel(next.attemptId ? null : { sessionId, messageId: next.messageId });
-								}, now);
+								}, startedAt);
 							} catch (error) {
 								if (pending !== item) return;
+								if (signal.aborted && item.attempt) silenced = item.attempt;
 								cursor = next.seq; // 合成失败或主动取消后，不自动重复付费请求。
 								if (!signal.aborted) {
 									player.error = String(error?.message || error);
 									player._emit();
 								}
 							} finally {
+								if (ahead) player.endStream(key);
 								if (pending === item) pending = null;
 								if (activeSpeak === controller) activeSpeak = null;
 							}
 						})();
 					} catch (error) {
-						if (!ac.signal.aborted) console.warn("[dsh-gsv-tts] 自动朗读轮询失败:", error);
+						if (!ac.signal.aborted && !pollController?.signal.aborted) console.warn("[dsh-gsv-tts] 自动朗读轮询失败:", error);
 					} finally {
 						polling = false;
 					}
 				};
 				void tick();
-				const timer = setInterval(tick, 250);
+				const timer = setInterval(tick, 100);
+				let ready = null;
+				const observe = player.subscribe(() => {
+					const next = player.audible && player.state === "playing" ? player.audio : null;
+					if (blocked && ((next && next !== ready) || player.state === "idle")) {
+						lastPoll = -Infinity;
+						queueMicrotask(tick);
+					}
+					ready = next;
+				});
 				const unsubscribe = scope.subscribe(() => { void tick(); });
 				return onDeactivate(() => {
 					clearInterval(timer);
+					observe();
 					unsubscribe();
 					ac.abort();
 					if (player.key?.startsWith(keyPrefix)) player.stop();

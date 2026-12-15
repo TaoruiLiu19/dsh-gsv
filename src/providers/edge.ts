@@ -13,8 +13,16 @@ interface EdgeCommunicateLike {
   stream(): AsyncGenerator<EdgeStreamMessage, void, unknown>;
 }
 
+type EdgeSocket = Awaited<ReturnType<EdgeTTS['_connectWebSocket']>>;
+interface EdgeOptions {
+  voice?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  connection?: Promise<EdgeSocket | null>;
+}
+
 interface EdgeCommunicateCtor {
-  new (text: string, options?: { voice?: string; signal?: AbortSignal; timeoutMs?: number }): EdgeCommunicateLike;
+  new (text: string, options?: EdgeOptions): EdgeCommunicateLike;
 }
 
 /** Edge 合法音色 id 形如 zh-CN-XiaoxiaoNeural / zh-CN-liaoning-XiaobeiNeural。 */
@@ -36,14 +44,20 @@ export interface EdgeLib {
  * 合成改走 node-edge-tts（新端点 + 握手失败会 reject），音色列表仍用原库。
  */
 class NodeEdgeCommunicate implements EdgeCommunicateLike {
-  constructor(private text: string, private options?: { voice?: string; signal?: AbortSignal; timeoutMs?: number }) {}
+  constructor(private text: string, private options?: EdgeOptions) {}
 
   async *stream(): AsyncGenerator<EdgeStreamMessage, void, unknown> {
     const signal = this.options?.signal;
+    const connection = this.options?.connection;
     const tts = new class extends EdgeTTS {
       override async _connectWebSocket() {
         signal?.throwIfAborted();
-        const socket = await super._connectWebSocket();
+        const reserved = await connection;
+        if (signal?.aborted) {
+          reserved?.terminate();
+          signal.throwIfAborted();
+        }
+        const socket = reserved?.readyState === 1 ? reserved : await super._connectWebSocket();
         const abort = () => socket.terminate();
         if (signal?.aborted) {
           abort();
@@ -137,6 +151,7 @@ const HEALTH_TIMEOUT_MS = 8000;
 export class EdgeProvider implements TTSProvider {
   readonly kind = 'edge' as const;
   private lib: EdgeLib;
+  private reservation?: { take: () => Promise<EdgeSocket | null> };
   private healthCache = { at: Number.NEGATIVE_INFINITY, backoff: 30000, ok: true, rateLimited: false, message: '' };
 
   constructor(lib?: Partial<EdgeLib>, private clock: () => number = () => Date.now()) {
@@ -144,6 +159,26 @@ export class EdgeProvider implements TTSProvider {
       Communicate: lib?.Communicate ?? NodeEdgeCommunicate,
       listVoices: lib?.listVoices ?? libListVoices,
     };
+  }
+
+  /** A live reader is already watching. Do only the handshake while the
+   * assistant writes its first sentence. One socket, no text, no background
+   * reconnect. Only an actual automatic read may claim the reservation. */
+  prepareLive(signal: AbortSignal): void {
+    if (signal.aborted || this.reservation || this.lib.Communicate !== NodeEdgeCommunicate) return;
+    if (!this.healthCache.ok && this.clock() - this.healthCache.at < this.healthCache.backoff) return;
+    const connection = new EdgeTTS({ timeout: 4000 })._connectWebSocket().catch(() => null);
+    const take = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', discard);
+      this.reservation = undefined;
+      return connection;
+    };
+    const discard = () => { void take().then(socket => socket?.terminate()); };
+    const timer = setTimeout(discard, 8000);
+    timer.unref();
+    signal.addEventListener('abort', discard, { once: true });
+    this.reservation = { take };
   }
 
   async listVoices(): Promise<VoiceInfo[]> {
@@ -170,11 +205,13 @@ export class EdgeProvider implements TTSProvider {
     return out;
   }
 
-  async *stream(text: string, voice: string, signal?: AbortSignal, timeoutMs?: number): AsyncIterable<ProviderChunk> {
+  async *stream(text: string, voice: string, signal?: AbortSignal, timeoutMs?: number, automatic = false): AsyncIterable<ProviderChunk> {
     // 兼容旧配置：provider=edge 但 defaultVoice 还是本地音色名（如「拉菲」）。
     // 非法 id 会让 Edge 以 1007 关闭，这里回退到默认可用的晓晓。
     const voiceId = isValidVoiceId('edge', voice) ? voice : (defaultVoiceFor('edge') || EDGE_FALLBACK_VOICE);
-    const c = new this.lib.Communicate(text, { voice: voiceId, signal, timeoutMs });
+    if (signal?.aborted) return;
+    const connection = automatic ? this.reservation?.take() : undefined;
+    const c = new this.lib.Communicate(text, { voice: voiceId, signal, timeoutMs, connection });
     const it = c.stream();
     try {
       while (true) {
@@ -223,10 +260,11 @@ export class EdgeProvider implements TTSProvider {
   /** 试合成 1 秒"你好"：消费到首块音频即视为可用；限时兜底（定时器必清理，防进程挂起）。 */
   private async testSynthesis(): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
     try {
       const task = (async () => {
         let got = false;
-        for await (const chunk of this.stream(HEALTH_TEXT, HEALTH_VOICE)) {
+        for await (const chunk of this.stream(HEALTH_TEXT, HEALTH_VOICE, controller.signal, HEALTH_TIMEOUT_MS)) {
           if (chunk.data && chunk.data.length > 0) { got = true; break; }
         }
         if (!got) throw new Error('试合成未产出音频');
@@ -237,6 +275,7 @@ export class EdgeProvider implements TTSProvider {
       await Promise.race([task, timeout]);
     } finally {
       if (timer) clearTimeout(timer);
+      controller.abort();
     }
   }
 }

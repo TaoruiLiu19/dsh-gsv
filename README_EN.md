@@ -39,7 +39,7 @@ This branch supports DSH 0.2.2 and 0.3 RC. The plugin requires Node.js `^24.9.0`
 Check published versions with `pnpm view dsh-gsv-tts dist-tags`. For the layout described below, use the supplied TGZ or build it with `pnpm install --frozen-lockfile` and `pnpm pack`. Run this command in the archive directory and keep the file in place. For Web, replace `desktop` with `web`.
 
 ```bash
-dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-beta.8.tgz"
+dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-beta.9.tgz"
 ```
 
 Run the install command again to update. To uninstall, use `dsh plugin --profile desktop remove dsh-gsv-tts`.
@@ -48,7 +48,7 @@ Run the install command again to update. To uninstall, use `dsh plugin --profile
 
 ## Read aloud
 
-Open **Settings → Voice Settings**. The default **Read aloud** tab lets you choose and preview a voice.
+Open **Settings → Voice Settings**. Choose a voice under **Read aloud** and preview it. The [bundled Xiaoxiao sample](docs/images/welcome-zh-cn.mp3?raw=true) checks local playback even when Edge is offline.
 
 | To listen | What to do |
 | --- | --- |
@@ -58,7 +58,7 @@ Open **Settings → Voice Settings**. The default **Read aloud** tab lets you ch
 | Keep listening to the current reply | Turn off **New replies interrupt current read** and save |
 | Replay a sentence | Enable sentence tracking in the player. Highlighting and sentence jumps apply to the next reading |
 
-Automatic reading is off by default. When DSH retries or cancels a response, the plugin removes its pending speech from the queue.
+Automatic reading is off by default. Live reading can prepare the next sentence during playback with Edge or GSV. Stop silences the rest of that reply. When DSH retries or cancels a response, the plugin removes its pending speech from the queue.
 
 ## Voices
 

@@ -353,3 +353,47 @@ test('GSV 试听与通用合成拒绝不存在的显式预设，省略音色仍�
   assert.equal((await (await preview('旁白')).json()).voiceUsed, '旁白');
   assert.deepEqual(jobs, ['旁白']);
 });
+
+test('Edge 预连接只握手一次，未被使用的连接随请求撤销关闭', async t => {
+  const sockets = [];
+  t.mock.method(EdgeTTS.prototype, '_connectWebSocket', async () => {
+    const socket = Object.assign(new EventEmitter(), {
+      sent: [], readyState: 1, send(data) {
+        this.sent.push(data);
+        if (this.sent.length === 2) queueMicrotask(() => this.emit('message', 'Path:turn.end', false));
+      },
+      terminate() { this.readyState = 3; this.emit('close'); },
+      close() { this.terminate(); },
+    });
+    sockets.push(socket);
+    return socket;
+  });
+  const provider = new EdgeProvider();
+  const abort = new AbortController();
+  provider.prepareLive(abort.signal);
+  provider.prepareLive(abort.signal);
+  assert.equal(sockets.length, 1);
+  assert.equal(sockets[0].sent.length, 0);
+  await Array.fromAsync(provider.stream('首句。', 'zh-CN-YunxiNeural', abort.signal, 2000, true));
+  assert.equal(sockets.length, 1);
+  assert.match(sockets[0].sent[1], /zh-CN-YunxiNeural/);
+  provider.prepareLive(abort.signal);
+  abort.abort();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sockets[1].readyState, 3);
+  assert.deepEqual(sockets[1].sent, []);
+});
+
+test('Edge 在线语音限流时不改用另一个人，不重复请求', async t => {
+  const calls = [];
+  const audio = new AudioStore();
+  t.after(() => audio.dispose());
+  const tts = new TTSService(() => ({ ...baseConfig, provider: 'edge' }), audio, {
+    edge: { async *stream(text, voice) {
+      calls.push(voice);
+      throw new Error('HTTP 429');
+    } },
+  });
+  await assert.rejects(tts.synthesize('我来读。', 'zh-CN-YunxiNeural'), /429/);
+  assert.deepEqual(calls, ['zh-CN-YunxiNeural']);
+});

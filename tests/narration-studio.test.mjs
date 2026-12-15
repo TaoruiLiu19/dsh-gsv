@@ -77,3 +77,11 @@ test('工作台脚本可解析，安装包内三声样片可直接播放', async
   assert.doesNotMatch(narrationStyle, /cover\.webp|narration-ferry/);
   assert.equal((await request('mark.svg')).headers.get('content-type'), 'image/svg+xml');
 });
+
+test('离线扬声器示例独立于配音工作台，支持播放器 Range 请求', async t => {
+  const request = await workbench(t);
+  const res = await request('../welcome.mp3', undefined, { headers: { Range: 'bytes=0-127' } });
+  assert.equal(res.status, 206);
+  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+  assert.equal((await res.arrayBuffer()).byteLength, 128);
+});

@@ -24,7 +24,8 @@ export function* speechSentences(text: string, partial = false) {
   for (const { segment, index } of sentenceSegmenter.segment(text)) {
     const end = index + segment.length;
     if (abbreviations.has(index + segment.trimEnd().length - 1)) continue;
-    if (partial && end === text.length && !completeSentence.test(segment)) return;
+    // A delta ending in "3." can still become "3.14" or a numbered item.
+    if (partial && end === text.length && (!completeSentence.test(segment) || /\d\.$/u.test(segment))) return;
     yield text.slice(start, end);
     start = end;
   }
