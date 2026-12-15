@@ -1,6 +1,7 @@
 import { listVoices as libListVoices } from 'edge-tts-universal';
 import { EdgeTTS } from 'node-edge-tts';
 import type { ProviderChunk, ProviderHealth, SpeechCue, TTSProvider, VoiceInfo } from '../types.js';
+import { waitWithSignal } from '../shared-work.js';
 import { defaultVoiceFor, isValidVoiceId } from '../catalog.js';
 
 interface EdgeStreamMessage {
@@ -51,13 +52,21 @@ class NodeEdgeCommunicate implements EdgeCommunicateLike {
     const connection = this.options?.connection;
     const tts = new class extends EdgeTTS {
       override async _connectWebSocket() {
-        signal?.throwIfAborted();
-        const reserved = await connection;
-        if (signal?.aborted) {
-          reserved?.terminate();
-          signal.throwIfAborted();
+        const handshake = (async () => {
+          const reserved = await connection;
+          if (reserved?.readyState === 1) return reserved;
+          signal?.throwIfAborted();
+          return super._connectWebSocket();
+        })();
+        let socket: EdgeSocket;
+        try {
+          socket = await waitWithSignal(handshake, signal);
+        } catch (error) {
+          // node-edge-tts cannot abort a pending handshake. Release the caller
+          // immediately and close a late socket before it can send any text.
+          if (signal?.aborted) void handshake.then(value => value.terminate(), () => {});
+          throw error;
         }
-        const socket = reserved?.readyState === 1 ? reserved : await super._connectWebSocket();
         const abort = () => socket.terminate();
         if (signal?.aborted) {
           abort();
@@ -145,13 +154,14 @@ const HEALTH_TIMEOUT_MS = 8000;
 
 /**
  * 微软 Edge 云端 TTS（简单模式）提供方。
- * 底层 edge-tts-universal：原生流式、token 自动刷新、错误恢复、代理（第 1 层）；
- * 我方 health() = 试合成 + 缓存退避（第 2 层）。
+ * node-edge-tts 负责合成，edge-tts-universal 负责音色目录。
+ * 健康检测共享试合成结果，失败时退避。
  */
 export class EdgeProvider implements TTSProvider {
   readonly kind = 'edge' as const;
   private lib: EdgeLib;
   private reservation?: { take: () => Promise<EdgeSocket | null> };
+  private checking?: Promise<ProviderHealth>;
   private healthCache = { at: Number.NEGATIVE_INFINITY, backoff: 30000, ok: true, rateLimited: false, message: '' };
 
   constructor(lib?: Partial<EdgeLib>, private clock: () => number = () => Date.now()) {
@@ -230,6 +240,7 @@ export class EdgeProvider implements TTSProvider {
   }
 
   async health(): Promise<ProviderHealth> {
+    if (this.checking) return this.checking;
     const now = this.clock();
     if (now - this.healthCache.at < this.healthCache.backoff) {
       return {
@@ -238,7 +249,15 @@ export class EdgeProvider implements TTSProvider {
         ...(this.healthCache.message ? { message: this.healthCache.message } : {}),
       };
     }
-    this.healthCache.at = now;
+    const check = this.checking = this.checkHealth();
+    try { return await check; }
+    finally {
+      this.healthCache.at = this.clock();
+      this.checking = undefined;
+    }
+  }
+
+  private async checkHealth(): Promise<ProviderHealth> {
     try {
       await this.testSynthesis();
       this.healthCache.ok = true;

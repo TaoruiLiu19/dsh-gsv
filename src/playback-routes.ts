@@ -7,6 +7,7 @@ import { engineDiagnostics } from './engine-diagnostics.js';
 import { waitWithSignal } from './shared-work.js';
 import { HttpError, json, readJson, streamResponse } from './http.js';
 import { LiveSpeechQueue, type AssistantFrame } from './live-speech.js';
+import { FIRST_SEGMENT_MAX_CHARS } from './text-cleaner.js';
 import { readNovelStream } from './narration-import.js';
 import { resolveNarrationInput, resolveUploadInBatches } from './narration-plan.js';
 import { narrationPage, narrationScript, narrationStyle, studioMark } from './narration-page.js';
@@ -450,7 +451,13 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     const noise = voice?.noiseScale;
     if (noise !== undefined && (typeof noise !== 'number' || !Number.isFinite(noise) || noise < 0 || noise > 2))
       throw new HttpError(400, '请将音色噪声设在 0 到 2 之间');
-    const audio = await tts.synthesize(previewText, {
+    // Custom lines belong exclusively to the explicit GSV audition. Never
+    // forward them to the currently selected cloud provider or save in settings.
+    if (body.sample !== undefined && (typeof body.sample !== 'string' || body.sample.length > 120)) {
+      throw new HttpError(400, '试听文本最多 120 个字符');
+    }
+    const sample = string(body.sample) || (body.language === 'en' ? 'Hi, welcome back. How was your day?' : previewText);
+    const audio = await tts.synthesize(sample, {
       name, speakerAudioPath, promptAudioPath, promptText: string(voice?.promptText) ?? '',
       speakerMix: mix as Record<string, number> | undefined, noiseScale: noise,
     }, request.signal, 'gsv');
@@ -519,14 +526,28 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
       ...(ahead ? { canPrepareNext: true } : {}), ...control });
   });
   route('/autoplay/speak', ['POST'], async request => {
-    const { sessionId, seq, messageId, ahead } = await readJson(request);
+    const { sessionId, seq, messageId, ahead, compact } = await readJson(request);
     const settings = config();
     if (!settings.autoPlay) throw new HttpError(409, '自动朗读已关闭');
-    const item = autoplay.get(sessionById(sessionId))?.items.find(item => item.seq === seq && item.messageId === messageId);
-    if (!item) throw new HttpError(404, '这条自动朗读消息已过期');
+    const queue = autoplay.get(sessionById(sessionId));
+    const item = queue?.items.find(item => item.seq === seq && item.messageId === messageId);
+    if (!queue || !item) throw new HttpError(404, '这条自动朗读消息已过期');
     if (ahead && (!item.attemptId || !settings.liveReply || item.config?.provider !== settings.provider
       || (settings.provider !== 'edge' && settings.provider !== 'gsv'))) {
       throw new HttpError(409, '当前引擎不预合成下一句');
+    }
+    // Only current clients that can advance the cursor opt in. Follow mode,
+    // interactive playback and non-Edge providers retain their segment boundaries.
+    if (ahead && compact === true && settings.provider === 'edge' && request.headers.get('accept')?.includes('audio/wav')) {
+      const batch = queue.edgeBatch(item);
+      if (batch.seq !== item.seq) {
+        const job = prepare(batch.text, item.config);
+        if (job.text.length <= FIRST_SEGMENT_MAX_CHARS) {
+          const response = await speak(request, { ...job, automatic: true }, item.signal);
+          response.headers.set('X-DSH-GSV-Through-Seq', String(batch.seq));
+          return response;
+        }
+      }
     }
     return speak(request, { ...prepare(item.text, item.config), automatic: true }, item.signal);
   });

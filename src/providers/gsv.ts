@@ -1,4 +1,5 @@
 import type { Config, GsvPromptReference, ProviderChunk, ProviderHealth, TTSProvider, VoiceInfo, VoicePreset } from '../types.js';
+import { SharedWork } from '../shared-work.js';
 import type { VoiceManager } from '../voice-manager.js';
 import { entriesForProvider, parseLexicon } from '../lexicon.js';
 
@@ -57,6 +58,7 @@ function connectionRefused(error: unknown) {
  */
 export class GsvProvider implements TTSProvider {
   readonly kind = 'gsv' as const;
+  private readonly warming = new Map<string, SharedWork<boolean>>();
 
   constructor(
     private opts: {
@@ -87,18 +89,32 @@ export class GsvProvider implements TTSProvider {
     const active = options.signal ?? new AbortController().signal;
     const send = async () => {
       const signal = AbortSignal.any([active, AbortSignal.timeout(options.timeoutMs ?? 120000)]);
-      const resp = await fetch(`${cfg.apiUrl.replace(/\/$/, '')}/warmup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...this.opts.headers?.(cfg.apiUrl) },
-        redirect: 'error',
-        body: JSON.stringify({
-          speaker_audio: speakerAudio(preset),
-          prompt_audio: preset.promptAudioPath,
-          prompt_text: preset.promptText,
-        }),
-        signal,
+      signal.throwIfAborted();
+      const url = cfg.apiUrl.replace(/\/$/, '') + '/warmup';
+      const headers = { 'Content-Type': 'application/json', ...this.opts.headers?.(cfg.apiUrl) };
+      const body = JSON.stringify({
+        speaker_audio: speakerAudio(preset),
+        prompt_audio: preset.promptAudioPath,
+        prompt_text: preset.promptText,
       });
-      return resp.ok && (await resp.json()).ok === true;
+      // The engine declines a second warmup while busy. Coalesce the auto-start
+      // and user-initiated requests only for the same process and reference.
+      const key = JSON.stringify([url, headers, body]);
+      let work = this.warming.get(key);
+      if (!work || work.signal.aborted) {
+        work = new SharedWork(async active => {
+          const resp = await fetch(url, { method: 'POST', headers, redirect: 'error', body, signal: active });
+          if (!resp.ok) {
+            await resp.body?.cancel();
+            return false;
+          }
+          return (await resp.json()).ok === true;
+        });
+        this.warming.set(key, work);
+        const release = () => { if (this.warming.get(key) === work) this.warming.delete(key); };
+        void work.result.then(release, release);
+      }
+      return work.wait(signal);
     };
     try { return await send(); }
     catch (error) {

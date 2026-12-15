@@ -466,8 +466,8 @@ export class TTSService {
       try { const stat = statSync(path); return [path, stat.size, stat.mtimeMs]; } catch { return path; }
     };
     const provider = c.provider === 'gsv'
-      // Avoid reusing unverified clips from before the short-output guard.
-      ? [job.masterNarration ? 'pause-4' : 'onset-3', gsvReading(text, c.lexicon),
+      // Changes to the managed Mandarin dictionary invalidate cached readings.
+      ? [job.masterNarration ? 'pause-5' : 'onset-4', gsvReading(text, c.lexicon),
         c.apiUrl, c.gsvSpeed, fingerprint(c.gsvModelManifest), typeof job.voice === 'object'
         ? [fingerprint(job.voice.speakerAudioPath), fingerprint(job.voice.promptAudioPath),
           Object.keys(job.voice.speakerMix ?? {}).map(fingerprint)] : []]

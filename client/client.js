@@ -2,7 +2,7 @@
 // - 消息操作区（复制/点赞旁）增加"朗读"按钮：朗读该条助手结果（不含思考），调用宿主 /dsh-gsv-tts/speak
 // - 长回复渐进分段播放：/speak 返回 URL 队列，播放器按 <audio> ended 事件顺序续播，段间 0 静音
 // - 播放控件：暂停 / 继续 / 停止 + 进度显示 + 当前消息高亮（作用于整个队列）
-// - 自动朗读（barge-in）：轮询 /dsh-gsv-tts/autoplay/poll，新回复到来时按 interruptOnNew 打断或跳过
+// - 自动朗读（barge-in）：轮询 /dsh-gsv-tts/autoplay/poll，新回复到来时按 interruptOnNew 打断或排队
 // - 设置 → 插件配置：dsh-gsv-tts 设置卡片（音色、自动朗读、打断开关、API 等，保存后热生效）
 // - 音色试听：每条音色旁“试听”按钮（草稿未保存也能试听）+ “全部试听”批量循环播放
 // - 音色市场：包内离线/远端清单拉取、两阶段确认安装、卸载（安装后可编辑）
@@ -97,7 +97,7 @@ window.__ModuleLoader__.load({
 		}
 
 		// ─── 样式注入 ───
-		const css = "._gsv_action{width:28px;height:28px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:none;border-radius:28px;justify-content:center;align-items:center;padding:6px;display:inline-flex;font-size:14px}._gsv_action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}._gsv_action:disabled{cursor:default;opacity:.4}._gsv_failure{color:var(--dsw-alias-label-tertiary);font-size:12px;margin-left:6px}._gsv_action_active{color:var(--dsw-alias-brand,#6e56cf)!important;background:var(--dsw-alias-interactive-bg-hover)}._gsv_paused{opacity:.7}._gsv_controls{display:inline-flex;align-items:center;gap:2px}._gsv_progress{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-left:4px;font-variant-numeric:tabular-nums;white-space:nowrap}._gsv_turn_active{outline:1px solid var(--dsw-alias-brand,#6e56cf);outline-offset:2px;border-radius:8px;animation:_gsv_pulse 2s ease-in-out infinite}@keyframes _gsv_pulse{0%,100%{outline-color:var(--dsw-alias-brand,#6e56cf)}50%{outline-color:transparent}}";
+		const css = "._gsv_action{width:28px;height:28px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:none;border-radius:28px;justify-content:center;align-items:center;padding:6px;display:inline-flex;font-size:14px}._gsv_action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}._gsv_action:disabled{cursor:default;opacity:.4}._gsv_failure{color:var(--dsw-alias-danger,#b54835);font-size:12px;margin-left:6px;max-width:min(320px,55vw);overflow-wrap:anywhere}._gsv_action:focus-visible{outline:2px solid #0e6f63;outline-offset:2px}._gsv_action_active{color:var(--dsw-alias-brand,#0e6f63)!important;background:var(--dsw-alias-interactive-bg-hover)}._gsv_paused{opacity:.7}._gsv_controls{display:inline-flex;align-items:center;gap:2px}._gsv_progress{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-left:4px;font-variant-numeric:tabular-nums;white-space:nowrap}";
 		const settingsStyle = `
 ._gsv_console{--ink:#232b27;--muted:#65716b;--accent:#0d6b61;--line:#e4e6e0;--card:#fff;--soft:#f7f6f2;--tint:#eaf3ef;--warn:#a45a22;--on:#fff;--fill:#0e6f63;--alert:#b54835;color:var(--ink);line-height:1.55;font-size:13px;container-type:inline-size;width:100%;min-width:0;padding:2px 1px 18px;overflow-wrap:anywhere}
 body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7bd9c7;--line:#38413c;--card:#1c211f;--soft:#141917;--tint:#1a3732;--alert:#ff9e88;--warn:#f1b679;--on:#fff;--fill:#0b6f64}
@@ -151,6 +151,13 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7
 ._gsv_console ._gs_preset:nth-of-type(3n+2) ._gs_avatar,._gsv_console ._gs_entry:nth-child(even) ._gs_avatar{color:#3e5d80;background:#e2eaf4}
 ._gsv_console ._gs_preset:nth-of-type(3n) ._gs_avatar{color:#8c5335;background:#f7e6da}
 ._gsv_console ._gs_save{position:sticky;z-index:2;bottom:0;display:flex;gap:10px;padding:9px;border:1px solid var(--line);background:var(--card);border-radius:12px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 16px #1e2a240c}
+._gsv_console ._gs_wait{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;margin-top:8px;border-radius:9px;background:var(--soft)}
+._gsv_console ._gs_wait>span:last-child{font-variant-numeric:tabular-nums;color:var(--accent);white-space:nowrap}
+._gsv_console ._gs_audition{margin-top:10px;font-size:12px}
+._gsv_console ._gs_audition summary{white-space:nowrap}
+._gsv_console ._gs_audition small{font-size:12px;font-weight:400;text-overflow:ellipsis;overflow:hidden;max-width:55%;color:var(--muted)}
+._gsv_console ._gs_audition input{margin:9px 0 5px}
+._gsv_console ._gs_audition button[aria-pressed=true]{background:var(--tint)}
 ._gsv_console ._gs_search{flex:1 1 135px;width:auto!important}
 ._gsv_console ._gs_entry{display:flex;align-items:flex-start;gap:12px}
 ._gsv_console ._gs_entry>div{flex:auto;min-width:0}
@@ -311,6 +318,46 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"stop": "停止",
 			"cardTitle": "声音设置",
 			"tab.reading": "日常朗读",
+			"player.title": "朗读播放器",
+			"player.pause": "暂停",
+			"player.close": "停止并关闭",
+			"player.less": "收起播放器",
+			"player.more": "展开播放器",
+			"player.progress": "当前片段进度",
+			"player.previous": "播放上一句",
+			"player.next": "播放下一句",
+			"player.rate": "播放倍速",
+			"player.volume": "音量",
+			"player.mute": "静音",
+			"player.unmute": "恢复音量",
+			"player.followHelp": "下一次朗读使用逐句播放和文字对齐",
+			"player.follow": "逐句跟读",
+			"player.fullHelp": "生成并播放整段音频",
+			"player.full": "整段",
+			"player.subtitles": "下载当前朗读字幕",
+			"player.downloadHelp": "下载整段音频",
+			"player.download": "下载",
+			"player.fail": "播放失败",
+			"player.generating": "正在生成整段",
+			"player.complete": "朗读完成",
+			"player.denied": "点击播放",
+			"player.paused": "已暂停",
+			"player.wait": "等待下一句",
+			"player.buffering": "正在缓冲",
+			"player.preparing": "正在准备",
+			"player.testing": "音色试听",
+			"player.reading": "正在朗读",
+			"player.badAudio": "音频播放失败，请重新朗读。",
+			"player.empty": "没有可播放的音频。",
+			"player.again": "重新播放",
+			"player.resume": "继续播放",
+			"player.fullFailure": "整段音频生成失败，请稍后重试。",
+			"player.engine": "本地朗读未完成，请在声音设置的引擎管理中检查模型和连接，再试听当前音色。",
+			"player.choose": "朗读选中",
+			"player.opening": "正在获取原音",
+			"player.gsv": "正在合成试听",
+			"player.previewNote": "正在准备 GSV 试听。首次加载模型需要一些时间，可以随时停止。",
+			"player.sourceNote": "正在获取并校验原音，可点停止取消。",
 			"quick.listen": "Edge 需要联网。检查扬声器可直接播放内置录音。",
 			"quick.sample": "离线示例 · 晓晓",
 			"quick.local": "首次合成会按需启动已安装的本地引擎，加载模型需要一些时间。",
@@ -320,7 +367,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"extras": "附加功能",
 			"guide": "使用帮助",
 			"guide.voice": "在消息旁点击朗读，或选中文字单独听。要边生成边听，请在日常朗读中开启自动朗读和逐句朗读，再保存。",
-			"guide.engine": "在引擎管理中切换服务。使用本地 GSV 时，先检测并启动引擎，再去声音中心安装或添加音色。",
+			"guide.engine": "声音中心可以先听原音。要在本机合成，请在引擎管理中检测并安装 GSV，再为本地音色点击合成试听。",
 			"guide.book": "从附加功能打开配音工作台，粘贴对白或导入书稿，按角色配音。",
 			"market.search": "搜索音色、语言或作者",
 			"market.empty": "没有符合条件的音色",
@@ -368,7 +415,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.default": "（跟随默认）",
 			"field.autoPlay": "自动朗读助手回复",
 			"field.interruptOnNew": "新回复打断当前朗读",
-			"field.interruptOnNewHint": "关闭后朗读中遇到新回复会跳过，避免叠音",
+			"field.interruptOnNewHint": "关闭后会先读完当前内容，再读下一条回复。",
 			"field.lexicon": "发音词典",
 			"field.lexiconHint": "# 每行填写 原词=读法\nDSH=DeepSeek\nGSV=G S V",
 			"field.lexiconDesc": "对所有模式生效；英文不区分大小写，长词优先；替换只做一次",
@@ -384,6 +431,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.preview": "试听",
 			"voice.previewAll": "全部试听（循环）",
 			"voice.previewAllSeq": "全部试听",
+			"voice.audition": "GSV 试听文本",
+			"voice.example": "留空时按音色语言问候",
+			"voice.once": "只用于试听，发送到当前 GSV 地址，不保存到设置。",
+			"voice.resetLine": "默认",
+			"voice.mood": "语气",
+			"voice.poly": "多音字",
+			"voice.short": "短答",
 			"voice.previewing": "试听中…",
 			"voice.advanced": "高级参数",
 			"voice.registryEditable": "市场安装的音色可以直接编辑；重新安装该音色会覆盖你的修改",
@@ -484,6 +538,46 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"stop": "Stop",
 			"cardTitle": "Voice Settings",
 			"tab.reading": "Read aloud",
+			"player.title": "Speech player",
+			"player.pause": "Pause",
+			"player.close": "Stop and close",
+			"player.less": "Collapse player",
+			"player.more": "Expand player",
+			"player.progress": "Current clip position",
+			"player.previous": "Previous sentence",
+			"player.next": "Next sentence",
+			"player.rate": "Playback speed",
+			"player.volume": "Volume",
+			"player.mute": "Mute",
+			"player.unmute": "Unmute",
+			"player.followHelp": "Follow the text sentence by sentence on the next read",
+			"player.follow": "Follow",
+			"player.fullHelp": "Generate and play the full recording",
+			"player.full": "Full audio",
+			"player.subtitles": "Download captions",
+			"player.downloadHelp": "Download full audio",
+			"player.download": "Save",
+			"player.fail": "Playback failed",
+			"player.generating": "Generating full audio",
+			"player.complete": "Finished",
+			"player.denied": "Press play",
+			"player.paused": "Paused",
+			"player.wait": "Waiting for text",
+			"player.buffering": "Buffering",
+			"player.preparing": "Preparing",
+			"player.testing": "Voice preview",
+			"player.reading": "Reading",
+			"player.badAudio": "Playback failed. Try reading again.",
+			"player.empty": "No audio to play.",
+			"player.again": "Replay",
+			"player.resume": "Resume",
+			"player.fullFailure": "Could not generate the full recording. Try again later.",
+			"player.engine": "Check the models and connection in Speech Settings and try the current voice again.",
+			"player.choose": "Read selection",
+			"player.opening": "Fetching sample",
+			"player.gsv": "Preparing voice",
+			"player.previewNote": "Preparing GSV audio. Loading models can take a while. Stop at any time.",
+			"player.sourceNote": "Fetching and verifying the recording. Press Stop to cancel.",
 			"quick.listen": "Edge needs internet access. Test your speakers with the bundled clip.",
 			"quick.sample": "Offline sample · Xiaoxiao",
 			"quick.local": "The local engine starts on demand. Loading models may take a moment.",
@@ -493,7 +587,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"extras": "Extras",
 			"guide": "Quick guide",
 			"guide.voice": "Use the speaker button or select text to listen. To hear replies as they arrive, enable both automatic and live reading under Read aloud, then save.",
-			"guide.engine": "Choose a provider under Engines. For local GSV, check and start the engine, then install or add a preset under Voices.",
+			"guide.engine": "Listen to original samples under Voices. To synthesize locally, check and install GSV under Engines, then test a preset.",
 			"guide.book": "Open the narration studio under Extras to paste dialogue or import a book and assign voices.",
 			"market.search": "Search voices, languages or authors",
 			"market.empty": "No matching voices",
@@ -541,7 +635,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.default": "(follow default)",
 			"field.autoPlay": "Auto-read assistant replies",
 			"field.interruptOnNew": "New replies interrupt current read",
-			"field.interruptOnNewHint": "When off, new replies are skipped while reading to avoid overlap",
+			"field.interruptOnNewHint": "When off, the next reply waits for the current one to finish.",
 			"field.lexicon": "Pronunciation lexicon",
 			"field.lexiconHint": "# One  from=reading  per line, e.g.`nDSH=DeepSeek`nGSV=G S V",
 			"field.lexiconDesc": "Applies to every mode; ASCII matching ignores case, longest match wins, single pass",
@@ -557,6 +651,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.preview": "Preview",
 			"voice.previewAll": "Preview all (loop)",
 			"voice.previewAllSeq": "Preview all",
+			"voice.audition": "GSV test line",
+			"voice.example": "Leave blank for a greeting in the voice’s language",
+			"voice.once": "Sent only to the configured GSV endpoint for this test. The text is not saved in settings.",
+			"voice.resetLine": "Default",
+			"voice.mood": "Expression",
+			"voice.poly": "Mandarin readings",
+			"voice.short": "Short answer",
 			"voice.previewing": "Previewing…",
 			"voice.advanced": "Advanced",
 			"voice.registryEditable": "Market-installed voices are editable; reinstalling the same voice overwrites your changes",
@@ -693,6 +794,12 @@ const DEFAULT_PROVIDER_CATALOG = [
 				'[data-voice-activity="requesting"], [data-voice-activity="recording"], [data-voice-activity="transcribing"]'
 			));
 		}
+		let playerLocale;
+		function playerText(id) {
+			const key = "player." + id;
+			const localized = playerLocale?.(key);
+			return (localized && localized !== key ? localized : zh[key]) || key;
+		}
 		const player = {
 			state: "idle", // idle | loading | playing | paused
 			key: null,     // 当前队列标识：`${sessionId}:${messageId}` 或 `autoplay:${seq}`
@@ -740,17 +847,17 @@ const DEFAULT_PROVIDER_CATALOG = [
 				}
 			},
 			_preloadNext() {
-				// A stream ticket is single-use. Only preload a completed file,
-				// and only once the browser has actually started playback.
+				// A GSV stream ticket is single-use. Retain the exact Audio element
+				// that opened it. Keep just one pending sentence after playback begins.
 				const segment = player.queue[player.index + 1];
-				if (!player.audible || player.state !== "playing" || !segment?.url || segment.live
+				if (!player.audible || player.state !== "playing" || !segment?.url || (segment.live && !segment.preloadLive)
 					|| player.preloaded?.segment === segment) return;
 				player._clearPreload();
 				const audio = new Audio(localAudioUrl(segment.url));
 				audio.preload = "auto";
 				player.preloaded = { segment, audio };
 			},
-			stop() {
+			stop(failure = null) {
 				const interrupt = player.onInterrupt;
 				player.onInterrupt = null;
 				interrupt?.();
@@ -763,7 +870,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 					player.key = null;
 					player.queue = [];
 					player.index = 0;
-					player.error = null;
+					player.error = failure;
 					player.backlog = [];
 					player.loop = false;
 					player._emit();
@@ -854,7 +961,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 					} else {
 						lastCaptions = player.queue.filter(segment => segment.text && segment.duration);
 					player.onInterrupt = null; // natural completion, later sentences are still welcome
-						player.stop();
+						// Keep the error if the next segment failed while this one was playing.
+						player.stop(player.error === "play-denied" ? null : player.error);
 					}
 				},
 			_playIndex(i) {
@@ -869,6 +977,12 @@ const DEFAULT_PROVIDER_CATALOG = [
 				player.buffering = false;
 				player.audible = false;
 				const ready = player.preloaded;
+				if (ready?.segment === seg && seg.preloadLive && ready.audio.error) {
+					player.stop();
+					player.error = playerText("engine");
+					player._emit();
+					return;
+				}
 				const reuse = ready?.segment === seg && !ready.audio.error;
 				if (reuse) player.preloaded = null;
 				else player._clearPreload();
@@ -901,7 +1015,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				audio.addEventListener("error", () => {
 					if (player.audio !== audio) return;
 					player.stop();
-					player.error = seg.live && seg.provider === "gsv" ? "本地朗读未完成，请在声音设置的引擎管理中检查模型和连接，再试听当前音色。" : "audio-error";
+					player.error = seg.live && seg.provider === "gsv" ? playerText("engine") : "audio-error";
 					player._emit();
 				});
 				audio.addEventListener("timeupdate", () => {
@@ -1103,10 +1217,11 @@ const DEFAULT_PROVIDER_CATALOG = [
 	--ink:#232b27; --muted:#65716b; --paper:#fff; --well:#f5f5f0; --line:#e4e6e0;
 	--accent:#0d6b61; --on-accent:#fff; --mint:#e5f1ec; --warn:#a94733;
 	--edge:clamp(8px,3vw,20px);
+	--bottom:max(var(--edge),env(safe-area-inset-bottom),var(--composer-gap,0px));
 	display:none; position:fixed; z-index:2147483000;
-	right:max(var(--edge),env(safe-area-inset-right)); bottom:max(var(--edge),env(safe-area-inset-bottom));
+	right:max(var(--edge),env(safe-area-inset-right)); bottom:var(--bottom);
 	width:min(372px,calc(100vw - var(--edge)*2 - env(safe-area-inset-left) - env(safe-area-inset-right)));
-	max-height:calc(100dvh - var(--edge)*2 - env(safe-area-inset-bottom)); overflow:auto; overscroll-behavior:contain;
+	max-height:calc(100dvh - var(--edge) - var(--bottom) - env(safe-area-inset-top)); overflow:auto; overscroll-behavior:contain;
 	background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:19px; padding:10px 15px;
 	box-shadow:0 12px 44px #1e2a2429,0 2px 6px #1e2a2414; font-weight:500; text-align:left;
 	font-family:inherit; font-size:13px; line-height:1.5; color-scheme:light;
@@ -1170,6 +1285,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 		}
 
 		const playerIcons = {
+			stop: "M6 6h12v12H6z",
 			wave: "M2 10v4m5-8v12M12 2v20m5-15v10m5-7v4",
 			play: "M6 4.4Q6 3.2 7.1 3.9L20 11.3Q21 12 20 12.7L7.1 20.1Q6 20.8 6 19.6Z",
 			pause: "M6 4h4v16H6zM14 4h4v16h-4z",
@@ -1209,6 +1325,43 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			el.replaceChildren(svg);
 		}
 
+		// Leave the composer and send button accessible as the user types or resizes DSH.
+		function trackComposer(panel) {
+			let composer = null;
+			let mode = "";
+			const place = () => {
+				const target = mode === "chat" ? document.querySelector("[data-composer-card]") : null;
+				if (target !== composer) {
+					if (composer) observer?.unobserve(composer);
+					composer = target;
+					if (composer) observer?.observe(composer);
+				}
+				let gap = 0;
+				if (composer) {
+					const box = composer.getBoundingClientRect();
+					const frame = panel.getBoundingClientRect();
+					const height = window.innerHeight;
+					if (box.height && box.top >= 100 && box.top < height && box.bottom >= height * .5
+						&& frame.left < box.right + 8 && frame.right > box.left - 8) {
+						gap = Math.ceil(height - box.top + 10);
+					}
+				}
+				panel.style.setProperty?.("--composer-gap", gap + "px");
+			};
+			const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+			observer?.observe(panel);
+			window.addEventListener("resize", place);
+			panel.gsvPosition = next => {
+				if (next === mode) return;
+				mode = next;
+				place();
+			};
+			return () => {
+				observer?.disconnect();
+				window.removeEventListener("resize", place);
+			};
+		}
+
 		function ensurePanel() {
 			if (gsvPanel || typeof document === "undefined" || !document.body) return gsvPanel;
 			ensurePanelStyles();
@@ -1227,7 +1380,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			};
 			const el = node("div", "_gsv_panel");
 			el.setAttribute("role", "region");
-			el.setAttribute("aria-label", "朗读播放器");
+			el.setAttribute("aria-label", playerText("title"));
 			const header = node("div", "_gsv_panel_row _gsv_panel_header");
 			const wave = node("span", "_gsv_wave");
 			playerIcon(wave, "wave");
@@ -1244,14 +1397,14 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					player.play("replay:" + Date.now(), segments);
 				}
 			};
-			const mini = button("pause", "暂停", playPause);
+			const mini = button("pause", playerText("pause"), playPause);
 			mini.className = "_gsv_toggle _gsv_mini";
-			const close = button("close", "停止并关闭", stopPlayback);
-			const compact = button("collapse", "收起播放器", () => setCompact(el.dataset.compact !== "yes"));
+			const close = button("close", playerText("close"), stopPlayback);
+			const compact = button("collapse", playerText("less"), () => setCompact(el.dataset.compact !== "yes"));
 			function setCompact(on) {
 				el.dataset.compact = on ? "yes" : "no";
 				compact.setAttribute("aria-expanded", String(!on));
-				playerIcon(compact, on ? "expand" : "collapse", on ? "展开播放器" : "收起播放器");
+				playerIcon(compact, on ? "expand" : "collapse", on ? playerText("more") : playerText("less"));
 			}
 			setCompact(false);
 			el.addEventListener("keydown", e => {
@@ -1268,7 +1421,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const range = node("input", "_gsv_range");
 			range.type = "range";
 			range.min = "0"; range.max = "0"; range.step = "0.1"; range.value = "0";
-			range.setAttribute("aria-label", "当前片段进度");
+			range.setAttribute("aria-label", playerText("progress"));
 			range.addEventListener("input", () => {
 				const a = player.audio;
 				const duration = clipDuration(a, player.queue[player.index]);
@@ -1278,13 +1431,13 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				updatePanel();
 			});
 			const transport = node("div", "_gsv_panel_row _gsv_transport");
-			const previous = button("previous", "播放上一句", () => jumpSentence(-1));
-			const toggle = button("pause", "暂停", playPause);
+			const previous = button("previous", playerText("previous"), () => jumpSentence(-1));
+			const toggle = button("pause", playerText("pause"), playPause);
 			toggle.className = "_gsv_toggle";
-			const next = button("next", "播放下一句", () => jumpSentence(1));
+			const next = button("next", playerText("next"), () => jumpSentence(1));
 			const speed = node("select");
-			speed.setAttribute("aria-label", "播放倍速");
-			speed.title = "播放倍速";
+			speed.setAttribute("aria-label", playerText("rate"));
+			speed.title = playerText("rate");
 			for (const rate of [0.75, 1, 1.25, 1.5, 1.75, 2]) {
 				const option = node("option");
 				option.value = String(rate);
@@ -1296,9 +1449,9 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const volume = node("input");
 			volume.type = "range";
 			volume.min = "0"; volume.max = "1"; volume.step = "0.05";
-			volume.setAttribute("aria-label", "音量");
+			volume.setAttribute("aria-label", playerText("volume"));
 			let lastVolume = playbackPrefs.volume || 1;
-			const mute = button("volume", "静音", () => setVolume(playbackPrefs.volume ? 0 : lastVolume));
+			const mute = button("volume", playerText("mute"), () => setVolume(playbackPrefs.volume ? 0 : lastVolume));
 			function setVolume(value) {
 				if (value > 0) lastVolume = value;
 				if (value !== playbackPrefs.volume) updatePlaybackPref("volume", value);
@@ -1306,22 +1459,22 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				volume.title = Math.round(value * 100) + "%";
 				volume.style.setProperty?.("--fill", volume.title);
 				volume.setAttribute("aria-valuetext", volume.title);
-				playerIcon(mute, value ? "volume" : "muted", value ? "静音" : "恢复音量");
+				playerIcon(mute, value ? "volume" : "muted", value ? playerText("mute") : playerText("unmute"));
 			}
 			setVolume(playbackPrefs.volume);
 			volume.addEventListener("input", () => setVolume(Number(volume.value)));
 			transport.append(previous, toggle, next, speed, mute, volume);
 
 			const actions = node("div", "_gsv_panel_row _gsv_secondary");
-			const follow = button("follow", "下一次朗读使用逐句播放和文字对齐", () => {
+			const follow = button("follow", playerText("followHelp"), () => {
 				updatePlaybackPref("follow", !playbackPrefs.follow);
 				follow.setAttribute("aria-pressed", String(playbackPrefs.follow));
-			}, "逐句跟读");
-			follow.setAttribute("aria-label", "逐句跟读");
+			}, playerText("follow"));
+			follow.setAttribute("aria-label", playerText("follow"));
 			follow.setAttribute("aria-pressed", String(playbackPrefs.follow));
-			const full = button("audio", "生成并播放整段音频", () => { void loadFull(true); }, "整段");
-			const subtitles = button("subtitles", "下载当前朗读字幕", downloadSubtitles, "SRT");
-			const dl = button("download", "下载整段音频", async () => {
+			const full = button("audio", playerText("fullHelp"), () => { void loadFull(true); }, playerText("full"));
+			const subtitles = button("subtitles", playerText("subtitles"), downloadSubtitles, "SRT");
+			const dl = button("download", playerText("downloadHelp"), async () => {
 				const context = fullCtx;
 				if (!fullUrl) await loadFull(false);
 				if (!fullUrl || fullCtx !== context) return;
@@ -1331,13 +1484,15 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				document.body.appendChild(a);
 				a.click();
 				a.remove();
-			}, "下载");
+			}, playerText("download"));
 			actions.append(follow, full, subtitles, dl);
 			el.append(header, caption, error, range, transport, actions);
 			el.gsvControls = { status, count, time, caption, error, range, previous, next, toggle, mini, actions, full, subtitles, dl };
 			document.body.appendChild(el);
 			gsvPanel = el;
-			unsubscribePanel = player.subscribe(updatePanel);
+			const stopTracking = trackComposer(el);
+			const unsubscribe = player.subscribe(updatePanel);
+			unsubscribePanel = () => { unsubscribe(); stopTracking(); };
 			updatePanel();
 			return el;
 		}
@@ -1348,19 +1503,21 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const finished = idle && lastCaptions.length > 0 && !player.error;
 			const active = !idle || finished || Boolean(player.error) || fullBusy || Boolean(fullMessage);
 			gsvPanel.style.display = active ? "block" : "none";
-			if (!active) { globalThis.CSS?.highlights?.delete("dsh-gsv-sentence"); return; }
+			if (!active) { gsvPanel.gsvPosition(""); globalThis.CSS?.highlights?.delete("dsh-gsv-sentence"); return; }
 			const { status, count, time, caption, error, range, previous, next, toggle, mini, actions, full, subtitles, dl } = gsvPanel.gsvControls;
 			const a = player.audio;
 			const dur = clipDuration(a, player.queue[player.index]);
 			const cur = a ? (a.currentTime || 0) : 0;
 			const paused = player.state === "paused";
 			const preview = /^(preview|cloud|market):/.test(player.key || "");
-			const message = idle && player.error ? "播放失败" : fullBusy ? "正在生成整段" : finished ? "朗读完成"
-				: paused ? (player.error === "play-denied" ? "点击播放" : "已暂停")
-				: player.waitingForSegment ? "等待下一句" : player.buffering ? "正在缓冲"
-				: player.state === "loading" || (!idle && !player.audible) ? "正在准备" : preview ? "音色试听" : idle ? "朗读播放器" : "正在朗读";
+			const preparing = player.key?.startsWith("market:") && !player.key.startsWith("market:test:")
+				? "opening" : /^(market:test:|preview:(?!welcome))/.test(player.key || "") ? "gsv" : "preparing";
+			const message = idle && player.error ? playerText("fail") : fullBusy ? playerText("generating") : finished ? playerText("complete")
+				: paused ? (player.error === "play-denied" ? playerText("denied") : playerText("paused"))
+				: player.waitingForSegment ? playerText("wait") : player.buffering ? playerText("buffering")
+				: player.state === "loading" || (!idle && !player.audible) ? playerText(preparing) : preview ? playerText("testing") : idle ? playerText("title") : playerText("reading");
 			if (status.textContent !== message) status.textContent = message;
-			const failure = idle && player.error ? ({ "audio-error":"音频播放失败，请重新朗读。", empty:"没有可播放的音频。" }[player.error] || player.error) : fullMessage;
+			const failure = idle && player.error ? ({ "audio-error":playerText("badAudio"), empty:playerText("empty") }[player.error] || player.error) : fullMessage;
 			error.hidden = !failure;
 			if (error.textContent !== failure) error.textContent = failure;
 			const total = finished ? lastCaptions.length : player.queue.length;
@@ -1381,9 +1538,10 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			range.setAttribute("aria-valuetext", stamp);
 			for (const b of [toggle, mini]) {
 				b.disabled = !finished && !paused && player.state !== "playing";
-				playerIcon(b, finished ? "repeat" : paused ? "play" : "pause", finished ? "重新播放" : paused ? "继续播放" : "暂停");
+				playerIcon(b, finished ? "repeat" : paused ? "play" : "pause", finished ? playerText("again") : paused ? playerText("resume") : playerText("pause"));
 			}
 			actions.hidden = preview;
+			gsvPanel.gsvPosition(preview ? "preview" : "chat");
 			full.disabled = dl.disabled = fullBusy || !fullCtx;
 		}
 
@@ -1419,9 +1577,14 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			}
 			const highlights = globalThis.CSS?.highlights;
 			highlights?.delete("dsh-gsv-sentence");
-			const turn = text && document.querySelector("._gsv_turn_active");
-			if (!turn || !highlights || typeof Highlight === "undefined") return;
-			const walker = document.createTreeWalker(turn, NodeFilter.SHOW_TEXT);
+			if (!text || !highlights || typeof Highlight === "undefined") return;
+			// The slot lives in the action row. Highlight the corresponding answer text only.
+			const turn = document.querySelector("._gsv_turn_active")?.dataset.turnTail;
+			if (!turn) return;
+			const answers = document.querySelectorAll('[data-chat-flow-kind="assistant-step"][data-chat-turn="' + CSS.escape(turn) + '"]');
+			const answer = Array.from(answers).reverse().find(node => node.textContent.includes(text));
+			if (!answer) return;
+			const walker = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
 			while (walker.nextNode()) {
 				const node = walker.currentNode;
 				const start = node.textContent.indexOf(text);
@@ -1508,7 +1671,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				if (play) startFull(data.duration || 0);
 			} catch (e) {
 				if (!(e && e.name === "AbortError")) {
-					if (fullAbort === ac && fullCtx === context) fullMessage = "整段音频生成失败，请稍后重试。";
+					if (fullAbort === ac && fullCtx === context) fullMessage = playerText("fullFailure");
 					try { console.warn("[dsh-gsv-tts] 整段生成失败:", e); } catch { /* 忽略 */ }
 				}
 			} finally {
@@ -1610,7 +1773,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			if (gsvChip || typeof document === "undefined" || !document.body) return gsvChip;
 			const b = document.createElement("button");
 			b.type = "button";
-			b.style.cssText = "position:fixed;z-index:2147483001;display:none;padding:6px 10px;border-radius:8px;background:var(--dsw-alias-bg-elevated,#1f1f23);color:var(--dsw-alias-label-primary,#eee);border:1px solid var(--dsw-alias-border-secondary,rgba(255,255,255,.18));box-shadow:0 8px 24px rgba(0,0,0,.4);font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit";
+			b.style.cssText = "position:fixed;z-index:2147483001;display:none;align-items:center;gap:6px;padding:7px 12px;border-radius:10px;background:#0e6f63;color:#fff;border:1px solid #ffffff29;box-shadow:0 6px 22px #132d2736;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit";
 			b.addEventListener("mousedown", (e) => e.preventDefault());
 			b.addEventListener("click", async () => {
 				const text = gsvChipText;
@@ -1626,7 +1789,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const sel = window.getSelection && window.getSelection();
 			if (!sel || sel.isCollapsed) return null;
 			const text = String(sel.toString() || "").trim();
-			if (text.length < 2 || text.length > 6000) return null;
+			if (!text || text.length > 6000 || (text.length === 1 && !/\p{Script=Han}/u.test(text))) return null;
 			const node = sel.anchorNode;
 			const el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
 			if (!el) return null;
@@ -1641,9 +1804,14 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const b = ensureChip();
 			if (!b) return;
 			gsvChipText = text;
-			b.textContent = "🔊 朗读选中（" + text.length + " 字）";
-			b.style.display = "block";
-			const w = 190, h = 34;
+			const label = playerText("choose");
+			playerIcon(b, "volume", label);
+			const caption = document.createElement("span");
+			caption.textContent = label + " · " + Array.from(text).length;
+			b.querySelector?.("span")?.remove();
+			b.appendChild(caption);
+			b.style.display = "inline-flex";
+			const w = (b.offsetWidth || 180) + 4, h = (b.offsetHeight || 34) + 4;
 			b.style.left = Math.max(4, Math.min(x, (window.innerWidth || 800) - w)) + "px";
 			b.style.top = Math.max(4, Math.min(y, (window.innerHeight || 600) - h)) + "px";
 		}
@@ -1652,7 +1820,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const capture = { capture: true };
 			let timer;
 			const onUp = (e) => {
-				if ((gsvChip && e.target === gsvChip) || gsvPanel?.contains?.(e.target)) return;
+				if ((gsvChip?.contains?.(e.target)) || gsvPanel?.contains?.(e.target)) return;
 				clearTimeout(timer);
 				timer = setTimeout(() => {
 					const info = selectionInfo();
@@ -1662,7 +1830,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					else showChipAt(80, 120, info.text);
 				}, 0);
 			};
-			const onDown = (e) => { if (gsvChip && e.target === gsvChip) return; hideChip(); };
+			const onDown = (e) => { if (gsvChip?.contains?.(e.target)) return; hideChip(); };
 			const onKey = (e) => { if (e.key === "Escape") hideChip(); };
 			document.addEventListener("mouseup", onUp, capture);
 			document.addEventListener("mousedown", onDown, capture);
@@ -1689,6 +1857,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			react.useSyncExternalStore(player.subscribe, player.getSnapshot);
 			const active = player.isActive(key);
 			const paused = active && player.state === "paused";
+			const preparing = active && player.state === "loading";
 			const progress = active ? player.progress() : null;
 			const onRead = react.useCallback(async () => {
 				if (microphoneActive()) return;
@@ -1721,23 +1890,27 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					setBusy(false);
 				}
 			}, [key, sessionId, messageId]);
-			// 高亮正在朗读的那条消息（插槽 DOM 位于带 data-turn-tail 的消息根节点内）
+			// 记录当前回复的轮次。DSH 将正文与操作栏渲染为相邻节点。
 			react.useEffect(() => {
 				if (!active) return;
 				const el = rootRef.current;
 				const turn = el && el.closest("[data-turn-tail]");
 				if (!turn) return;
 				turn.classList.add("_gsv_turn_active");
+				if (gsvPanel) {
+					delete gsvPanel.gsvControls.caption.dataset.cue;
+					updatePanel();
+				}
 				return () => turn.classList.remove("_gsv_turn_active");
 			}, [active]);
-			const progressText = progress
+			const progressText = preparing ? t("player.preparing") : progress
 				? (progress.total > 0
 					? formatTime(progress.elapsed) + " / " + formatTime(progress.total) + (progress.count > 1 ? " · " + (progress.index + 1) + "/" + progress.count : "")
 					: formatTime(progress.elapsed) + (player.buffering ? " · " + t("speechBuffering") : ""))
 				: null;
 			return jsx.jsxs("div", { ref: rootRef, style: { display: "inline-flex", alignItems: "center", gap: 2 }, children: [
 				active ? jsx.jsxs(react.Fragment, { children: [
-					jsx.jsx(primitives.Tooltip, {
+					!preparing && jsx.jsx(primitives.Tooltip, {
 						label: paused ? t("resume") : t("pause"),
 						side: "bottom",
 						children: jsx.jsx("button", {
@@ -1745,7 +1918,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							className: "_gsv_action _gsv_action_active" + (paused ? " _gsv_paused" : ""),
 							"aria-label": paused ? t("resume") : t("pause"),
 							onClick: paused ? () => player.resume() : () => player.pause(),
-							children: paused ? "▶" : "⏸"
+							children: soundIcon(paused ? "play" : "pause", 16)
 						})
 					}),
 					jsx.jsx(primitives.Tooltip, {
@@ -1756,20 +1929,20 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							className: "_gsv_action",
 							"aria-label": t("stop"),
 							onClick: () => stopPlayback(),
-							children: "⏹"
+							children: soundIcon("stop", 16)
 						})
 					}),
 					progressText !== null && jsx.jsx("span", { className: "_gsv_progress", children: progressText })
 				] }) : jsx.jsx(primitives.Tooltip, {
-					label: busy ? t("reading") : t("read"),
+					label: busy ? t("reading") : t("read") + " · DSH GSV",
 					side: "bottom",
 					children: jsx.jsx("button", {
 						type: "button",
 						className: "_gsv_action",
-						"aria-label": t("read"),
+						"aria-label": t("read") + " · DSH GSV",
 						disabled: busy,
 						onClick: onRead,
-						children: busy ? "…" : "🔊"
+						children: busy ? "…" : soundIcon("volume", 16)
 					})
 				}),
 				failure !== null && jsx.jsx("span", { className: "_gsv_failure", role: "status", title: failure, children: failure })
@@ -1804,7 +1977,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				voice: 'M3 10v4M7.5 5v14M12 2v20M16.5 6v12M21 9v6',
 				engine: 'M7 4h10a3 3 0 013 3v10a3 3 0 01-3 3H7a3 3 0 01-3-3V7a3 3 0 013-3M9 9h6v6H9zM9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2M20 9h2m-2 6h2',
 				market: 'M3 10l2-6h14l2 6M3 10a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0M5 13v7h14v-7M10 20v-4h4v4',
-				stop: 'M6 6h12v12H6z', play: 'M6 4l14 8-14 8z', go: 'M6 18L18 6M6 6h12v12',
+				stop: playerIcons.stop, pause: "M8 5v14M16 5v14", volume: playerIcons.volume, play: 'M6 4l14 8-14 8z', go: 'M6 18L18 6M6 6h12v12',
 				auto: 'M5 17V9a7 7 0 0114 0v8M5 12H3v6h4v-6H5m14 0h2v6h-4v-6h2m0 6q0 4-7 3',
 				book: 'M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14',
 			};
@@ -1917,6 +2090,19 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			]});
 		}
 
+		function PreviewWait({ original = false }) {
+			const [elapsed, setElapsed] = react.useState(0);
+			react.useEffect(() => {
+				const start = performance.now();
+				const timer = setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 1000);
+				return () => clearInterval(timer);
+			}, []);
+			return jsx.jsxs("div",{className:"_gs_hint _gs_wait",children:[
+				jsx.jsx("span",{role:"status",children:playerText(original ? "sourceNote" : "previewNote")}),
+				jsx.jsx("span",{"aria-hidden":true,children:formatTime(elapsed)})
+			]});
+		}
+
 		function VoiceMarket({ t, market, presets, provider, current, locked, changed, switchProvider, changeVoice,
 			canSwitch, preview, previewError, localRequest }) {
 			const [query, setQuery] = react.useState("");
@@ -1981,6 +2167,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 								onClick:()=>choose(preset?"remove":"install"),disabled:locked||loading,
 								children:t(busy?.endsWith(":"+pkg.id)?"market.busy":preset?"market.uninstall":"market.install")})
 						]}),
+						(playing || testing) && player.state==="loading" && jsx.jsx(PreviewWait,{original:playing},player.key),
 						consent && jsx.jsxs("div",{className:"_gs_consent",role:"group","aria-label":t("market.caution"),children:[
 							jsx.jsx("b",{children:t(active==="sample"?"market.confirmSampleTitle":"market.confirmInstallTitle")}),
 							jsx.jsx("div",{className:"_gs_hint",children:t("market.origin")+" · "+[...new Set([...(active==="install"?[pkg.speaker,pkg.prompt]:[pkg.speaker]).map(origin),...(pkg.mirrors||[])])].join(" · ")}),
@@ -2057,6 +2244,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const [modelIntegrity, setModelIntegrity] = react.useState(null);
 			const previewTask = react.useRef(null);
 			const [previewError, setPreviewError] = react.useState(null);
+			const [testLine, setTestLine] = react.useState("");
 			// 每个音色行内「高级参数」的展开状态与融合输入的草稿
 			const [advancedOpen, setAdvancedOpen] = react.useState(null);
 			const [mixDraft, setMixDraft] = react.useState(null); // { index, text } | null
@@ -2235,7 +2423,10 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const cloudRequest = id => ({ path:"provider/preview", body:{ voice:id, provider } });
 			const cloudPreview = id => preview("cloud:" + id, [cloudRequest(id)]);
 			const cloudPreviewAll = () => preview("cloud:all", cloudVoices.map(v => cloudRequest(v.id)));
-			const localRequest = v => ({ path:"preview", body:{ voice:{
+			const localRequest = v => ({ path:"preview", body:{
+				sample:view === "voice" ? testLine.trim() : "",
+				language:v.source === "registry" && v.id === "en-hebang" ? "en" : "zh",
+				voice:{
 				name:v.name, speakerAudioPath:v.speakerAudioPath, promptAudioPath:v.promptAudioPath,
 				promptText:v.promptText, speakerMix:v.speakerMix, noiseScale:v.noiseScale ?? undefined
 			} } });
@@ -2365,22 +2556,37 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					: jsx.jsx("input", { id:"_gs_default", style:{flex:"1 1 135px",width:"auto"}, disabled: !writable, value: draft.defaultVoice ?? "", placeholder: t("field.defaultVoiceHint"), onChange: (e) => patchField("defaultVoice", e.target.value) }),
 							caps.voiceSource === "presets" && selectedIndex>=0 && jsx.jsxs("button",{
 								type:"button",className:"_gs_btn _gs_primary _gs_preview",onClick:()=>previewOne(selectedIndex),
-								children:[soundIcon("play",15),player.isActive(previewKey(selectedIndex,effectiveVoice))?t("stop"):t("voice.preview")]
+								children:[soundIcon(player.isActive(previewKey(selectedIndex,effectiveVoice))?"stop":"play",15),player.isActive(previewKey(selectedIndex,effectiveVoice))?t("stop"):t("voice.preview")]
 							}),
 							caps.voiceSource === "presets" && selectedIndex<0 && view === "reading" && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:()=>setView("voice"),children:t("tab.voice")}),
 							caps.voiceSource !== "presets" && jsx.jsxs("button",{
 								type:"button",className:"_gs_btn _gs_primary _gs_preview",disabled:!effectiveVoice,onClick:()=>cloudPreview(effectiveVoice),
-								children:[soundIcon("play",15),player.isActive("cloud:"+effectiveVoice)?t("stop"):t("voice.preview")]
+								children:[soundIcon(player.isActive("cloud:"+effectiveVoice)?"stop":"play",15),player.isActive("cloud:"+effectiveVoice)?t("stop"):t("voice.preview")]
 							})
 						]}),
 						provider === "edge" && view === "reading" && jsx.jsxs("div",{className:"_gs_row _gs_between",style:{marginTop:8},children:[
 							jsx.jsx("span",{className:"_gs_hint",children:t("quick.listen")}),
 							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>preview("preview:welcome",[{url:"/api/dsh-gsv-tts/welcome.mp3"}]),children:t(player.isActive("preview:welcome")?"stop":"quick.sample")})
 						]}),
-						provider === "gsv" && view === "reading" && jsx.jsx("div",{className:"_gs_hint",
+						provider === "gsv" && player.state==="loading" && player.key?.startsWith("preview:")
+							? jsx.jsx(PreviewWait,{},player.key)
+							: provider === "gsv" && view === "reading" && jsx.jsx("div",{className:"_gs_hint",
 							children:t(selectedIndex<0?"quick.noPreset":"quick.local")}),
 						view==="voice" && cloudVoices.length>1 && jsx.jsx("button",{type:"button",onClick:cloudPreviewAll,style:linkBtn,
 							children:player.isActive("cloud:all")?t("stop"):t("voice.previewAllSeq")}),
+						view==="voice" && draft.voices?.length>0 && jsx.jsxs("details",{className:"_gs_audition",children:[
+							jsx.jsxs("summary",{children:[t("voice.audition"),testLine.trim() && jsx.jsx("small",{children:testLine.trim()})]}),
+							jsx.jsx("input",{type:"text","aria-label":t("voice.audition"),maxLength:120,placeholder:t("voice.example"),
+								value:testLine,onChange:e=>{stopPreview();setTestLine(e.target.value);}}),
+							jsx.jsxs("div",{className:"_gs_row",children:[
+								...[[t("voice.resetLine"),""],[t("voice.mood"),"真的吗？太好了！我还以为你不会来了呢。"],
+									[t("voice.poly"),"重庆的银行行长说，这条路很长，我们可以重新走一遍。"],
+									[t("voice.short"),"好。"],["English","Hi, welcome back. How was your day?"]].map(([label,line])=>
+									jsx.jsx("button",{type:"button",className:"_gs_link","aria-pressed":testLine===line,
+										onClick:()=>{stopPreview();setTestLine(line);},children:label},label))
+							]}),
+							jsx.jsx("div",{className:"_gs_hint",children:t("voice.once")})
+						]}),
 						previewError && !previewError.key.startsWith("market:") && jsx.jsxs("div",{role:"alert",style:dangerBtn,children:[
 							previewError.message,
 							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>setView("engine"),children:t("tab.engine")+" →"})
@@ -3012,7 +3218,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						if (!resp.ok) return;
 						const next = await resp.json();
 						if (document.hidden || microphoneActive() || !Number.isSafeInteger(next.seq)
-							|| ac.signal.aborted || cursor !== sinceSeq
+							|| watch.aborted || ac.signal.aborted || cursor !== sinceSeq
 							|| !scope.getSnapshot()?.value?.autoPlay) return;
 						revision = next.revision;
 						if (pending?.attempt && next.cancelled?.includes(pending.attempt)) {
@@ -3031,15 +3237,19 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						if (next.attemptId && pending?.attempt === next.attemptId) return;
 						const ahead = Boolean(next.attemptId && next.attemptId === playingAttempt && player.key?.startsWith(keyPrefix));
 						if (ahead) {
-							// At most one queued sentence. Paid providers only run after playback ends.
+							// At most one queued clip. Paid providers only run after playback ends.
 							if (!next.canPrepareNext || !cfg.liveReply || !player.audible || player.state !== "playing"
 								|| player.index !== player.queue.length - 1 || activeSpeak) return;
 						} else if (!cfg.interruptOnNew && (player.state !== "idle" || activeSpeak)) return;
 						blocked = false;
+						// Interrupt as soon as the replacement is accepted, even if
+						// preparing its audio takes seconds. Keep manual previews separate.
+						if (!ahead && cfg.interruptOnNew && player.key?.startsWith(keyPrefix)) player.stop();
 						activeSpeak?.abort();
 						const controller = new AbortController();
 						const item = { seq: next.seq, attempt: next.attemptId, controller };
 						const key = ahead ? player.key : keyPrefix + next.messageId;
+						const compact = ahead && !playbackPrefs.follow;
 						const startedAt = performance.now();
 						if (ahead) player.beginStream(key);
 						pending = item;
@@ -3047,16 +3257,30 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						const signal = AbortSignal.any([ac.signal, controller.signal]);
 						void (async () => {
 							try {
-								const speech = await post("speak", { seq: next.seq, messageId: next.messageId, ahead }, signal,
-									ahead ? "application/x-ndjson" : acceptSpeech());
+								const speech = await post("speak", { seq: next.seq, messageId: next.messageId, ahead, compact }, signal, acceptSpeech());
 								if (speech.status === 404 || (ahead && speech.status === 409)) return;
 								if (ahead) {
 									if (!speech.ok) throw new Error((await speech.json().catch(() => ({}))).message || "HTTP " + speech.status);
+									if (compact && speech.headers.get("X-DSH-GSV-Provider") === "gsv"
+										&& !speech.headers.get("content-type")?.includes("application/x-ndjson")) {
+										const data = await speech.json();
+										signal.throwIfAborted();
+										if (player.key !== key || microphoneActive()) throw new DOMException("Interrupted", "AbortError");
+										const clips = data.streamUrl
+											? [{ url:data.streamUrl, duration:0, live:true, provider:"gsv", preloadLive:true }]
+											: data.segments;
+										if (!clips?.length) throw new Error("no audio");
+										player.push(key, clips);
+										cursor = next.seq;
+										return;
+									}
+									const through = Number(speech.headers.get("X-DSH-GSV-Through-Seq"));
+									const grouped = compact && Number.isSafeInteger(through) && through > next.seq && through <= next.seq + 2;
 									const { count, error } = await readSpeakStream(speech, segment => {
 										signal.throwIfAborted();
 										if (player.key !== key || microphoneActive()) throw new DOMException("Interrupted", "AbortError");
 										player.push(key, [segment]);
-										cursor = next.seq;
+										cursor = grouped ? through : next.seq;
 									});
 									if (error || !count) throw new Error(error || "no audio");
 									return;
@@ -3072,7 +3296,8 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 								}, startedAt);
 							} catch (error) {
 								if (pending !== item) return;
-								if (signal.aborted && item.attempt) silenced = item.attempt;
+								// A failed reply must not skip a sentence and continue to request more.
+								if (item.attempt) silenced = item.attempt;
 								cursor = next.seq; // 合成失败或主动取消后，不自动重复付费请求。
 								if (!signal.aborted) {
 									player.error = String(error?.message || error);
@@ -3128,13 +3353,14 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			lifecycle = new AbortController();
 			const controller = lifecycle;
 			const t = ctx.locale.bind(NS);
+			playerLocale = t;
 			ctx.effect(() => ctx.locale.register(NS, { zh, en }), "gsv-tts: dictionaries");
 			// 朗读按钮
 			ctx.slots.inject("conversation.chat.assistant-actions", () => {
 				const dispose = ctx.slots.register({
 					name: "conversation.chat.assistant-actions",
-					id: "read-aloud",
-					order: 20,
+					id: "gsv-tts-read-aloud",
+					order: 21,
 					locale: NS,
 					inject: (sessionId) => ({ sessionId })
 				}, ReadAloudButton);

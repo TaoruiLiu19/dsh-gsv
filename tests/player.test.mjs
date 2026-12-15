@@ -99,18 +99,30 @@ test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂
     closest() { return null; }
   }
   const document = new Node();
+  let top = 680, left = 400;
+  const composer = { getBoundingClientRect: () => ({ left, right: left + 700, top, bottom: 780, height: 780 - top }) };
   document.createElement = () => new Node();
-  document.querySelector = () => null;
+  document.querySelector = selector => selector === '[data-composer-card]' ? composer : null;
   document.head = new Node();
   document.body = new Node();
   const reactEffects = [];
   const plugin = await loadPlayer({}, { useEffect: effect => reactEffects.push(effect) });
   const browser = new EventTarget();
   Object.assign(globalThis.window, {
+    innerHeight: 820,
     addEventListener: browser.addEventListener.bind(browser),
     removeEventListener: browser.removeEventListener.bind(browser),
     getSelection: () => ({ toString: () => 'selected text', anchorNode: { nodeType: 1, closest: () => null } }),
   });
+  let resize;
+  const targets = new Set();
+  const originalObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(fn) { resize = fn; }
+    observe(node) { targets.add(node); }
+    unobserve(node) { targets.delete(node); }
+    disconnect() { targets.clear(); }
+  };
   const originalFetch = globalThis.fetch;
   globalThis.document = document;
   const started = Promise.withResolvers();
@@ -122,6 +134,8 @@ test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂
   t.after(() => {
     effects.splice(0).forEach(dispose => dispose());
     delete globalThis.document;
+    if (originalObserver) globalThis.ResizeObserver = originalObserver;
+    else delete globalThis.ResizeObserver;
     globalThis.fetch = originalFetch;
   });
   let unsubscribe = 0;
@@ -130,13 +144,18 @@ test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂
     subscribe: () => () => { unsubscribe++; },
   };
   const slots = new Map();
+  const ids = new Set(['read-aloud']); // Optional DSH read-aloud plugin already mounted.
   const ctx = {
     locale: { bind: () => key => key, register() {} },
     configForms: { get: () => scope },
     effect: fn => { const dispose = fn(); if (dispose) effects.push(dispose); },
     slots: {
       inject: (_name, register) => register(),
-      register: (def, component) => { slots.set(def.name, component); return () => slots.delete(def.name); },
+      register: (def, component) => {
+        assert.ok(!ids.has(def.id), 'slot collision: ' + def.id);
+        slots.set(def.name, component);
+        return () => slots.delete(def.name);
+      },
     },
   };
   plugin.apply(ctx);
@@ -148,8 +167,24 @@ test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂
   slots.get('conversation.input.overlay')({ sessionId: 'test', scope });
   const disposeObserver = reactEffects.pop()();
   const signal = await started.promise;
-  player.play('preview', [{ url: 'playing.wav' }]);
-  const audio = FakeAudio.instances[0];
+  const panel = document.body.children[0];
+  panel.getBoundingClientRect = () => ({ left: 880, right: 1260 });
+  panel.style.setProperty = (name, value) => { panel.style[name] = value; };
+  player.play('test:reply', [{ url: 'playing.wav' }]);
+  assert.equal(panel.style['--composer-gap'], '150px');
+  assert.ok(targets.has(composer));
+  top = 530;
+  resize();
+  assert.equal(panel.style['--composer-gap'], '300px');
+  left = 80;
+  browser.dispatchEvent(new Event('resize'));
+  assert.equal(panel.style['--composer-gap'], '0px');
+  left = 400;
+  player.play('preview:welcome', [{ url: 'preview.wav' }]);
+  resize();
+  assert.equal(panel.style['--composer-gap'], '0px');
+  assert.ok(!targets.has(composer));
+  const audio = FakeAudio.instances.at(-1);
   assert.equal(audio.paused, false);
   effects.pop()();
   disposeObserver();
@@ -159,6 +194,7 @@ test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂
   assert.equal(audio.src, '');
   assert.equal(player.state, 'idle');
   assert.equal(player.listeners.size, 0);
+  assert.equal(targets.size, 0);
   assert.equal(document.head.children.length, 0);
   assert.equal(document.body.children.length, 0);
   document.dispatchEvent(new Event('mouseup'));

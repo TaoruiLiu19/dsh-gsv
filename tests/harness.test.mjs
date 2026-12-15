@@ -255,6 +255,23 @@ test('真实 DSH Web 验证小说工具调用、续章、认证音频路由与�
     const catalog = await json('/provider/catalog', {});
     assert.equal(catalog.status, 200, await catalog.clone().text());
     assert.equal((await catalog.json()).current, 'deepseek');
+    // First-run playback and browsing the built-in catalog must not need the
+    // optional workbench, an engine, or a network request to the marketplace.
+    assert.equal((await fetchRoute(api + '/welcome.mp3')).status, 401);
+    const welcome = await fetchRoute(api + '/welcome.mp3', { headers: { cookie, Range: 'bytes=0-127' } });
+    assert.equal(welcome.status, 206);
+    assert.equal(welcome.headers.get('content-type'), 'audio/mpeg');
+    assert.match(welcome.headers.get('content-range'), /^bytes 0-127\/\d+$/);
+    assert.equal((await welcome.arrayBuffer()).byteLength, 128);
+    const marketplace = await json('/registry/list', { bundledOnly: true });
+    assert.equal(marketplace.status, 200);
+    const listed = await marketplace.json();
+    assert.equal(listed.source, 'bundled');
+    assert.ok(listed.voices.length);
+    for (const voice of listed.voices) assert.match(voice.revision, /^[a-f0-9]{64}$/);
+    const invalid = await json('/registry/sample', { id: listed.voices[0].id, revision: 'stale', confirm: true });
+    assert.equal(invalid.status, 400);
+    t.diagnostic('已验证离线示例分段读取、内置市场清单与无效试听请求拦截。');
     assert.equal((await fetchRoute(api + '/narration')).status, 401);
     assert.equal((await fetchRoute(api + '/narration/demo.mp3')).status, 401);
     const demo = await fetchRoute(api + '/narration/demo.mp3', { headers: { cookie } });

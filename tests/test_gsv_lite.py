@@ -24,7 +24,7 @@ source = Path(__file__).resolve().parents[1] / "scripts" / "dsh_stream_api.py"
 definitions = {
     "monitor_parent_pipe", "file_revision", "prompt_cache_label", "initial_prompt_uncached",
     "ReferenceFeatureStore", "LiteInference", "example_audio",
-    "install_chinese_language_aliases", "retain_reference_encoders", "preload_primary_models", "RuntimeTTS",
+    "mandarin_readings", "prompt_reading_key", "install_mandarin_readings", "install_chinese_language_aliases", "retain_reference_encoders", "preload_primary_models", "RuntimeTTS",
 }
 
 
@@ -46,6 +46,36 @@ exec(compile(runner, str(source), "exec"))
 EXAMPLE_SPEAKER, EXAMPLE_PROMPT = "laffey.mp3", "AnAn.ogg"
 DEFAULT_GPT_CKPT, DEFAULT_SOVITS_PTH = "s1v3.ckpt", "s2Gv2ProPlus.pth"
 logger = logging.getLogger("test_gsv_lite")
+
+
+class TestMandarinReadings(unittest.TestCase):
+    def test_prompt_cache_invalidation_is_limited_to_changed_pronunciations(self):
+        self.assertEqual(prompt_reading_key("你还好吗？"), "你还好吗？")
+        self.assertEqual(prompt_reading_key("还清楚吗？"), "还清楚吗？")
+        text = "请在明天还款。"
+        self.assertEqual(prompt_reading_key(text), (text, (("还款", "huán kuǎn"),)))
+        with patch.dict(globals(), {"mandarin_readings": lambda: {"还款": "other"}}):
+            self.assertNotEqual(prompt_reading_key(text), (text, (("还款", "huán kuǎn"),)))
+
+
+    def test_word_level_readings_preserve_polyphonic_singles_and_tones(self):
+        tokenizer, pinyin = Mock(), Mock()
+        install_mandarin_readings(tokenizer, pinyin)
+        mapping = pinyin.load_phrases_dict.call_args.args[0]
+        added = {call.args[0]: call.kwargs for call in tokenizer.add_word.call_args_list}
+        self.assertEqual(set(mapping), set(added))
+        self.assertFalse(set(mapping).intersection({"还", "数", "行", "重", "一行", "长", "还清", "还给"}))
+        for word, pronunciations in mapping.items():
+            self.assertGreater(len(word), 1)
+            self.assertEqual(len(word), len(pronunciations))
+            self.assertTrue(all(len(p) == 1 and p[0] for p in pronunciations))
+        self.assertEqual(mapping["还款"], [["huán"], ["kuǎn"]])
+        self.assertEqual(mapping["数一数"], [["shǔ"], ["yī"], ["shǔ"]])
+        self.assertEqual(mapping["重试"][0], ["chóng"])
+        self.assertEqual(mapping["长按"][0], ["cháng"])
+        self.assertEqual(mapping["这行代码"][1], ["háng"])
+        self.assertEqual(added["银行行长"]["tag"], "l")
+        self.assertEqual(added["一行行"]["tag"], "m")
 
 
 def request(text="long", speaker="speaker.wav", prompt="prompt.wav", prompt_text="reference", noise=None):
@@ -540,6 +570,31 @@ class InferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.calls[0]["text"], "林乔说。")
         self.assertEqual(engine.calls[0]["stream_mode"], "sentence")
         self.assertFalse(engine.calls[0]["boost_first_chunk"])
+
+    async def test_short_words_stream_first_and_recover_silence_with_the_same_voice(self):
+        for text, spoken in [("雨伞", "雨伞。"), ("是吗？", "是吗？"), ("听到了", "听到了。")]:
+            with self.subTest(text=text):
+                engine = StubEngine()
+                attempts = []
+
+                def infer(**options):
+                    attempts.append(options)
+                    yield SimpleNamespace(index=len(attempts), audio_data=Samples([int(options.get("whole_audio", False))]))
+
+                engine.infer_stream = infer
+                engine.infer_short_clause = infer
+                runtime = LiteInference(engine)
+                req = request(text=text, noise=0.45, speaker="same-voice.wav")
+                self.assertEqual([clip.index async for clip in runtime.stream(req, "reference")], [2])
+                first, recovery = attempts
+                self.assertEqual(first["text"], spoken if len(text) == 2 else text)
+                self.assertEqual(first["stream_mode"], req.stream_mode)
+                if len(text) == 2:
+                    self.assertEqual(first["text_language"], "zh")
+                self.assertEqual(recovery["text"], spoken)
+                self.assertEqual(recovery["minimum_tokens"], 24)
+                self.assertEqual(recovery["spk_audio_path"], "same-voice.wav")
+                self.assertEqual(recovery["noise_scale"], 0.45)
 
     async def test_silent_mandarin_passage_retries_the_same_text_and_voice(self):
         # A single long clause retains the whole-audio recovery path.

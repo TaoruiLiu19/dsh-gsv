@@ -6,7 +6,7 @@
 
 安装开发依赖后，运行 `pnpm test:package`。它用系统的 `tar` 解开本次构建的安装包，在临时目录只链接已声明的运行依赖和宿主依赖，再从包入口加载服务端、客户端和音色清单。它还逐项核对产物，阻止已删除的模块、未列入清单的音频或本地文件混入安装包。此步骤不安装 DSH，也不会向语音服务发送文本。
 
-保留并校验待交付文件时，先运行 `pnpm pack`，再运行 `node scripts/test-package.mjs <本机生成的.tgz路径>`。测试会执行包入口，仅对当前源码构建的可信文件使用。新增工作台截图时，请同时更新 README 和 `package.json` 的 `files`。
+保留并校验待交付文件时，先运行 `pnpm pack`，再运行 `node scripts/test-package.mjs <本机生成的.tgz路径>`。测试会执行包入口，仅对当前源码构建的可信文件使用。新增截图时请核对 README 中的相对路径。仅在插件运行时需要该文件时更新分发清单。
 
 安装包保留欢迎语、《渡口》试听和音色清单。清单中《长恨歌》和 HeBang 的录音标注了“分发前需确认授权”，因此没有将这两个 MP3 打包。安装这两个音色需要联网下载，插件仍会对照清单校验 SHA-256。源码中的录音保留用于本地测试。发布时请核对音频的使用与分发授权。
 
@@ -68,7 +68,11 @@ pnpm test:release
 npm pack --dry-run
 ```
 
-检查通过并确认发布后，发布标签要和 README 的安装命令保持一致：README 仍写不带版本的 `dsh-gsv-tts` 时，候选版用 `npm publish --tag latest`，让 `latest` 指向新版本；如果只想发布到 `next`，要同步把 README 的安装命令改成 `dsh-gsv-tts@next` 或具体版本。正式版去掉版本号中的预发布后缀，重新运行全部检查，再执行 `npm publish --tag latest`。发布后用 `npm view dsh-gsv-tts dist-tags` 确认 `latest` 指向预期版本。
+候选版保留本地 TGZ 安装路径。发布前按源码中的 `tests/desktop-smoke.md` 在独立配置上验收 Desktop 朗读与工作台，记录实测包的版本与 SHA-256。
+
+确认要发布候选版时，使用 `npm publish ./dsh-gsv-tts-5.9.0-rc.1.tgz --tag next`，将文件名换成已经验收的版本。用 `npm view dsh-gsv-tts dist-tags` 核对 `next`，确认 `latest` 没有变化。此后才能在 README 中推荐安装对应的预发布版本。
+
+正式发布时去掉预发布后缀，重新打包并运行全部检查。确认后使用 `--tag latest` 发布已验收的正式包，再核对标签和 README 中的安装方式。
 
 ## 长书与运行时回归
 

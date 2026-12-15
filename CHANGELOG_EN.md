@@ -2,6 +2,16 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0-rc.1] - 2026-12-15
+
+- Browse the Voice Market with any provider. Play the source recording, install a voice and switch the reading provider in separate steps. Test a custom line, a short reply or an English greeting with GSV.
+- Bind preview and installation to the listed files and license. Retry known public recordings on alternate hosts after connection failures. Recheck cached files and prevent preset name collisions.
+- Improve contextual Mandarin readings in the managed GSV engine. Keep single-character responses with the following sentence when possible.
+- Let Edge and GSV begin at a natural pause in long opening sentences. Batch short Edge sentences from completed replies and retain rate-limit errors after playback. Fix interruption, quick replays, cancelled connections and concurrent health checks.
+- Read a single selected Chinese character. Update the action icons, localize player controls and show progress while preparing a preview.
+- Keep the floating player clear of the composer. Highlight the answer text and give the plugin a separate action ID alongside the optional DSH read-aloud extension.
+- Preload the next GSV audio stream. Retry silent short words sooner and share overlapping warmups for the same voice. Write UTF-8 logs without speech text by default.
+
 ## [5.9.0-beta.9] - 2026-12-15
 
 - Prepare one sentence ahead for live Edge and GSV replies. Stop cancels pending speech for the same turn. A waiting reader can use a short-lived Edge connection before sending any text.

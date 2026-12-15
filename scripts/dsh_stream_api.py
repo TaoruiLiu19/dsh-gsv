@@ -1,5 +1,6 @@
 """GSV-TTS-Lite SSE service with bounded, cancellable inference."""
 import os
+import sys
 import json
 import base64
 import asyncio
@@ -30,10 +31,35 @@ def file_revision(path: str):
         return None
 
 
+def mandarin_readings():
+    return {
+        "还款": "huán kuǎn", "还钱": "huán qián", "还贷": "huán dài",
+        "还债": "huán zhài", "还书": "huán shū",
+        "偿还": "cháng huán", "归还": "guī huán", "退还": "tuì huán",
+        "数一数": "shǔ yī shǔ", "数一遍": "shǔ yī biàn",
+        "一行行": "yī háng háng", "一行字": "yī háng zì",
+        "几行字": "jǐ háng zì", "一行代码": "yī háng dài mǎ",
+        "这行代码": "zhè háng dài mǎ", "几行代码": "jǐ háng dài mǎ",
+        "几行文字": "jǐ háng wén zì", "一行文字": "yī háng wén zì",
+        "第一行": "dì yī háng", "第二行": "dì èr háng", "每一行": "měi yī háng",
+        "上一行": "shàng yī háng", "下一行": "xià yī háng", "另起一行": "lìng qǐ yī háng",
+        "行首": "háng shǒu", "行尾": "háng wěi", "行号": "háng hào",
+        "重试": "chóng shì", "长按": "cháng àn", "长文本": "cháng wén běn",
+        "银行行长": "yín háng háng zhǎng",
+    }
+
+
+def prompt_reading_key(text):
+    # The cached prompt includes phones and BERT features. Only invalidate
+    # prompts affected by a new pronunciation, keeping other warm starts fast.
+    matches = tuple((word, reading) for word, reading in mandarin_readings().items() if word in text)
+    return (text, matches) if matches else text
+
+
 def prompt_cache_label(path: str, text: str):
     revision = file_revision(path)
     if revision is not None:
-        return sha256(repr((os.path.realpath(path), revision, text)).encode("utf-8")).hexdigest()
+        return sha256(repr((os.path.realpath(path), revision, prompt_reading_key(text))).encode("utf-8")).hexdigest()
 
 
 def initial_prompt_uncached(directory, hint):
@@ -110,6 +136,11 @@ parent_verified = None
 chinese_preload = None
 if __name__ == "__main__":
     if os.environ.pop("DSH_GSV_PARENT_PIPE", "") == "1" and os.environ.get("DSH_GSV_ENGINE_TOKEN"):
+        # Python -I ignores PYTHONUTF8. Keep the managed process log readable
+        # on Windows even when the OS console defaults to the local code page.
+        for channel in (sys.stdout, sys.stderr):
+            if hasattr(channel, "reconfigure"):
+                channel.reconfigure(encoding="utf-8", errors="backslashreplace")
         parent_verified = threading.Event()
         parent_pipe = os.dup(0)
         threading.Thread(target=monitor_parent_pipe, args=(parent_verified, parent_pipe), daemon=True).start()
@@ -126,8 +157,12 @@ from safetensors import SafetensorError
 from safetensors.torch import load as load_features, save as save_features
 import torch
 
-logging.basicConfig(level=logging.INFO)
+# Lite logs each requested phrase through the root INFO logger. Keep useful
+# lifecycle diagnostics without copying messages into the persistent engine log.
+logging.basicConfig(level=logging.WARNING)
+logging.getLogger().setLevel(logging.WARNING)
 logger = logging.getLogger("dsh_stream_api")
+logger.setLevel(logging.INFO)
 
 # 预热用的默认模型文件名（缺失时仅告警，不影响启动）
 DEFAULT_GPT_CKPT = "s1v3.ckpt"
@@ -449,11 +484,24 @@ class LiteInference:
                     spoken = short_chinese[1] + "。"
                     fallback["text"] = f"<zh>{spoken}</zh>" if tagged else spoken
                     mandarin_clause = {**whole_clause, "text": spoken, "text_language": "zh", "whole_audio": True}
+                    # Two bare characters lack language context. Keep token streaming
+                    # for first audio, then recover a silent word before slower retries.
+                    if not tagged and len(short_tag) == 2:
+                        options.update(text=spoken, text_language="zh")
+                    whole_word = (self.engine.infer_short_clause, {
+                        **mandarin_clause, "text": short_tag if short_tag[-1] in "。！？!?" else spoken,
+                        "minimum_tokens": 24,
+                    })
                     attempts.extend([
                         (self.engine.infer_short_clause, {**fallback, "text": f"<zh>{spoken}</zh>",
                                                          "cut_minlen": len(spoken) * 2 + 16, "minimum_tokens": 24}),
                         (self.engine.infer_short_clause, {**fallback, "text": spoken, "minimum_tokens": 32}),
-                        (self.engine.infer_short_clause, {**mandarin_clause, "minimum_tokens": 24}),
+                    ])
+                    if len(short_chinese[1]) <= 3 and not short_tag.endswith(("：", ":")):
+                        attempts.insert(1, whole_word)
+                    else:
+                        attempts.append(whole_word)
+                    attempts.extend([
                         (self.engine.infer_short_clause, {**mandarin_clause,
                             "text": short_chinese[1] + "，", "minimum_tokens": 28, "temperature": 1.1,
                         }),
@@ -530,6 +578,23 @@ def example_audio(models_dir: Path):
         if speaker.is_file() and prompt.is_file():
             return str(speaker), str(prompt)
     return "", ""
+
+
+def install_mandarin_readings(tokenizer, pinyin):
+    """Keep characters intact for the text encoder, captions and prompt alignment.
+
+    Only set readings for complete words. Never replace bare 还/数/行: they
+    have different readings in 还好, 数字 and 行走. Use the segmenter chosen
+    by Lite, which may be jieba_fast rather than the default jieba.
+    """
+    words = mandarin_readings()
+    pinyin.load_phrases_dict({word: [[tone] for tone in syllables.split()]
+                              for word, syllables in words.items()})
+    for word in words:
+        # The two 行 syllables belong to different parts of a phrase, not a
+        # reduplicated noun. Lite de-stresses adjacent identical noun syllables.
+        tag = {"一行行": "m", "银行行长": "l"}.get(word)
+        tokenizer.add_word(word, freq=500, tag=tag)
 
 
 def install_chinese_language_aliases(segmenter):
@@ -704,7 +769,7 @@ class RuntimeTTS(TTS):
         if store is None or not isinstance(path, str) or not isinstance(text, str):
             return super().cache_prompt_audio(path, text, prompt_language)
         model = next(iter(self.sovits_models), None)
-        previous_key = store.key("prompt", path, model, text, prompt_language)
+        previous_key = store.key("prompt", path, model, prompt_reading_key(text), prompt_language)
         label = prompt_cache_label(path, text) if previous_key and prompt_language == "auto" else None
         key = previous_key.with_name(f"{label}-{previous_key.name}") if label else previous_key
         values = store.read(key, ("prompt", "phones1", "bert1"), fallback=previous_key)
@@ -760,6 +825,13 @@ async def lifespan(_: FastAPI):
         retain_reference_encoders(tts, torch.cuda)
         if chinese_preload is not None:
             chinese_preload.join()
+        try:
+            # Load after Lite chooses jieba or jieba_fast and before any trial,
+            # prompt warmup or user inference can touch these dictionaries.
+            chinese = import_module("gsv_tts.GPT_SoVITS.G2P.Chinese.chinese")
+            install_mandarin_readings(chinese.jieba, import_module("pypinyin"))
+        except (ImportError, AttributeError) as error:
+            logger.warning("未能加载补充发音词典，将使用引擎默认读音: %s", error)
         # Only installation checks and direct runs synthesize a test line.
         if not run_startup_trial:
             return
@@ -780,7 +852,7 @@ async def lifespan(_: FastAPI):
             logger.warning("推理预热失败: %s", error)
 
     await asyncio.to_thread(_preload)
-    logger.info("TTS 模型加载完成")
+    logger.info("TTS 模型加载完成，推理设备 %s", tts.tts_config.device)
     try:
         yield
     finally:
@@ -932,7 +1004,7 @@ async def tts_stream(request: StreamRequest):
         except Exception as e:
             if startup["trial"] == "pending":
                 startup.update(trial="failed", trialMessage="首次语音合成失败")
-            logger.error(f"流式推理错误: {e}")
+            logger.error("流式推理错误: %s", type(e).__name__)
             yield f"event: error\ndata: {json.dumps({'error': str(e)}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
@@ -948,7 +1020,6 @@ async def tts_stream(request: StreamRequest):
 
 if __name__ == "__main__":
     import argparse
-    import sys
     import uvicorn
     parser = argparse.ArgumentParser()
     parser.add_argument("--models_dir", type=str, default="models")

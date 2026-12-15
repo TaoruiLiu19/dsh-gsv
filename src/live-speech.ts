@@ -1,5 +1,5 @@
 import { speechSentences } from './segmenter.js';
-import { MAX_SEGMENTED_TEXT_LENGTH, speechSurface, TextCleaner } from './text-cleaner.js';
+import { FIRST_SEGMENT_MAX_CHARS, MAX_SEGMENTED_TEXT_LENGTH, speechSurface, TextCleaner } from './text-cleaner.js';
 import type { Config } from './types.js';
 
 export type AssistantFrame =
@@ -25,6 +25,26 @@ interface Attempt {
   committed?: { id: string; text: string };
   emitted: boolean;
   settings: Config;
+}
+
+// Start long spoken replies at a real pause, without splitting numbers, words
+// or Markdown placeholders. Paid providers keep their sentence request count.
+function openingClause(surface: string, raw: string): number {
+  // Inspect only a bounded window once. A list of thousands of commas
+  // should not repeatedly rescan an ever-growing sentence.
+  const head = surface.slice(0, 240);
+  if (!/[，；,;]/u.test(head)) return 0;
+  let han = 0, letters = 0;
+  for (const hit of head.matchAll(/\p{L}|[，；]|[,;](?=\s)/gu)) {
+    if (/\p{L}/u.test(hit[0])) {
+      letters++;
+      if (/\p{Script=Han}/u.test(hit[0])) han++;
+    } else if (han >= 14 || letters >= 40) {
+      const end = hit.index + 1;
+      return /[\[\]`|]|https?:\/\//iu.test(raw.slice(0, end)) ? 0 : end;
+    }
+  }
+  return 0;
 }
 
 export class LiveSpeechQueue {
@@ -78,6 +98,23 @@ export class LiveSpeechQueue {
       this.retained -= this.items.shift()!.text.length;
     }
     this.notify();
+  }
+
+  // Once generation is committed, adjacent short sentences need not open
+  // one Edge connection each. Never wait to fill a batch or mutate the queue:
+  // another reader may be following sentence-by-sentence in the same session.
+  edgeBatch(item: PendingSpeech): Pick<PendingSpeech, 'seq' | 'text'> {
+    let { seq, text } = item;
+    if (item.config?.provider !== 'edge' || !item.signal || item.signal.aborted
+      || item.signal === this.attempt?.controller.signal) return { seq, text };
+    const start = this.items.indexOf(item);
+    if (start < 0) return { seq, text };
+    for (const next of this.items.slice(start + 1, start + 3)) {
+      if (next.signal !== item.signal || next.seq !== seq + 1 || text.length + next.text.length > FIRST_SEGMENT_MAX_CHARS) break;
+      text += next.text;
+      seq = next.seq;
+    }
+    return { seq, text };
   }
 
   commit(messageId: string, text: string, live: boolean): void {
@@ -155,9 +192,28 @@ export class LiveSpeechQueue {
     }
     let consumed = 0;
     const visible = speechSurface(attempt.raw, !final);
+    const provider = attempt.settings.provider;
+    let pending = '';
     for (const segment of speechSentences(visible, !final)) {
-      emit(segment);
-      consumed += segment.length;
+      pending += segment;
+      // A one-character Mandarin reply is more reliable with its next line of
+      // context. Never add words, drop a final interjection or join two attempts.
+      if (provider === 'gsv' && /^[\s\p{P}]*\p{Script=Han}[\s\p{P}]*$/u.test(pending)) continue;
+      emit(pending);
+      consumed += pending.length;
+      pending = '';
+    }
+    if (final && pending) {
+      emit(pending);
+      consumed += pending.length;
+    }
+    if (!final && !attempt.emitted && (provider === 'edge' || provider === 'gsv')) {
+      const tail = visible.slice(consumed);
+      const end = openingClause(tail, attempt.raw.slice(consumed));
+      if (end) {
+        emit(tail.slice(0, end));
+        consumed += end;
+      }
     }
     attempt.raw = attempt.raw.slice(consumed);
   }

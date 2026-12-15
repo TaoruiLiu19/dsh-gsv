@@ -6,12 +6,12 @@ import { snapshotConfig } from '../lib/config.js';
 import { LiveSpeechQueue } from '../lib/live-speech.js';
 import { registerPlaybackRoutes } from '../lib/playback-routes.js';
 
-function sessionFixture(t, provider = 'edge') {
+function sessionFixture(t, provider = 'edge', live = false) {
   const config = snapshotConfig({ provider, autoPlay: true, liveReply: true });
   const session = { id: 'session' };
   const hooks = {}, routes = new Map(), calls = [];
   let cleanup;
-  let hold;
+  let hold, fail;
   const ctx = {
     effect(f) { cleanup = f(); },
     sessions: new Map([[session.id, session]]),
@@ -20,18 +20,19 @@ function sessionFixture(t, provider = 'edge') {
   };
   const tts = {
     prepareJob(text, _voice, _kind, _limit, config) { return { text, voice: 'test', config }; },
-    cachedComplete(job) { return { audioUrl: job.text, duration: 1 }; },
+    cachedComplete(job) { return live ? undefined : { audioUrl: job.text, duration: 1 }; },
     async *streamSegments(job, signal) {
       if (hold) await hold.promise;
       signal.throwIfAborted();
+      if (fail) throw fail;
       yield { url: job.text, text: job.text, index: 0, duration: 1, total: 1 };
     },
   };
   registerPlaybackRoutes(ctx, { config: () => config, tts });
   t.after(() => { hold?.resolve(); cleanup(); });
-  function frame(type, attemptId, text) {
+  function frame(type, attemptId, text, outcome = { kind:'abandoned' }) {
     hooks['agent/assistant-stream']({ agent: { session }, frame: {
-      type, attemptId, chunk: { type: 'text-delta', text }, outcome: { kind: 'abandoned' },
+      type, attemptId, chunk: { type: 'text-delta', text }, outcome,
     } });
   }
   const send = (path, body, signal, headers) => {
@@ -41,7 +42,7 @@ function sessionFixture(t, provider = 'edge') {
       method: 'POST', body: JSON.stringify({ sessionId: session.id, ...body }), signal, headers,
     }));
   };
-  return { session, config, calls, send, frame, hold() { return hold = Promise.withResolvers(); } };
+  return { session, config, calls, send, frame, failNext(error) { fail = error; }, hold() { return hold = Promise.withResolvers(); } };
 }
 
 test('长轮询在新句和撤销时立即返回，不返回正文，取消或超时释放监听器', async t => {
@@ -82,8 +83,8 @@ test('快速生成长回答时，首句不会被后面 32 句挤掉', () => {
   assert.equal(q.items.length, 80);
 });
 
-function watcher(t, provider, interruptOnNew = true) {
-  const fixture = sessionFixture(t, provider);
+function watcher(t, provider, interruptOnNew = true, live = false) {
+  const fixture = sessionFixture(t, provider, live);
   fixture.config.interruptOnNew = interruptOnNew;
   const contexts = new Map();
   const scope = { getSnapshot: () => ({ value: fixture.config }), subscribe: () => () => {} };
@@ -209,4 +210,180 @@ test('多次增量中的小数、行内代码、围栏、网页与表格不会�
   send('~\n结束。');
   q.accept({ type:'end', attemptId:'markup', outcome:{kind:'committed',eventType:'assistant/message'} }, config);
   assert.equal(q.items.map(item => item.text).join('').replace(/\s/g, ''), '圆周率约为3.14。示例见使用说明。结束。');
+});
+
+function liveText(provider) {
+  const q = new LiveSpeechQueue();
+  const config = snapshotConfig({provider, autoPlay:true, liveReply:true});
+  const accept = frame => q.accept({attemptId:'live-test', ...frame}, config);
+  accept({type:'start'});
+  return {
+    add: text => accept({type:'chunk', chunk:{type:'text-delta',text}}),
+    finish: () => accept({type:'end',outcome:{kind:'committed',eventType:'assistant/message'}}),
+    read: () => q.items.map(item => item.text),
+  };
+}
+
+test('长句先在自然停顿处开口，只切一次，付费端维持完整句子', () => {
+  const first = '为了让正在阅读这条消息的你听得更清楚，';
+  const next = '我会把重要的事情放在前面讲，然后补充细节。';
+  for (const provider of ['gsv','edge','deepseek','custom']) {
+    const live = liveText(provider);
+    const early = ['gsv','edge'].includes(provider);
+    for (const char of first) live.add(char);
+    assert.deepEqual(live.read(),early ? [first] : []);
+    for (const char of next) live.add(char);
+    live.finish();
+    assert.deepEqual(live.read(),early ? [first,next] : [first+next]);
+  }
+});
+
+test('实时 GSV 的单字短答随下一句合成，独立短答在提交时原样发出', () => {
+  const live = liveText('gsv');
+  live.add('“好！”');
+  assert.deepEqual(live.read(),[]);
+  live.add('我们现在就出发。');
+  assert.deepEqual(live.read(),['“好！”我们现在就出发。']);
+  live.add('嗯。');
+  live.finish();
+  assert.deepEqual(live.read(),['“好！”我们现在就出发。','嗯。']);
+  const alone = liveText('gsv');
+  alone.add('行。');
+  alone.finish();
+  assert.deepEqual(alone.read(),['行。']);
+  const edge = liveText('edge');
+  edge.add('好。');
+  assert.deepEqual(edge.read(),['好。']);
+});
+
+test('开头的千位分隔、链接文字与短逗号不提前触发，附带代码不会漏出', () => {
+  const live = liveText('edge');
+  live.add('请注意，');
+  live.add('这里是当前项目累计涉及的下载量统计数据 123,456');
+  assert.deepEqual(live.read(),[]);
+  live.add('。');
+  const link = liveText('gsv');
+  link.add('[这个中文链接里有一段很长很长的说明，');
+  link.add('后面才是标题](https://example.org/private)');
+  assert.deepEqual(link.read(),[]);
+  link.add('。');
+  link.finish();
+  assert.equal(link.read().join('').replace(/\s/gu,''),'这个中文链接里有一段很长很长的说明，后面才是标题。');
+});
+
+test('启用打断时接到新回复就停播，关闭打断时先播完旧回复再继续', async t => {
+  for (const interrupt of [true,false]) {
+    const {player,frame,tick,hold,calls} = watcher(t,'edge',interrupt);
+    await tick();
+    frame('start','previous');
+    frame('chunk','previous','上一条回复。');
+    await tick();
+    const old = player.audio;
+    assert.equal(old.src,'上一条回复。');
+    frame('end','previous',undefined,{kind:'committed',eventType:'assistant/message'});
+    frame('start','next');
+    const slow = hold();
+    frame('chunk','next','下一条回复。');
+    await tick();
+    if (interrupt) {
+      assert.equal(player.state,'idle');
+      assert.equal(old.src,'');
+      assert.equal(calls.length,2);
+    } else {
+      assert.equal(player.audio,old);
+      assert.equal(calls.length,1);
+      old.dispatchEvent(new Event('ended'));
+      await tick();
+    }
+    slow.resolve();
+    await tick();
+    assert.equal(player.audio.src,'下一条回复。');
+    assert.equal(calls.length,2);
+  }
+});
+
+test('本地流式下一句仅用一个音频元素领取票据，播放时复用，停止时释放', async t => {
+  const {player,frame,tick,calls}=watcher(t,'gsv',true,true);
+  await tick();
+  frame('start','local');
+  frame('chunk','local','这是第一句。这是第二句。这是第三句。');
+  await tick();
+  assert.match(player.audio.src,/speak\/stream\?token=/);
+  await tick();
+  const next=player.preloaded.audio;
+  assert.match(next.src,/speak\/stream\?token=/);
+  assert.notEqual(next.src,player.audio.src);
+  await tick();
+  assert.equal(calls.length,2);
+  player.audio.dispatchEvent(new Event('ended'));
+  assert.equal(player.audio,next);
+  await tick();
+  assert.equal(calls.length,3);
+  const last=player.preloaded.audio;
+  player.stop();
+  assert.equal(last.src,'');
+  assert.equal(player.preloaded,null);
+});
+
+
+test('已完成的 Edge 回复首句立即读，随后可将相邻短句合成一段，光标只前进一次', async t => {
+  const { player, frame, tick, calls } = watcher(t, 'edge', false);
+  await tick();
+  frame('start', 'fast');
+  frame('chunk', 'fast', '欢迎。今天晴。去公园吧。记得带伞。明天再见。');
+  frame('end', 'fast', undefined, { kind: 'committed', eventType: 'assistant/message' });
+  await tick();
+  assert.equal(player.audio.src, '欢迎。');
+  await tick();
+  assert.equal(player.preloaded.audio.src, '今天晴。去公园吧。记得带伞。');
+  player.audio.dispatchEvent(new Event('ended'));
+  await tick();
+  assert.equal(player.preloaded.audio.src, '明天再见。');
+  assert.deepEqual(calls.map(call => call.seq), [1, 2, 5]);
+  assert.deepEqual(calls.map(call => call.compact), [false, true, true]);
+});
+
+test('Edge 合并不改变跟读、老客户端或其他回复的分段，不等待还未写完的回复', async t => {
+  const { frame, send } = sessionFixture(t);
+  const request = (seq, compact = true, accept = 'audio/wav, application/x-ndjson') =>
+    send('speak', { seq, messageId: 'a:' + seq, ahead: true, compact }, undefined, { accept });
+  const check = async (response, text, through = null) => {
+    assert.equal(response.headers.get('X-DSH-GSV-Through-Seq'), through);
+    assert.equal(JSON.parse((await response.text()).split('\n')[1]).text, text);
+  };
+  frame('start', 'a');
+  const long = '这是一个足够长的句子，超过了首段字符预算，所以不能与之前的短句拼接。';
+  frame('chunk', 'a', '第一句。第二句。第三句。' + long + '本轮最后一句。');
+  await check(await request(2), '第二句。');
+  frame('end', 'a', undefined, { kind: 'committed', eventType: 'assistant/message' });
+  frame('start', 'b');
+  frame('chunk', 'b', '新话题。');
+  await check(await request(2, true, 'application/x-ndjson'), '第二句。');
+  await check(await request(2, false), '第二句。');
+  await check(await request(2), '第二句。第三句。', '3');
+  await check(await request(3), '第三句。');
+  await check(await request(5), '本轮最后一句。');
+});
+
+test('Edge 预取遇到限流时，播完当前句后保留提示并停止该回复后续请求', async t => {
+  const { player, frame, tick, calls, failNext } = watcher(t, 'edge', false);
+  await tick();
+  frame('start', 'limited');
+  frame('chunk', 'limited', '第一句。第二句。第三句。');
+  await tick();
+  failNext(new Error('Edge 暂时限流（429）'));
+  await tick();
+  assert.equal(player.audio.src, '第一句。');
+  player.audio.dispatchEvent(new Event('ended'));
+  await tick();
+  await tick();
+  assert.equal(player.state, 'idle');
+  assert.match(player.error, /429/u);
+  assert.equal(calls.length, 2);
+  failNext(null);
+  frame('start', 'fresh');
+  frame('chunk', 'fresh', '新的回复。');
+  await tick();
+  assert.equal(player.audio.src, '新的回复。');
+  assert.equal(player.error, null);
 });

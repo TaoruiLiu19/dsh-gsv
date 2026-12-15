@@ -4,28 +4,20 @@ Installation, voice settings, the narration studio, advanced options, and troubl
 
 ## Install and upgrade
 
-Use the supplied or locally built `dsh-gsv-tts-<version>.tgz`. Replace `<version>` with its version number and run the following command in the archive directory.
+This branch is the **5.9.0-rc.1 release candidate**. To build from source, run `pnpm install --frozen-lockfile` and `pnpm pack` in the project root. If you already have the archive, go directly to its directory.
 
 ```bash
-dsh plugin --profile web add ./dsh-gsv-tts-<version>.tgz
+dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
 ```
 
-Launch Desktop once and quit it completely before installing. Use the `desktop` profile instead of `web`, then restart DSH and enable `dsh-gsv-tts` on the plugin page. Upgrading keeps your provider settings; if no provider was set and local voices exist, GSV is used.
-
-Build from source:
-
-```bash
-pnpm install --frozen-lockfile
-pnpm pack
-dsh plugin --profile web add ./dsh-gsv-tts-<version>.tgz
-```
+For Desktop, launch DSH once, wait for the main window, quit completely and replace `web` with `desktop`. Keep the archive in place. Restart DSH and confirm that the plugin is enabled. Upgrades retain your provider settings. Older profiles with presets and no provider selection use GSV.
 
 ## Three ways to listen
 
 | What you want | How to do it in DSH |
 | --- | --- |
-| **Hear the important bit** | Click 🔊 to hear the visible reply, or select a passage and read just that selection. |
-| **Listen as DSH writes** | In **Settings → Voice Settings → Read aloud**, enable **Auto-read assistant replies** and **Read visible sentences while the reply streams**. Playback can begin once a sentence is complete. Retries and cancellations remove the associated queued audio. |
+| **Hear the important bit** | Click the speaker to hear a reply. Select a single Chinese character or a passage and choose **Read selection**. |
+| **Listen as DSH writes** | In **Settings → Voice Settings → Read aloud**, enable **Auto-read assistant replies** and **Read visible sentences while the reply streams**. Edge and GSV can start at a natural pause in a long first sentence. GSV waits briefly for context after a single Chinese character and reads it on its own when the reply ends. Retries and cancellations remove the associated queued audio. |
 | **Follow along or save it for later** | Adjust speed and volume in the floating player. Enable sentence following before the next read to jump between sentences, see highlights, or export SRT subtitles. Generate the full, seekable audio when you want to replay or download it. |
 
 Auto-read is off by default. When enabled, you can choose whether a new reply interrupts current playback. Edge and GSV can highlight the current word or character when alignment data is available.
@@ -52,7 +44,7 @@ Switch in **Settings → Voice Settings → Engines → Speech provider**. Each 
 ## Playback and reliability
 
 - **First listen.** The Edge voice menu includes starter voices while the wider catalog loads. The offline sample is a bundled recording. Real Edge synthesis needs a network connection.
-- **Live replies.** When live reading is enabled and a listener is waiting, Edge can open a short-lived connection while DSH writes. No text is sent until speech is requested. During playback, Edge and GSV can prepare one sentence ahead. DeepSeek and custom services wait for playback to finish. Stopping a live reply skips its remaining sentences.
+- **Live replies.** When live reading is enabled and a listener is waiting, Edge can open a short-lived connection while DSH writes. No text is sent until speech is requested. During playback, Edge and GSV can prepare one clip ahead. When a reply is complete and Follow is off, Edge can combine up to three adjacent sentences totaling at most 30 characters. If the service rate-limits playback, the player finishes the current clip, shows the error and stops requesting the remaining text. DeepSeek and custom services wait for playback to finish. Stopping a live reply skips its remaining sentences.
 
 - **Listen while you download.** Concurrent playback and downloads of identical speech can share a synthesis job. Each listener can cancel independently. The upstream task stops when the last listener cancels.
 - **Keep your budget across workspaces.** The optional DeepSeek auto-read character limit uses one daily ledger per DSH user directory, shared by its workspaces and profiles. Leave the limit blank for unlimited auto-read or set it to `0` to stop new automatic synthesis. Check the provider's bill for actual charges.
@@ -63,7 +55,16 @@ Switch in **Settings → Voice Settings → Engines → Speech provider**. Each 
 
 ### Voice Market
 
-Open **Voice Settings → Voices → Voice Market** in GSV mode and load the catalog. Search names, authors or licenses, or filter to installed voices. Check the usage rights before previewing or installing. Voices not marked as bundled-reviewed require confirmation. You can keep downloaded files when uninstalling.
+Open **Settings → Voice Settings → Voices** with any provider. Search the built-in catalog by name, author, language or license. **Sync catalog** checks for community additions. If that fails, you can continue browsing the loaded entries.
+
+1. **Sample** plays the original recording. Check the author and license before confirming. This action leaves your settings and the GSV engine alone.
+2. **Install** verifies both voice files against their SHA-256 digests and keeps your current reading provider. An installed built-in sample can be verified and played from the local copy.
+3. **Test with GSV** synthesizes speech using the installed preset. Expand **GSV test line** to compare expressions, Mandarin readings, short answers or English. You can also enter up to 120 characters. A blank field uses an English greeting for HeBang and Mandarin for the other built-in voices. The test line goes only to your configured GSV endpoint and is omitted from saved settings.
+4. **Use for reading** selects the preset. If another provider is selected, choose **Switch to GSV and use**. You can keep the files when removing a voice. Reinstallation overwrites local edits to that preset.
+
+The first download requires a network connection. Known public recordings in the built-in catalog may use jsDelivr and GitHub’s contents API after a connection failure. A size or digest error stops the transfer. Custom sources remain on their declared servers.
+
+The managed GSV engine uses phrase-level Mandarin readings for words such as 还款, 数一数, 一行代码 and 重试. Names, very short utterances and cross-language cloning can still sound different from the recording. Test a familiar line and adjust the pronunciation lexicon if needed.
 
 ### Advanced voice parameters (local GSV)
 
@@ -114,7 +115,7 @@ Provider-specific rules override the global rule for the same word, and longer m
 1. Install Git and Python 3.10+. Switch to GSV and ask the agent to run `tts_setup_engine`. After you confirm, the installer places a pinned GSV-TTS-Lite 0.4.7 checkout and an isolated Python environment under `installDir`.
 2. Place models in `<installDir>/models`. Existing installs can keep their files in `<installDir>/API/models`. Engine logs are in `<installDir>/logs/engine.log`.
 3. Install a preset from the Voice Market or enter a name, target reference audio, prompt audio, and matching prompt text. Use permitted audio files that the engine can access.
-4. **Always-on** starts the engine with the plugin and prewarms the default voice. In **Eco** mode, start it manually in Voice Settings or submit a novel that needs new speech to start the installed local engine on demand. A fully cached novel can render with the engine off. Once the models are installed, local synthesis works offline.
+4. **Always-on** starts the engine with the plugin and prewarms the default voice. **Eco** starts the installed local engine when reading, testing, narrating or warming up a voice requires it. External services run independently. Cached audio can play with the engine off.
 
 Voice Settings shows the inference device, trial result, and missing model files. The installer checks synthesis with a sample. On regular startup the engine loads the default weights and reports the result of its first synthesis. Always-on mode prepares the default voice features in advance. After playback is cancelled, the engine releases the model when the current inference chunk finishes.
 
@@ -137,7 +138,7 @@ python scripts/dsh_stream_api.py -p 9880 --models_dir "/absolute/path/to/models"
 - **DeepSeek credentials.** A key entered in the plugin takes precedence, followed by the DSH credential or environment variable referenced by `DEEPSEEK_API_KEY`. If the default reference finds no key, newer DSH hosts that support account authorization can reuse the DeepSeek sign-in. Older DSH hosts use an API key. Set `DEEPSEEK_BASE_URL` to choose a speech server. DSH checks whether the account can authorize that destination.
 - **Custom TTS.** For Kokoro-FastAPI, use Base URL `http://127.0.0.1:8880/v1` and model `kokoro`. The narration workspace and `tts_list_voices` can read the service's `/audio/voices` catalogue. For Mandarin characters, try `zm_yunxi` (male) and `zf_xiaoxiao` (female). For speech-only services, enter the voice IDs manually. The response can be 24 kHz PCM, mono 16-bit WAV, or MP3. For authentication, enter a DSH credential reference. Voice and pause instructions depend on the connected service.
 - **Cache and usage.** Audio URLs are served on authenticated, same-origin DSH routes. The instance cache retains files for up to 24 hours, within 200 files and 256 MiB. Voice Settings shows first-audio latency, cache hits, and failures. DeepSeek's usage ledger lives at `gsv-tts/speech-usage.sqlite` in the DSH user directory.
-- **Saving settings.** Voice Settings can save changes while DSH is running. Profile overrides live in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`. The default DSH user directory is `~/.dsh`. [Configuration schema](src/index.ts)
+- **Saving settings.** Voice Settings can save changes while DSH is running. Profile overrides live in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`. The default DSH user directory is `~/.dsh`. See `src/index.ts` in the source tree for the configuration schema.
 
 | Setting | What it controls |
 | --- | --- |

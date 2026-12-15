@@ -15,34 +15,33 @@ New installs use Edge online speech. All you need is an internet connection. For
 
 ## Install
 
-Choose the command for your DSH profile. These commands install the npm `latest` release.
-
-**Desktop** users should launch DSH once and wait for the main window to load. Install the `dsh` command from the app menu if needed, then quit the app completely before installing the plugin.
+This branch contains **5.9.0-rc.1**, a release candidate. If you already have `dsh-gsv-tts-5.9.0-rc.1.tgz`, run one of the install commands below from its directory. To build the archive from source, run these commands in the project root first.
 
 ```bash
-dsh plugin --profile desktop add dsh-gsv-tts
+pnpm install --frozen-lockfile
+pnpm pack
 ```
 
-**Web**
+**Desktop** users should launch DSH once and let the main window load. Install the `dsh` command from the app menu if needed, then quit the app completely.
 
 ```bash
-dsh plugin --profile web add dsh-gsv-tts
+dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
 ```
 
-Restart DSH, enable `dsh-gsv-tts` on the plugins page and click the speaker button next to an assistant reply. Upgrading preserves your existing provider and voice preferences.
+**Web** users should stop the relevant DSH Web instance before installing.
+
+```bash
+dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
+```
+
+Restart DSH, check that `dsh-gsv-tts` is enabled on the plugins page and click the speaker button next to an assistant reply. Keep the archive in place in case DSH resolves local dependencies again.
 
 <details>
-<summary>Install this preview, check compatibility or uninstall</summary>
+<summary>Compatibility, npm packages and removal</summary>
 
-This branch supports DSH 0.2.2 and 0.3 RC. The plugin requires Node.js `^24.9.0` or `>=26.13.1`. DSH 0.3 RC also requires Node.js 24.22.3 or newer.
-
-Check published versions with `pnpm view dsh-gsv-tts dist-tags`. For the layout described below, use the supplied TGZ or build it with `pnpm install --frozen-lockfile` and `pnpm pack`. Run this command in the archive directory and keep the file in place. For Web, replace `desktop` with `web`.
-
-```bash
-dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-beta.9.tgz"
-```
-
-Run the install command again to update. To uninstall, use `dsh plugin --profile desktop remove dsh-gsv-tts`.
+- This branch supports DSH 0.2.2 and 0.3 RC. The plugin requires Node.js `^24.9.0 || >=26.13.1`. The DSH 0.3 RC host requires `^24.22.3 || >=26.13.1`. Desktop uses its bundled runtime.
+- To use a published version, check `pnpm view dsh-gsv-tts dist-tags engines` before running `dsh plugin --profile desktop add dsh-gsv-tts`. The npm `latest` tag can differ from this candidate.
+- To upgrade, install the new package. To remove it, run `dsh plugin --profile desktop remove dsh-gsv-tts`. For Web, replace `desktop` with `web`.
 
 </details>
 
@@ -53,18 +52,21 @@ Open **Settings → Voice Settings**. Choose a voice under **Read aloud** and pr
 | To listen | What to do |
 | --- | --- |
 | Hear a reply | Click the speaker button next to the message |
-| Hear part of a reply | Select text and choose Read aloud |
-| Listen as DSH writes | Enable **Auto-read assistant replies** and **Read visible sentences while the reply streams**, then save. Synthesis can start after the first complete sentence |
+| Hear part of a reply | Select one Chinese character or a passage and choose **Read selection** |
+| Listen as DSH writes | Enable **Auto-read assistant replies** and **Read visible sentences while the reply streams**, then save. Speech can start at a natural pause |
 | Keep listening to the current reply | Turn off **New replies interrupt current read** and save |
 | Replay a sentence | Enable sentence tracking in the player. Highlighting and sentence jumps apply to the next reading |
 
-Automatic reading is off by default. Live reading can prepare the next sentence during playback with Edge or GSV. Stop silences the rest of that reply. When DSH retries or cancels a response, the plugin removes its pending speech from the queue.
+Automatic reading is off by default. Edge and GSV can start at a natural pause in a long opening sentence and prepare one audio clip ahead. Once a reply is complete, Edge can combine adjacent short sentences to reduce network requests. Stop silences the rest of that reply. When DSH retries or cancels a response, the plugin removes its pending speech from the queue.
 
 ## Voices
 
 - **My voices** lets you add a recording you have permission to use and its exact transcript for local GSV. Preview before saving.
-- **Voice Market** offers [online previews](https://taoruiliu19.github.io/gsv-market/). In local GSV mode, choose **Load market** to review credits and licenses and install voices. You can also [submit a voice](docs/VOICE_MARKET.md#english).
+- **Voice Market** is available with every provider. Review the license and select **Sample** to hear the original recording. Installing a voice keeps the current provider. Choose **Sync catalog** to look for new voices or [submit a voice](docs/VOICE_MARKET.md#english).
+- **Test with GSV** lets you compare installed voices. Expand **GSV test line**, type a phrase you often read and try it with each preset before selecting a voice for daily reading.
 - **Pronunciation lexicon** accepts one rule per line, such as `DSH=DeepSeek`. Set provider-specific readings for names and abbreviations.
+
+Downloading a recording for the first time requires internet access. Try English reference voices in English first. Short interjections, dialects and proper names still benefit from a listening check.
 
 ## Engines
 

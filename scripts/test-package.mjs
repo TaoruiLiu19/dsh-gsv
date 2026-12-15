@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { releaseFiles } from './release-files.mjs';
 
@@ -31,7 +31,17 @@ try {
   }
   for (const file of files) {
     if (file === 'package.json') continue; // Package managers normalize this file.
-    assert.ok(readFileSync(join(unpacked, file)).equals(readFileSync(join(repo, file))), 'Outdated file: ' + file);
+    const content = readFileSync(join(unpacked, file));
+    assert.ok(content.equals(readFileSync(join(repo, file))), 'Outdated file: ' + file);
+    if (!file.endsWith('.md')) continue;
+    // The npm archive omits sources, artwork and test fixtures. Check local
+    // links in the distributed guides without contacting any external site.
+    for (const [, link] of content.toString('utf8').matchAll(/(?:\]\(|\s(?:src|href)=["'])([^)"'\s]+)/gu)) {
+      const path = link.split(/[?#]/u)[0];
+      if (!path || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(path)) continue;
+      const target = posix.join(posix.dirname(file), decodeURIComponent(path));
+      assert.ok(files.includes(target), `Missing file in package: ${file} links to ${target}`);
+    }
   }
 
   // Redirect only declared external dependencies to the existing installation.
