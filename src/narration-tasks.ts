@@ -342,7 +342,8 @@ export class NarrationTasks {
     if (previous && attachment) {
       // Validate against the current archive after async provider discovery and before queuing any chapter.
       const next = this.nextAttachmentChapter(previous.id, attachment.fingerprint);
-      if (next !== undefined && next !== attachment.chapter) {
+      if (next === undefined) throw new HttpError(409, '续导请选择原来的同一份小说文件');
+      if (next !== attachment.chapter) {
         throw new HttpError(409, '此附件的续章应从第 ' + next + ' 章开始，请先查看当前提交进度');
       }
     }

@@ -68,7 +68,7 @@ pnpm test:release
 npm pack --dry-run
 ```
 
-检查通过并确认发布后，候选版使用 `npm publish --tag next`。正式版去掉版本号中的预发布后缀，重新运行全部检查，再执行 `npm publish --tag latest`。
+检查通过并确认发布后，发布标签要和 README 的安装命令保持一致：README 仍写不带版本的 `dsh-gsv-tts` 时，候选版用 `npm publish --tag latest`，让 `latest` 指向新版本；如果只想发布到 `next`，要同步把 README 的安装命令改成 `dsh-gsv-tts@next` 或具体版本。正式版去掉版本号中的预发布后缀，重新运行全部检查，再执行 `npm publish --tag latest`。发布后用 `npm view dsh-gsv-tts dist-tags` 确认 `latest` 指向预期版本。
 
 ## 长书与运行时回归
 

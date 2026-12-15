@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "version": "1.0.5",
-  "trusted": true,
   "voices": [
     {
       "id": "cn-changhenge-female",
       "name": "中文女声·长恨歌",
       "author": "用户提供 (女声无BGM朗读《长恨歌》)",
       "license": "用户提供素材 — 分发前需确认授权",
+      "trusted": false,
       "speaker": "https://raw.githubusercontent.com/TaoruiLiu19/dsh-gsv/master/docs/voices/cn-changhenge-female.mp3",
       "prompt": "https://raw.githubusercontent.com/TaoruiLiu19/dsh-gsv/master/docs/voices/cn-changhenge-female.mp3",
       "promptText": "汉皇重色思倾国，御宇多年求不得。杨家有女初长成，养在深闺人未识。",
@@ -22,6 +22,7 @@
       "name": "英语听力男声 (HeBang)",
       "author": "用户提供 (高考英语听力试音)",
       "license": "高考英语听力试音音频 — 分发前需确认授权",
+      "trusted": false,
       "speaker": "https://raw.githubusercontent.com/TaoruiLiu19/dsh-gsv/master/docs/voices/en-hebang.mp3",
       "prompt": "https://raw.githubusercontent.com/TaoruiLiu19/dsh-gsv/master/docs/voices/en-hebang.mp3",
       "promptText": "Yes. Every day except Thursday we have a language evening. People can come and practice their languages—you know, over a drink or something. We have different languages on different evenings. Monday—Spanish; Tuesday—Italian; Wednesday—German; and Friday—French.",
@@ -36,6 +37,7 @@
       "name": "中文女声·御姐音",
       "author": "用户提供 (御姐音叫起床)",
       "license": "用户提供素材 — 分发前需确认授权",
+      "trusted": false,
       "speaker": "https://raw.githubusercontent.com/TaoruiLiu19/gsv-market/main/voices/cn-yujie.mp3",
       "prompt": "https://raw.githubusercontent.com/TaoruiLiu19/gsv-market/main/voices/cn-yujie.mp3",
       "promptText": "早上好呀，宝宝。起床喽，乖乖起床喽。别赖床了。等会要迟到了。小懒猪，起来了。再不起来就打你屁屁喽。",
@@ -50,6 +52,7 @@
       "name": "绘梨衣",
       "author": "Sakura",
       "license": "作者明确授权分发",
+      "trusted": true,
       "speaker": "https://taoruiliu19.github.io/gsv-market/voices/voice-5cadda94.mp3",
       "prompt": "https://taoruiliu19.github.io/gsv-market/voices/voice-5cadda94.mp3",
       "promptText": "我们都是小怪兽，有一天会被正义的奥特曼杀死。我们都是小怪兽，有一天会被正义的奥特曼杀死。\\n今天能不能出去玩，知道了，我该睡觉了。晚安，过会儿我就要回家了，可以再陪我玩一会儿吗？能带我出去玩吗？迪士尼就好",

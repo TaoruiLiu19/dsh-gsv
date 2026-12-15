@@ -1,8 +1,8 @@
 import { TTS_API_PATH } from './audio-store.js';
 
 export const narrationStyle = `
-:root{color-scheme:light;--paper:#fff;--soft:#f4f7f7;--ink:#192f33;--text:#385155;--muted:#657b7f;--border:#dbe5e5;--rule:#e8eeee;--accent:#006f65;--tint:#e5f5ef;--brand:#05796d;--warn:#995107;--honey:#fff4e3;--shadow:0 3px 10px #173c3f04,0 1px 2px #173c3f05;font:15px/1.55 "Inter","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-:root.dark{color-scheme:dark;--paper:#192b2e;--soft:#102023;--ink:#ebf5f4;--text:#d1e2e2;--muted:#a6bfbe;--border:#3a5152;--rule:#2e4446;--accent:#79dac5;--tint:#183f3b;--brand:#08776b;--warn:#ffca8b;--honey:#453320;--shadow:0 3px 12px #0208080e}
+:root{color-scheme:light;--paper:#fff;--soft:#f6f5f1;--ink:#1f2824;--text:#3f4b45;--muted:#5f6d67;--border:#e2e4de;--rule:#edf0ea;--accent:#0d6b61;--tint:#e9f3ef;--brand:#0e6f63;--warn:#a45a22;--honey:#fbf2e7;--shadow:0 3px 10px #1e2a2410,0 1px 2px #1e2a2408;font:15px/1.55 "Inter","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+:root.dark{color-scheme:dark;--paper:#1c211f;--soft:#121615;--ink:#eef2ef;--text:#c9d2cd;--muted:#96a39c;--border:#343d38;--rule:#29322e;--accent:#7bd9c7;--tint:#1a3732;--brand:#0b6f64;--warn:#f1b679;--honey:#3b2e20;--shadow:0 3px 12px #00000024}
 *{box-sizing:border-box;min-width:0}
 [hidden],p:empty,#cast:empty,#notice:empty,#sampleAudio,.dark .moon,:root:not(.dark) .sun{display:none!important}
 .sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
@@ -42,13 +42,13 @@ nav button[aria-current]::after{content:"";position:absolute;bottom:-1px;left:3p
 #newSession{color:var(--accent);margin-right:10px;background:var(--tint);border-color:transparent}
 #book{margin-bottom:16px;font-size:20px;font-weight:650}
 #sample{display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px 36px;margin-bottom:var(--gap);border-radius:18px;color:white;
- background:linear-gradient(90deg,#001d24a6,#00232a40 38%,transparent 63%),url("${TTS_API_PATH}/narration/cover.webp") center 39%/cover #073638;min-height:218px}
+ background:linear-gradient(90deg,#101615e6,#11171540 42%,transparent 68%),url("${TTS_API_PATH}/narration/cover.webp") center 39%/cover #14201e;min-height:218px}
 .eyebrow{font-size:13px;letter-spacing:.035em;font-weight:550;color:#fff}
-.eyebrow span{padding-left:12px;margin-left:3px;border-left:1px solid #ffffff66;color:#cce3e2;line-height:1.1;font-weight:400}
+.eyebrow span{padding-left:12px;margin-left:3px;border-left:1px solid #ffffff66;color:#d6e2dd;line-height:1.1;font-weight:400}
 #sample h2{font:600 44px/1.25 "Songti SC","STSong",SimSun,serif;letter-spacing:.15em}
 .transport{gap:16px;margin-top:4px}
-#playSample{width:44px;height:44px;flex:none;border:none;border-radius:50%;background:#fcffff;color:#0a3a3d;padding:0;box-shadow:0 4px 15px #001f242a}
-#playSample:hover{background:#ccf6ec}
+#playSample{width:44px;height:44px;flex:none;border:none;border-radius:50%;background:#fafaf7;color:#20302b;padding:0;box-shadow:0 4px 15px #0000001f}
+#playSample:hover{background:#e5f1ed}
 #playSample[aria-pressed=false] path+path,#playSample[aria-pressed=true] path:first-child{display:none}
 .waveform{position:relative;width:256px;display:flex;align-items:center;height:40px}
 .waveform svg{width:100%;height:30px;fill:white}
@@ -105,9 +105,9 @@ details[open]>summary::after{transform:rotate(45deg)}
 #cast{display:grid;gap:12px;max-height:480px;overflow:auto;scrollbar-width:thin;padding:4px;margin:-4px}
 .cast-row{display:grid;grid-template-columns:1fr auto;align-items:end;gap:9px}
 .cast-row label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;align-items:center;font-weight:600;font-size:14px}
-.avatar{display:grid;place-items:center;grid-row:1/3;width:36px;height:36px;border-radius:50%;color:#166454;background:#d4f1e7}
-.cast-row:nth-child(3n+2) .avatar{background:#dee9fa;color:#335a88}
-.cast-row:nth-child(3n) .avatar{background:#fbe6dc;color:#90512f}
+.avatar{display:grid;place-items:center;grid-row:1/3;width:36px;height:36px;border-radius:50%;color:#1c6457;background:#dcefe7}
+.cast-row:nth-child(3n+2) .avatar{background:#e2eaf4;color:#3e5d80}
+.cast-row:nth-child(3n) .avatar{background:#f7e6da;color:#8c5335}
 .cast-row input{grid-column:2;font-size:13px;font-weight:400;padding:5px 8px}
 .cast-row button{background:var(--soft);border-color:transparent;color:var(--accent);width:38px;padding:6px;border-radius:50%;align-self:center}
 #rolePreview,#checkResult,#reviewNavigationStatus,#notice,#listenState,#reading,#roleExcerpt,#bookUploadStatus,.creating #status:not(:empty){margin-top:14px;border-radius:9px;font-size:14px;background:var(--tint);padding:12px 14px;color:var(--accent)}
@@ -125,7 +125,7 @@ details[open]>summary::after{transform:rotate(45deg)}
 #reviewLines .add-role,#nextReviewChapter{color:var(--accent)}
 #reviewLines button,#reviewLines select{padding:7px;font-size:13px}
 #roleDialog{width:min(410px,calc(100% - 2rem));color:var(--ink)}
-#roleDialog::backdrop{background:#09232488}
+#roleDialog::backdrop{background:#0d1514a6}
 #roleExcerpt{margin-bottom:16px}
 #roleName{margin:8px 0}
 #bookUpload,.creating #history{max-width:780px;margin:0 auto}
@@ -202,7 +202,7 @@ main:not(.creating) :is(#generate,#submitBookFile),#generateListen,#listenBookFi
   nav{justify-content:space-around;gap:0}
   nav button{font-size:14px;gap:5px;padding:0 3px}
   nav .icon{width:16px}
-  #sample{border-radius:14px;min-height:166px;gap:7px;background-size:cover,cover,auto 100%;background-position:50% 50%,50% 50%,70% 50%;padding:16px 18px;background-image:linear-gradient(90deg,#001d24a8,transparent 70%),linear-gradient(0deg,#00242bd9,transparent 45%),url("${TTS_API_PATH}/narration/cover.webp")}
+  #sample{border-radius:14px;min-height:166px;gap:7px;background-size:cover,cover,auto 100%;background-position:50% 50%,50% 50%,70% 50%;padding:16px 18px;background-image:linear-gradient(90deg,#101615d6,transparent 70%),linear-gradient(0deg,#111715e0,transparent 45%),url("${TTS_API_PATH}/narration/cover.webp")}
   .eyebrow,.eyebrow span{font-size:11px}
   #sample h2{font-size:34px}
   .transport{gap:10px;margin-top:14px}

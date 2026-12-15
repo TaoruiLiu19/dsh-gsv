@@ -690,6 +690,8 @@ test('附件续章经重新打开和修改草稿仍保留位置，并发重复�
     tasks = createTasks();
     assert.equal(tasks.nextAttachmentChapter(first.id, fingerprint), 10);
     assert.equal(tasks.nextAttachmentChapter(first.id, 'b'.repeat(64)), undefined);
+    await assert.rejects(tasks.submitBook([{ script: '甲｜另一份文件。' }], { from: first.id },
+      AbortSignal.timeout(2000), { fingerprint: 'b'.repeat(64), chapter: 1 }), /同一份小说文件/u);
     assert.throws(() => tasks.startBook([{ script: '甲｜跳章。' }], { from: first.id },
       undefined, { fingerprint, chapter: 11 }), /从第 10 章开始/u);
 

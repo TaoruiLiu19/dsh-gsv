@@ -2,251 +2,847 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "dsh-gsv-tts 5.4.0 系统构成与三 provider 数据流",
+    "title": "dsh-gsv-tts 5.9.0-beta.4 语音与有声书系统",
     "locale": "zh-CN",
     "output": "docs/architecture/dsh-gsv-tts.architecture.html",
     "quality_profile": "showcase",
     "repository": {
-      "url": "https://github.com/TaoruiLiu19/dsh-gsv",
-      "revision": "817127a044cae7d3bcaac29c9f56e7c4406d373a"
+      "url": "https://github.com/TaoruiLiu19/dsh-gsv.git",
+      "revision": "e40266a18fd037c9dc35ca4cf5949634ae9f7063"
     }
   },
-  "layout": { "mode": "grid" },
+  "layout": {
+    "mode": "auto"
+  },
   "components": [
-    {
-      "id": "agent",
-      "type": "backend",
-      "label": "Agent（LLM）",
-      "sublabel": "调用 tts_* 工具",
-      "tag": "宿主 tools 服务",
-      "pos": [40, 60],
-      "size": [180, 64],
-      "sources": [{ "path": "src/index.ts", "line": 1258, "end_line": 1310, "label": "tts_lexicon_preview / tts_doctor" }]
-    },
-    {
-      "id": "catalog",
-      "type": "backend",
-      "label": "Provider 目录",
-      "sublabel": "能力 · 默认音色 · 音色规则",
-      "pos": [500, 60],
-      "size": [170, 64],
-      "sources": [
-        { "path": "src/catalog.ts", "line": 54, "end_line": 140, "label": "描述符与校验" },
-        { "path": "src/index.ts", "line": 490, "end_line": 500, "label": "目录路由" }
-      ]
-    },
-    {
-      "id": "doctor",
-      "type": "backend",
-      "label": "tts_doctor",
-      "sublabel": "探活 · 前置条件 · 引擎日志",
-      "pos": [760, 60],
-      "size": [170, 64],
-      "sources": [
-        { "path": "src/doctor.ts", "line": 88, "end_line": 160, "label": "诊断核心" },
-        { "path": "src/index.ts", "line": 1308, "end_line": 1312, "label": "工具定义" }
-      ]
-    },
-    {
-      "id": "creds",
-      "type": "security",
-      "label": "Harness credentials",
-      "sublabel": "ctx.get('credentials') · resolve",
-      "pos": [1020, 60],
-      "size": [170, 64],
-      "sources": [{ "path": "src/index.ts", "line": 95, "end_line": 105, "label": "凭据接入" }]
-    },
     {
       "id": "user",
       "type": "external",
       "label": "用户",
-      "sublabel": "点击 🔊 / 选中朗读",
-      "pos": [40, 220],
-      "size": [110, 64]
+      "sublabel": "朗读 / 整理书稿 / 收听与导出",
+      "pos": [
+        1060,
+        30
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "external",
+      "label": "DSH Agent",
+      "sublabel": "调用 tts_* 工具",
+      "pos": [
+        180,
+        80
+      ]
     },
     {
       "id": "client",
       "type": "frontend",
-      "label": "DSH Web 客户端",
-      "sublabel": "朗读按钮 · 设置面板",
-      "pos": [260, 220],
-      "size": [150, 72],
-      "sources": [{ "path": "lib/client.js", "line": 1015, "end_line": 1060, "label": "目录与字段" }]
+      "label": "DSH 客户端",
+      "sublabel": "朗读按钮 · 自动朗读 · 设置面板",
+      "tag": "client module",
+      "sources": [
+        {
+          "path": "client/client.js",
+          "line": 1,
+          "end_line": 11,
+          "label": "客户端职责"
+        },
+        {
+          "path": "client/client.js",
+          "line": 47,
+          "end_line": 76,
+          "label": "工作台浮层"
+        },
+        {
+          "path": "client/client.js",
+          "line": 2858,
+          "end_line": 2873,
+          "label": "设置与工作台注册"
+        }
+      ],
+      "pos": [
+        1110,
+        180
+      ]
     },
     {
-      "id": "web",
+      "id": "studio",
+      "type": "frontend",
+      "label": "配音工作台",
+      "sublabel": "导入 · 角色校对 · 试听续听",
+      "tag": "同源 iframe / 新窗",
+      "sources": [
+        {
+          "path": "src/narration-page.ts",
+          "line": 14,
+          "end_line": 20,
+          "label": "工作台页面"
+        },
+        {
+          "path": "src/narration-page.ts",
+          "line": 198,
+          "end_line": 230,
+          "label": "客户端状态与表单"
+        },
+        {
+          "path": "src/narration-studio.ts",
+          "line": 28,
+          "end_line": 59,
+          "label": "样片与上传入口"
+        }
+      ],
+      "pos": [
+        1110,
+        620
+      ]
+    },
+    {
+      "id": "host",
       "type": "backend",
-      "label": "DSH webServer",
-      "sublabel": "/speak · /speak/full · 音频路由",
-      "pos": [500, 220],
-      "size": [160, 72]
+      "label": "DSH 宿主服务",
+      "sublabel": "tools · sessions · settings · credentials",
+      "tag": "ctx 注入",
+      "sources": [
+        {
+          "path": "src/index.ts",
+          "line": 36,
+          "end_line": 37,
+          "label": "插件注入声明"
+        },
+        {
+          "path": "src/index.ts",
+          "line": 111,
+          "end_line": 125,
+          "label": "凭据与账号授权入口"
+        },
+        {
+          "path": "src/playback-routes.ts",
+          "line": 39,
+          "end_line": 54,
+          "label": "路由所用宿主接口"
+        }
+      ],
+      "pos": [
+        30,
+        560
+      ]
+    },
+    {
+      "id": "entry",
+      "type": "backend",
+      "label": "插件入口与工具",
+      "sublabel": "配置 schema · 服务装配 · 14 个 tts_* 工具",
+      "tag": "src/index.ts",
+      "sources": [
+        {
+          "path": "src/index.ts",
+          "line": 54,
+          "end_line": 92,
+          "label": "配置 schema"
+        },
+        {
+          "path": "src/index.ts",
+          "line": 94,
+          "end_line": 150,
+          "label": "服务装配"
+        },
+        {
+          "path": "src/index.ts",
+          "line": 1094,
+          "end_line": 1108,
+          "label": "注册工具"
+        }
+      ],
+      "pos": [
+        300,
+        260
+      ]
+    },
+    {
+      "id": "routes",
+      "type": "backend",
+      "label": "同源路由与事件",
+      "sublabel": "朗读 · 工作台 · 引擎 · 市场 API",
+      "tag": "connection.fetch",
+      "sources": [
+        {
+          "path": "src/playback-routes.ts",
+          "line": 91,
+          "end_line": 124,
+          "label": "路由登记"
+        },
+        {
+          "path": "src/playback-routes.ts",
+          "line": 224,
+          "end_line": 362,
+          "label": "音频、小说与朗读 API"
+        },
+        {
+          "path": "src/playback-routes.ts",
+          "line": 483,
+          "end_line": 518,
+          "label": "自动朗读事件"
+        }
+      ],
+      "pos": [
+        660,
+        420
+      ]
     },
     {
       "id": "tts",
       "type": "backend",
       "label": "TTSService",
-      "sublabel": "清洗 + 词典 · 按 provider 分派",
-      "pos": [760, 220],
-      "size": [150, 72],
-      "sources": [{ "path": "src/tts.service.ts", "line": 64, "end_line": 110, "label": "prepareText / 凭据" }]
-    },
-    {
-      "id": "deepseek",
-      "type": "backend",
-      "label": "DeepSeek provider",
-      "sublabel": "海星 / 暗潮 · 官方 TTS",
-      "tag": "provider=deepseek",
-      "pos": [1020, 220],
-      "size": [170, 68],
-      "sources": [{ "path": "src/providers/deepseek.ts", "line": 133, "end_line": 175, "label": "官方提供方" }]
-    },
-    {
-      "id": "dsapi",
-      "type": "cloud",
-      "label": "DeepSeek TTS API",
-      "sublabel": "api.deepseek.com/v1/tools/tts",
-      "pos": [1280, 220],
-      "size": [180, 68]
-    },
-    {
-      "id": "settings",
-      "type": "database",
-      "label": "DSH settings",
-      "sublabel": "volatile 配置 · 热生效",
-      "pos": [260, 380],
-      "size": [150, 60]
-    },
-    {
-      "id": "lexicon",
-      "type": "backend",
-      "label": "发音词典",
-      "sublabel": "全局 / [provider] 分节 · 预览",
-      "pos": [500, 380],
-      "size": [160, 60],
+      "sublabel": "清洗 · 分段 · 缓存合并 · 多角色",
+      "tag": "4 选 1 分派",
       "sources": [
-        { "path": "src/lexicon.ts", "line": 41, "end_line": 128, "label": "解析 / 应用 / 预览" },
-        { "path": "src/index.ts", "line": 507, "end_line": 520, "label": "预览路由" }
+        {
+          "path": "src/tts.service.ts",
+          "line": 91,
+          "end_line": 130,
+          "label": "实例与 provider 分派"
+        },
+        {
+          "path": "src/tts.service.ts",
+          "line": 405,
+          "end_line": 459,
+          "label": "缓存与共享合成"
+        },
+        {
+          "path": "src/tts.service.ts",
+          "line": 560,
+          "end_line": 597,
+          "label": "完整音频与 MP3 拼接"
+        }
+      ],
+      "pos": [
+        300,
+        420
       ]
-    },
-    {
-      "id": "store",
-      "type": "database",
-      "label": "AudioStore",
-      "sublabel": "WAV / MP3 落盘 · 同源短链接",
-      "pos": [760, 380],
-      "size": [150, 60],
-      "sources": [{ "path": "src/audio-store.ts", "line": 30, "end_line": 75, "label": "落盘与投递" }]
     },
     {
       "id": "edge",
       "type": "backend",
-      "label": "Edge provider",
-      "sublabel": "微软网络音色 · MP3 流",
+      "label": "Edge 适配器",
+      "sublabel": "微软在线音色 · MP3 流",
       "tag": "provider=edge",
-      "pos": [1020, 380],
-      "size": [170, 68],
-      "sources": [{ "path": "src/providers/edge.ts", "line": 119, "end_line": 160, "label": "Edge 提供方" }]
+      "sources": [
+        {
+          "path": "src/providers/edge.ts",
+          "line": 137,
+          "end_line": 193,
+          "label": "流式合成"
+        }
+      ],
+      "pos": [
+        280,
+        740
+      ]
     },
     {
-      "id": "edgeapi",
-      "type": "cloud",
-      "label": "微软 Edge 合成",
-      "sublabel": "api.msedgeservices.com",
-      "pos": [1280, 380],
-      "size": [180, 68]
+      "id": "deepseek",
+      "type": "backend",
+      "label": "DeepSeek 适配器",
+      "sublabel": "stella / tide · 16-bit PCM",
+      "tag": "provider=deepseek",
+      "sources": [
+        {
+          "path": "src/providers/deepseek.ts",
+          "line": 163,
+          "end_line": 200,
+          "label": "端点和凭据"
+        },
+        {
+          "path": "src/providers/deepseek.ts",
+          "line": 306,
+          "end_line": 334,
+          "label": "分段流式请求"
+        }
+      ],
+      "pos": [
+        450,
+        740
+      ]
     },
     {
       "id": "gsv",
       "type": "backend",
-      "label": "GSV provider",
-      "sublabel": "本地克隆 · 流式 PCM",
+      "label": "GSV 适配器",
+      "sublabel": "本地克隆 · 参考音频 · SSE",
       "tag": "provider=gsv",
-      "pos": [1020, 540],
-      "size": [170, 68],
-      "sources": [{ "path": "src/providers/gsv.ts", "line": 8, "end_line": 60, "label": "本地提供方" }]
+      "sources": [
+        {
+          "path": "src/providers/gsv.ts",
+          "line": 31,
+          "end_line": 60,
+          "label": "预热与健康"
+        },
+        {
+          "path": "src/providers/gsv.ts",
+          "line": 97,
+          "end_line": 125,
+          "label": "参考音频与请求体"
+        }
+      ],
+      "pos": [
+        650,
+        740
+      ]
     },
     {
-      "id": "engine",
+      "id": "custom",
       "type": "backend",
-      "label": "GSV-TTS-Lite 引擎",
-      "sublabel": "FastAPI :9880 · /tts/stream",
-      "pos": [1280, 540],
-      "size": [180, 68],
-      "sources": [{ "path": "scripts/dsh_stream_api.py", "line": 230, "end_line": 260, "label": "流式合成接口" }]
+      "label": "Custom 适配器",
+      "sublabel": "OpenAI 兼容 /audio/speech",
+      "tag": "provider=custom",
+      "sources": [
+        {
+          "path": "src/providers/custom.ts",
+          "line": 61,
+          "end_line": 89,
+          "label": "地址与凭据"
+        },
+        {
+          "path": "src/providers/custom.ts",
+          "line": 144,
+          "end_line": 161,
+          "label": "流式合成"
+        }
+      ],
+      "pos": [
+        850,
+        740
+      ]
+    },
+    {
+      "id": "external_tts",
+      "type": "cloud",
+      "label": "外部 TTS 服务",
+      "sublabel": "Edge · DeepSeek · 自定义",
+      "tag": "云端 / 用户自建",
+      "sources": [
+        {
+          "path": "src/providers/edge.ts",
+          "line": 38,
+          "end_line": 69,
+          "label": "Edge WebSocket 客户端"
+        },
+        {
+          "path": "src/providers/deepseek.ts",
+          "line": 17,
+          "end_line": 19,
+          "label": "DeepSeek 官方端点"
+        },
+        {
+          "path": "src/providers/custom.ts",
+          "line": 70,
+          "end_line": 80,
+          "label": "Custom 地址与路径规则"
+        }
+      ],
+      "pos": [
+        420,
+        900
+      ]
+    },
+    {
+      "id": "gsv_engine",
+      "type": "backend",
+      "label": "GSV-TTS-Lite",
+      "sublabel": "FastAPI · 仅本机监听",
+      "tag": "独立 Python 进程",
+      "sources": [
+        {
+          "path": "scripts/dsh_stream_api.py",
+          "line": 696,
+          "end_line": 709,
+          "label": "鉴权中间件"
+        },
+        {
+          "path": "scripts/dsh_stream_api.py",
+          "line": 776,
+          "end_line": 790,
+          "label": "流式入口"
+        },
+        {
+          "path": "scripts/dsh_stream_api.py",
+          "line": 876,
+          "end_line": 879,
+          "label": "仅本机监听"
+        }
+      ],
+      "pos": [
+        670,
+        900
+      ]
+    },
+    {
+      "id": "engine_manager",
+      "type": "backend",
+      "label": "托管引擎生命周期",
+      "sublabel": "启停 · 健康探测 · Bearer token",
+      "tag": "EngineManager",
+      "sources": [
+        {
+          "path": "src/engine-manager.ts",
+          "line": 74,
+          "end_line": 145,
+          "label": "状态、令牌与启动共享"
+        },
+        {
+          "path": "src/engine-manager.ts",
+          "line": 191,
+          "end_line": 230,
+          "label": "子进程启动"
+        }
+      ],
+      "pos": [
+        840,
+        620
+      ]
+    },
+    {
+      "id": "engine_setup",
+      "type": "security",
+      "label": "引擎安装（审批）",
+      "sublabel": "固定 commit · 隔离 venv · 依赖",
+      "tag": "allowed-once",
+      "sources": [
+        {
+          "path": "src/setup.ts",
+          "line": 13,
+          "end_line": 15,
+          "label": "固定上游 commit"
+        },
+        {
+          "path": "src/setup.ts",
+          "line": 182,
+          "end_line": 205,
+          "label": "固定版本与隔离环境"
+        },
+        {
+          "path": "src/index.ts",
+          "line": 756,
+          "end_line": 768,
+          "label": "宿主审批"
+        }
+      ],
+      "pos": [
+        30,
+        260
+      ]
+    },
+    {
+      "id": "audio_store",
+      "type": "database",
+      "label": "临时音频缓存",
+      "sublabel": "tmp · 24h · 256 MiB",
+      "tag": "AudioStore",
+      "sources": [
+        {
+          "path": "src/audio-store.ts",
+          "line": 7,
+          "end_line": 13,
+          "label": "大小与 TTL 上限"
+        },
+        {
+          "path": "src/audio-store.ts",
+          "line": 71,
+          "end_line": 100,
+          "label": "实例缓存目录"
+        },
+        {
+          "path": "src/audio-store.ts",
+          "line": 115,
+          "end_line": 185,
+          "label": "发布与 Range 服务"
+        }
+      ],
+      "pos": [
+        880,
+        900
+      ]
+    },
+    {
+      "id": "narration",
+      "type": "backend",
+      "label": "NarrationTasks",
+      "sublabel": "章节队列 · 断点 · 片段复用",
+      "tag": "整书与章节编排",
+      "sources": [
+        {
+          "path": "src/narration-tasks.ts",
+          "line": 126,
+          "end_line": 156,
+          "label": "任务与归档实例"
+        },
+        {
+          "path": "src/narration-tasks.ts",
+          "line": 1363,
+          "end_line": 1400,
+          "label": "并发合成与片段复用"
+        },
+        {
+          "path": "src/narration-tasks.ts",
+          "line": 1461,
+          "end_line": 1515,
+          "label": "章节写入与断点"
+        }
+      ],
+      "pos": [
+        660,
+        260
+      ]
+    },
+    {
+      "id": "archive",
+      "type": "database",
+      "label": "有声书归档",
+      "sublabel": "DSH Home · 章节与进度",
+      "tag": "NarrationArchive",
+      "sources": [
+        {
+          "path": "src/narration-archive.ts",
+          "line": 24,
+          "end_line": 44,
+          "label": "归档目录"
+        },
+        {
+          "path": "src/narration-archive.ts",
+          "line": 92,
+          "end_line": 112,
+          "label": "原子写入记录"
+        },
+        {
+          "path": "src/narration-archive.ts",
+          "line": 228,
+          "end_line": 240,
+          "label": "片段断点 NDJSON"
+        }
+      ],
+      "pos": [
+        1060,
+        900
+      ]
+    },
+    {
+      "id": "export",
+      "type": "backend",
+      "label": "章节与全书导出",
+      "sublabel": "拼接 WAV/MP3 · M4B · SRT",
+      "sources": [
+        {
+          "path": "src/narration-export.ts",
+          "line": 58,
+          "end_line": 109,
+          "label": "章节音频拼接"
+        },
+        {
+          "path": "src/narration-m4b.ts",
+          "line": 81,
+          "end_line": 94,
+          "label": "FFmpeg 编码"
+        },
+        {
+          "path": "src/narration-studio.ts",
+          "line": 163,
+          "end_line": 175,
+          "label": "SRT 生成"
+        }
+      ],
+      "pos": [
+        880,
+        420
+      ]
     }
   ],
   "boundaries": [
     {
       "kind": "region",
-      "label": "DSH 应用（DeepSeek Harness）",
-      "wraps": ["client", "web", "settings", "lexicon", "store", "tts", "catalog", "doctor", "creds", "deepseek", "edge", "gsv"]
+      "label": "DSH 客户端（浏览器 / 桌面渲染层）",
+      "wraps": [
+        "client",
+        "studio"
+      ]
     },
     {
       "kind": "region",
-      "label": "GSV-TTS-Lite 本地进程",
-      "wraps": ["engine"]
+      "label": "DeepSeek Harness 宿主进程（插件在此运行）",
+      "wraps": [
+        "host",
+        "entry",
+        "routes",
+        "tts",
+        "edge",
+        "deepseek",
+        "gsv",
+        "custom",
+        "engine_manager",
+        "engine_setup",
+        "narration",
+        "export"
+      ]
     },
     {
       "kind": "region",
-      "label": "云端 TTS 服务",
-      "wraps": ["dsapi", "edgeapi"]
+      "label": "GSV-TTS-Lite 独立进程",
+      "wraps": [
+        "gsv_engine"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "本地磁盘状态",
+      "wraps": [
+        "audio_store",
+        "archive"
+      ]
     }
   ],
   "connections": [
-    { "id": "user-client", "from": "user", "to": "client", "label": "点击 🔊", "variant": "emphasis" },
-    { "id": "client-web", "from": "client", "to": "web", "label": "朗读", "variant": "emphasis" },
-    { "id": "web-tts", "from": "web", "to": "tts", "label": "/speak 合成" },
-    { "id": "tts-deepseek", "from": "tts", "to": "deepseek" },
-    { "id": "tts-edge", "from": "tts", "to": "edge" },
-    { "id": "tts-gsv", "from": "tts", "to": "gsv" },
-    { "id": "deepseek-creds", "from": "deepseek", "to": "creds", "label": "解析凭据", "variant": "dashed" },
-    { "id": "deepseek-dsapi", "from": "deepseek", "to": "dsapi", "label": "官方 TTS", "variant": "emphasis" },
-    { "id": "edge-edgeapi", "from": "edge", "to": "edgeapi", "label": "WSS" },
-    { "id": "gsv-engine", "from": "gsv", "to": "engine", "label": "SSE", "variant": "emphasis" },
-    { "id": "tts-store", "from": "tts", "to": "store", "label": "落盘" },
-    { "id": "store-web", "from": "store", "to": "web", "label": "短链接", "variant": "dashed" },
-    { "id": "client-settings", "from": "client", "to": "settings", "label": "保存配置", "variant": "dashed" },
-    { "id": "tts-lexicon", "from": "tts", "to": "lexicon", "label": "读词典" },
-    { "id": "catalog-client", "from": "catalog", "to": "client", "label": "目录", "variant": "dashed" },
-    { "id": "agent-doctor", "from": "agent", "to": "doctor", "label": "tts_doctor", "variant": "dashed" },
-    { "id": "doctor-tts", "from": "doctor", "to": "tts", "label": "诊断", "variant": "dashed" },
-    { "id": "agent-tts", "from": "agent", "to": "tts", "label": "tts_speak", "variant": "dashed" }
+    {
+      "id": "user-agent",
+      "from": "user",
+      "to": "agent",
+      "label": "文本 + 语音要求"
+    },
+    {
+      "id": "user-client",
+      "from": "user",
+      "to": "client",
+      "label": "朗读 / 设置 / 工作台",
+      "variant": "emphasis"
+    },
+    {
+      "id": "client-studio",
+      "from": "client",
+      "to": "studio",
+      "label": "打开工作台"
+    },
+    {
+      "id": "agent-entry",
+      "from": "agent",
+      "to": "entry",
+      "label": "tts_* 工具"
+    },
+    {
+      "id": "client-routes",
+      "from": "client",
+      "to": "routes",
+      "label": "同源 HTTP API",
+      "variant": "emphasis"
+    },
+    {
+      "id": "studio-routes",
+      "from": "studio",
+      "to": "routes",
+      "label": "工作台 API",
+      "variant": "emphasis"
+    },
+    {
+      "id": "host-entry",
+      "from": "host",
+      "to": "entry",
+      "label": "注入 ctx",
+      "variant": "dashed"
+    },
+    {
+      "id": "host-routes",
+      "from": "host",
+      "to": "routes",
+      "label": "挂载 fetch 路由",
+      "variant": "dashed"
+    },
+    {
+      "id": "deepseek-host",
+      "from": "deepseek",
+      "to": "host",
+      "label": "凭据 / 账号授权",
+      "variant": "security"
+    },
+    {
+      "id": "entry-setup",
+      "from": "entry",
+      "to": "engine_setup",
+      "label": "审批后安装",
+      "variant": "security"
+    },
+    {
+      "id": "setup-manager",
+      "from": "engine_setup",
+      "to": "engine_manager",
+      "label": "安装后启动"
+    },
+    {
+      "id": "manager-engine",
+      "from": "engine_manager",
+      "to": "gsv_engine",
+      "label": "spawn + token"
+    },
+    {
+      "id": "gsv-manager",
+      "from": "gsv",
+      "to": "engine_manager",
+      "label": "鉴权 / 按需启动",
+      "variant": "dashed"
+    },
+    {
+      "id": "entry-tts",
+      "from": "entry",
+      "to": "tts",
+      "label": "tts_speak 等"
+    },
+    {
+      "id": "entry-narration",
+      "from": "entry",
+      "to": "narration",
+      "label": "tts_narrate*"
+    },
+    {
+      "id": "routes-tts",
+      "from": "routes",
+      "to": "tts",
+      "label": "朗读 / 试听",
+      "variant": "emphasis"
+    },
+    {
+      "id": "routes-narration",
+      "from": "routes",
+      "to": "narration",
+      "label": "任务 / 查询 / 导出",
+      "variant": "emphasis"
+    },
+    {
+      "id": "routes-manager",
+      "from": "routes",
+      "to": "engine_manager",
+      "label": "状态 / 启停 API"
+    },
+    {
+      "id": "routes-audio",
+      "from": "routes",
+      "to": "audio_store",
+      "label": "音频 Range 读取"
+    },
+    {
+      "id": "tts-edge",
+      "from": "tts",
+      "to": "edge",
+      "label": "provider=edge"
+    },
+    {
+      "id": "tts-deepseek",
+      "from": "tts",
+      "to": "deepseek",
+      "label": "provider=deepseek"
+    },
+    {
+      "id": "tts-gsv",
+      "from": "tts",
+      "to": "gsv",
+      "label": "provider=gsv"
+    },
+    {
+      "id": "tts-custom",
+      "from": "tts",
+      "to": "custom",
+      "label": "provider=custom"
+    },
+    {
+      "id": "edge-external",
+      "from": "edge",
+      "to": "external_tts",
+      "label": "WSS · MP3"
+    },
+    {
+      "id": "deepseek-external",
+      "from": "deepseek",
+      "to": "external_tts",
+      "label": "HTTPS · PCM"
+    },
+    {
+      "id": "custom-external",
+      "from": "custom",
+      "to": "external_tts",
+      "label": "HTTP 合成"
+    },
+    {
+      "id": "gsv-engine",
+      "from": "gsv",
+      "to": "gsv_engine",
+      "label": "SSE · PCM"
+    },
+    {
+      "id": "tts-audio",
+      "from": "tts",
+      "to": "audio_store",
+      "label": "写入 / 复用缓存"
+    },
+    {
+      "id": "narration-tts",
+      "from": "narration",
+      "to": "tts",
+      "label": "逐段合成"
+    },
+    {
+      "id": "narration-archive",
+      "from": "narration",
+      "to": "archive",
+      "label": "写入章节 / 断点"
+    },
+    {
+      "id": "narration-export",
+      "from": "narration",
+      "to": "export",
+      "label": "编排导出"
+    },
+    {
+      "id": "export-archive",
+      "from": "export",
+      "to": "archive",
+      "label": "读取章节音频"
+    }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "目录驱动（provider 描述符）",
+      "title": "配置、Provider 与音色",
       "items": [
-        "能力（是否需要引擎/凭据、是否计费、音色来源）由 src/catalog.ts 定义，客户端 Tab 与字段据此渲染",
-        "默认音色与合法音色规则（voiceIdPattern）同属目录，迁移守卫也读它",
-        "新增 provider = 加一条描述符 + 一个实现，不再改 UI 分支"
+        "四种语音由 config.provider 选择；能力、默认音色和音色 id 规则由 src/catalog.ts 的 PROVIDER_CATALOG 描述，设置页与工具共用。",
+        "插件读取 src/config.ts 的 snapshotConfig()；设置里的 volatile 引用保存后原地更新，TTS 与路由每次读取最新快照。",
+        "GSV 预设、Edge 名单、DeepSeek 固定音色与 Custom 目录都汇入同一语音接口；Custom 地址只允许 HTTPS 或本机 HTTP。",
+        "音色市场使用 HTTPS 清单与音频，限制大小和后缀并校验 SHA-256；安装分两阶段，免确认范围由随包清单控制，远端新音色需确认。"
       ]
     },
     {
       "dot": "emerald",
-      "title": "发音词典（借鉴 VoiceStudio）",
+      "title": "朗读与诊断",
       "items": [
-        "支持全局与 [edge]/[deepseek]/[gsv] 分节；更具体的作用域覆盖全局",
-        "字面匹配、长词优先、同长度后写优先、单次替换不链式",
-        "tts_lexicon_preview 与 /lexicon/preview 只做替换预览，不合成、不产生费用"
+        "朗读按首段 30 字、后续 150 字分段，逐段落入 AudioStore 后按同源短链接播放；/speak/stream 支持渐进 WAV。",
+        "同一文本与音色的并发合成通过 SharedWork 合并，所有消费者取消后才中止上游；TTSService 同时缓存完整 MP3/WAV 与片段。",
+        "自动朗读由 session/event 与 agent/assistant-stream 进入 LiveSpeechQueue，客户端轮询 /autoplay/poll，按 interruptOnNew 决定打断或跳过。",
+        "DeepSeek 自动朗读在发请求前按字符预扣每日预算并写入 SpeechStats SQLite；tts_doctor 汇总凭据、引擎、模型与最近失败。"
       ]
     },
     {
       "dot": "violet",
-      "title": "可解释失败（tts_doctor）",
+      "title": "有声书任务与持久化",
       "items": [
-        "deep=true 调用免费 GET /models 验证凭据，不产生合成费用",
-        "本地模式检查 Python / gsv-tts-lite / 仓库，并附引擎日志末尾 12 行",
-        "最近失败写入临时文件，插件重载后仍可诊断；报告不含任何密钥"
+        "整书导入支持 TXT / Markdown / EPUB；章节先解析、分角与规划，再由 NarrationTasks 排队，最多 3 个活动任务，同一本书一次只生成一章。",
+        "章节音频、任务记录、断点 NDJSON、收听进度与封面写入 NarrationArchive；AudioStore 只是带 24 小时 TTL 的临时片段缓存，归档可独立按范围复用片段。",
+        "旧修订可按段落键复用已生成音频，重启后恢复进度；导出把章节拼接成 WAV/MP3，M4B 由 FFmpeg 编码，SRT 在工作台按播放时间轴生成。",
+        "工作台以同源 iframe 嵌入桌面 DSH，网页版同窗打开；上传、角色校对、试听与续听都走 /api/dsh-gsv-tts/narration 路由。"
       ]
     },
     {
       "dot": "amber",
-      "title": "首音与音频投递",
+      "title": "本地引擎与安装边界",
       "items": [
-        "朗读按 30 / 150 字分段，逐段落盘后立刻播放，首音约 1 秒级",
-        "整段播放 / 下载由 /speak/full 提供：官方模式边收边写文件",
-        "音频经同源 /dsh-gsv-tts/audio 提供，支持 Range 拖动"
+        "EngineManager 按需或常驻启动 GSV-TTS-Lite，绑定本机 HTTP 端口并为子进程生成随机 Bearer token；启动等待上限 300 秒，模型缺失时不启动。",
+        "tts_setup_engine 先向宿主 approval 请求 allowed-once，再由 EngineSetup 拉取固定 commit、创建隔离 venv、安装固定依赖并在模型齐备时启动。",
+        "配置 gsvModelManifest 后，启动前会校验模型文件 SHA-256；模型权重不随插件或 npm 包分发。",
+        "只有识别为 DSH-GSV-TTS Stream API 的服务才视为运行中；端口上已有其他服务时报告 unexpectedService，不会误接管。"
       ]
     }
   ]

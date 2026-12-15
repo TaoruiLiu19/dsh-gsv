@@ -14,13 +14,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - name: Fetch latest voices.json from market site
         run: |
-          curl -sL "https://taoruiliu19.github.io/gsv-market/voices.json" -o docs/voices.json
+          curl -fsSL "https://taoruiliu19.github.io/gsv-market/voices.json" -o "$RUNNER_TEMP/voices.remote.json"
 
-      - name: Validate JSON
+      # Remote entries never grant trust. Only an unchanged, already-bundled
+      # entry keeps its trusted flag; new or modified entries start untrusted.
+      - name: Validate and merge without inheriting trust
         run: |
-          python -c "import json; json.load(open('docs/voices.json'))"
+          node scripts/merge-voices.mjs "$RUNNER_TEMP/voices.remote.json" docs/voices.json
 
       - name: Commit if changed
         run: |

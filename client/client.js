@@ -78,16 +78,16 @@ window.__ModuleLoader__.load({
 		// ─── 样式注入 ───
 		const css = "._gsv_action{width:28px;height:28px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:none;border-radius:28px;justify-content:center;align-items:center;padding:6px;display:inline-flex;font-size:14px}._gsv_action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}._gsv_action:disabled{cursor:default;opacity:.4}._gsv_failure{color:var(--dsw-alias-label-tertiary);font-size:12px;margin-left:6px}._gsv_action_active{color:var(--dsw-alias-brand,#6e56cf)!important;background:var(--dsw-alias-interactive-bg-hover)}._gsv_paused{opacity:.7}._gsv_controls{display:inline-flex;align-items:center;gap:2px}._gsv_progress{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-left:4px;font-variant-numeric:tabular-nums;white-space:nowrap}._gsv_turn_active{outline:1px solid var(--dsw-alias-brand,#6e56cf);outline-offset:2px;border-radius:8px;animation:_gsv_pulse 2s ease-in-out infinite}@keyframes _gsv_pulse{0%,100%{outline-color:var(--dsw-alias-brand,#6e56cf)}50%{outline-color:transparent}}";
 		const settingsStyle = `
-._gsv_console{--ink:#183533;--muted:#577171;--accent:#006e62;--line:#dce7e5;--card:#fff;--soft:#f5f8f8;--tint:#e1f4ee;--warn:#955013;--on:#fff;--fill:#08796b;--alert:#b34735;color:var(--ink);line-height:1.55;font-size:13px;container-type:inline-size;width:100%;min-width:0;padding:2px 1px 18px;overflow-wrap:anywhere}
-body[data-ds-dark-theme] ._gsv_console{--ink:#e6f5f2;--muted:#a4bdba;--accent:#6fe1c5;--line:#3b4b4d;--card:#232c2e;--soft:#192323;--tint:#143f39;--alert:#ff9d88;--warn:#ffbd7e}
+._gsv_console{--ink:#232b27;--muted:#65716b;--accent:#0d6b61;--line:#e4e6e0;--card:#fff;--soft:#f7f6f2;--tint:#eaf3ef;--warn:#a45a22;--on:#fff;--fill:#0e6f63;--alert:#b54835;color:var(--ink);line-height:1.55;font-size:13px;container-type:inline-size;width:100%;min-width:0;padding:2px 1px 18px;overflow-wrap:anywhere}
+body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7bd9c7;--line:#38413c;--card:#1c211f;--soft:#141917;--tint:#1a3732;--alert:#ff9e88;--warn:#f1b679;--on:#fff;--fill:#0b6f64}
 ._gsv_console *{box-sizing:border-box}
 ._gsv_console [hidden]{display:none!important}
-._gsv_console ._gs_banner{isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;padding:16px 19px;min-height:94px;margin-bottom:14px;border-radius:17px;color:#fff;background:#0c3436 linear-gradient(90deg,#082f32 1%,#0c4142eb 29%,#0c444429 84%);position:relative;overflow:hidden}
-._gs_banner:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#082f32 0%,#093e3dee 34%,#093e3d12 88%),url('/api/dsh-gsv-tts/narration/cover.webp') right 53%/cover;transition:transform .3s}
+._gsv_console ._gs_banner{isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;padding:16px 19px;min-height:94px;margin-bottom:14px;border-radius:17px;color:#fff;background:#111a18 linear-gradient(90deg,#0b1211e6 0%,#13201de0 34%,#17252133 85%);position:relative;overflow:hidden}
+._gs_banner:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#0a1110f2 0%,#11201dcc 36%,#15231f26 86%),url('/api/dsh-gsv-tts/narration/cover.webp') right 53%/cover;transition:transform .3s}
 ._gs_banner:hover:before{transform:scale(1.04)}
 ._gs_banner b{font-size:19px;letter-spacing:.4px;font-weight:650}
-._gs_banner small{display:block;font-size:12px;color:#d1eee5;margin-top:3px}
-._gs_banner i{display:grid;place-content:center;flex-shrink:0;width:34px;height:34px;border-radius:50%;background:#092f338f;border:1px solid #ffffff78}
+._gs_banner small{display:block;font-size:12px;color:#d6e2dd;margin-top:3px}
+._gs_banner i{display:grid;place-content:center;flex-shrink:0;width:34px;height:34px;border-radius:50%;background:#0d1816a6;border:1px solid #ffffff66}
 ._gsv_console ._gs_tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line);gap:6px;margin-bottom:14px}
 ._gsv_console button,._gsv_console input,._gsv_console textarea,._gsv_console select{color:inherit;font-size:inherit;font-family:inherit}
 ._gsv_console button,._gsv_console summary{cursor:pointer}
@@ -112,7 +112,7 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#e6f5f2;--muted:#a4bdba;--accent:#6
 ._gsv_console ._gs_link{color:var(--accent);font-size:12px;text-decoration:none;font-weight:500}
 ._gsv_console ._gs_modes{display:flex;margin:12px 0 8px;flex-wrap:wrap;gap:3px;border-radius:11px;background:var(--soft);padding:4px}
 ._gsv_console ._gs_modes button{flex:1 1 19%;min-width:max-content;padding:6px 9px;min-height:32px;color:var(--muted);font-weight:550;font-size:12px}
-._gsv_console ._gs_modes button[aria-pressed=true]{color:var(--accent);box-shadow:0 1px 6px #061d2614;background:var(--card)}
+._gsv_console ._gs_modes button[aria-pressed=true]{color:var(--accent);box-shadow:0 1px 6px #1e2a2410;background:var(--card)}
 ._gsv_console :is(input:not([type=checkbox]),textarea,select){min-width:0;max-width:100%;background:var(--soft);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:7px 10px;display:block;color:var(--ink);width:100%}
 ._gsv_console :is(input,textarea)::placeholder{color:var(--muted)}
 ._gsv_console label:has(>input[type=checkbox]){display:flex!important;flex-direction:row-reverse;align-items:center;gap:10px;justify-content:space-between;cursor:pointer;color:var(--ink)!important;min-height:26px;font-size:13px!important}
@@ -127,9 +127,9 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#e6f5f2;--muted:#a4bdba;--accent:#6
 ._gsv_console ._gs_preset{border-top:1px solid var(--line);padding:10px 0}
 ._gsv_console ._gs_preset:first-of-type{margin-top:12px}
 ._gsv_console ._gs_avatar{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;font-size:14px;font-weight:600;color:var(--accent);background:var(--tint);border-radius:12px}
-._gsv_console ._gs_preset:nth-of-type(3n+2) ._gs_avatar,._gsv_console ._gs_entry:nth-child(even) ._gs_avatar{color:#385b8d;background:#dfeafc}
-._gsv_console ._gs_preset:nth-of-type(3n) ._gs_avatar{color:#8a4e2e;background:#ffeadc}
-._gsv_console ._gs_save{position:sticky;z-index:2;bottom:0;display:flex;gap:10px;padding:9px;border:1px solid var(--line);background:var(--card);border-radius:12px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 16px #14353612}
+._gsv_console ._gs_preset:nth-of-type(3n+2) ._gs_avatar,._gsv_console ._gs_entry:nth-child(even) ._gs_avatar{color:#3e5d80;background:#e2eaf4}
+._gsv_console ._gs_preset:nth-of-type(3n) ._gs_avatar{color:#8c5335;background:#f7e6da}
+._gsv_console ._gs_save{position:sticky;z-index:2;bottom:0;display:flex;gap:10px;padding:9px;border:1px solid var(--line);background:var(--card);border-radius:12px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 16px #1e2a240c}
 ._gsv_console ._gs_search{flex:1 1 135px;width:auto!important}
 ._gsv_console ._gs_entry{display:flex;align-items:flex-start;gap:12px}
 ._gsv_console ._gs_entry>div{flex:auto;min-width:0}
@@ -148,7 +148,7 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#e6f5f2;--muted:#a4bdba;--accent:#6
 ._gsv_console ._gw_live::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
 ._gsv_console ._gw_options{display:inline-flex;padding:3px;gap:2px;background:var(--soft);border:1px solid var(--line);border-radius:11px;max-width:100%}
 ._gsv_console ._gw_options button,._gsv_console button._gw_host{border:0;background:none;box-shadow:none;cursor:pointer;color:var(--muted);font:inherit;font-size:12px;line-height:1.5;padding:5px 12px;border-radius:8px}
-._gsv_console ._gw_options button[aria-pressed=true]{background:var(--card);font-weight:600;color:var(--accent);box-shadow:0 1px 4px #162c3012;cursor:default}
+._gsv_console ._gw_options button[aria-pressed=true]{background:var(--card);font-weight:600;color:var(--accent);box-shadow:0 1px 4px #1e2a240c;cursor:default}
 ._gsv_console button._gw_host{padding:4px 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 ._gsv_console ._gw_options button:disabled,._gsv_console button._gw_host:disabled{cursor:default}
 ._gsv_console ._gw_options button:not(:disabled):hover,._gsv_console button._gw_host:not(:disabled):hover{color:var(--accent)}
@@ -367,8 +367,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"market.refresh": "刷新",
 			"market.sourceBundled": "包内清单",
 			"market.sourceRemote": "远端清单",
-			"market.trusted": "内置来源",
-			"market.untrusted": "第三方（安装需确认）",
+				"market.trusted": "随包审核（免确认）",
+				"market.untrusted": "需确认后安装",
 			"market.installed": "已安装",
 			"market.install": "安装",
 			"market.uninstall": "卸载",
@@ -518,8 +518,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"market.refresh": "Refresh",
 			"market.sourceBundled": "Bundled manifest",
 			"market.sourceRemote": "Remote manifest",
-			"market.trusted": "Bundled",
-			"market.untrusted": "Third-party (confirm to install)",
+				"market.trusted": "Bundled, reviewed (no confirmation)",
+				"market.untrusted": "Confirm before installing",
 			"market.installed": "Installed",
 			"market.install": "Install",
 			"market.uninstall": "Uninstall",
@@ -583,6 +583,20 @@ const DEFAULT_PROVIDER_CATALOG = [
 			audio.playbackRate = playbackPrefs.speed;
 			audio.volume = playbackPrefs.volume;
 			audio.preservesPitch = true;
+		}
+		// The desktop shell is served from dsh-app://app. Audio URLs built by the
+		// plugin carry the host's absolute http origin and are rejected there by
+		// CSP/session-cookie isolation; use the authenticated same-origin path.
+		function localAudioUrl(url) {
+			if (typeof url !== "string" || typeof location === "undefined" || location.protocol !== "dsh-app:") return url;
+			try {
+				const parsed = new URL(url, location.href);
+				if ((parsed.protocol === "http:" || parsed.protocol === "https:")
+					&& parsed.pathname.startsWith("/api/dsh-gsv-tts/")) {
+					return parsed.pathname + parsed.search + parsed.hash;
+				}
+			} catch { /* keep the original URL */ }
+			return url;
 		}
 		function updatePlaybackPref(field, value) {
 			playbackPrefs[field] = value;
@@ -736,7 +750,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				player.index = i;
 				player.waitingForSegment = false;
 				player.buffering = false;
-				const audio = new Audio(seg.url);
+				const audio = new Audio(localAudioUrl(seg.url));
 				player.audio = audio;
 				applyPlaybackPrefs(audio);
 				player.state = "playing";
@@ -941,20 +955,20 @@ const DEFAULT_PROVIDER_CATALOG = [
 			style.dataset.gsvPanel = "1";
 			style.textContent = `
 ._gsv_panel {
-	--ink:#143c36; --muted:#53726c; --paper:#fff; --well:#f1f7f5; --line:#dcebe6;
-	--accent:#076558; --on-accent:#fff; --mint:#d4f4e8; --warn:#a94336;
+	--ink:#232b27; --muted:#65716b; --paper:#fff; --well:#f5f5f0; --line:#e4e6e0;
+	--accent:#0d6b61; --on-accent:#fff; --mint:#e5f1ec; --warn:#a94733;
 	--edge:clamp(8px,3vw,20px);
 	display:none; position:fixed; z-index:2147483000;
 	right:max(var(--edge),env(safe-area-inset-right)); bottom:max(var(--edge),env(safe-area-inset-bottom));
 	width:min(372px,calc(100vw - var(--edge)*2 - env(safe-area-inset-left) - env(safe-area-inset-right)));
 	max-height:calc(100dvh - var(--edge)*2 - env(safe-area-inset-bottom)); overflow:auto; overscroll-behavior:contain;
 	background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:19px; padding:10px 15px;
-	box-shadow:0 12px 44px #0b31252b,0 2px 6px #0c272415; font-weight:500; text-align:left;
+	box-shadow:0 12px 44px #1e2a2429,0 2px 6px #1e2a2414; font-weight:500; text-align:left;
 	font-family:inherit; font-size:13px; line-height:1.5; color-scheme:light;
 }
 body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._gsv_panel {
-	color-scheme:dark; --ink:#e2f7ef; --muted:#a4c0ba; --paper:#142a27; --well:#1d3834; --line:#31504a;
-	--accent:#8ce1c8; --on-accent:#103e35; --mint:#204e44; --warn:#ffb4a3; box-shadow:0 12px 44px #0005;
+	color-scheme:dark; --ink:#eef2ef; --muted:#9ba8a1; --paper:#1c211f; --well:#252b27; --line:#36403a;
+	--accent:#7bd9c7; --on-accent:#103e35; --mint:#1b3933; --warn:#ffb4a3; box-shadow:0 12px 44px #0005;
 }
 ._gsv_panel, ._gsv_panel * {box-sizing:border-box}
 ._gsv_panel [hidden] {display:none!important}
@@ -1166,7 +1180,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				if (!fullUrl) await loadFull(false);
 				if (!fullUrl || fullCtx !== context) return;
 				const a = document.createElement("a");
-				a.href = fullUrl;
+				a.href = localAudioUrl(fullUrl);
 				a.download = downloadName(fullUrl);
 				document.body.appendChild(a);
 				a.click();
@@ -1343,7 +1357,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				const data = await resp.json().catch(() => ({}));
 				if (ac.signal.aborted || fullCtx !== context) return;
 				if (!resp.ok || !data.audioUrl) throw new Error(data.message || ("HTTP " + resp.status));
-				fullUrl = data.audioUrl;
+				fullUrl = localAudioUrl(data.audioUrl);
 				if (play) startFull(data.duration || 0);
 			} catch (e) {
 				if (!(e && e.name === "AbortError")) {

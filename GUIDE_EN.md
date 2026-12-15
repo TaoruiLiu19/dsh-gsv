@@ -169,7 +169,7 @@ Switch in **Settings → Voice Settings → Voices → Speech provider**. Each p
 
 ### Voice Market
 
-Open **Voice Settings → Market** in GSV mode and load the catalog. Search names, authors or licenses, or filter to installed voices. Check the usage rights before previewing or installing. Third-party installs require confirmation. You can keep downloaded files when uninstalling.
+Open **Voice Settings → Market** in GSV mode and load the catalog. Search names, authors or licenses, or filter to installed voices. Check the usage rights before previewing or installing. Voices not marked as bundled-reviewed require confirmation. You can keep downloaded files when uninstalling.
 
 ![Voice catalog with search, credits and preview](docs/images/voice-market.png)
 

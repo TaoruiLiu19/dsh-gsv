@@ -114,13 +114,15 @@ export interface VoiceRegistryPkg {
   promptText: string;
   sizeBytes: number;
   sha256: { speaker: string; prompt: string };
+  /** 免确认安装标记：仅随包清单中的显式声明生效，远端清单里的同名字段会被忽略。 */
+  trusted?: boolean;
 }
 
 /** 音色市场清单。 */
 export interface VoiceRegistry {
   schema: number;
   version: string;
-  /** 信任标志：仅对包内离线清单生效；远端清单一律不可自证信任 */
+  /** 清单级来源标记（历史字段）；逐音色免确认安装以 VoiceRegistryPkg.trusted 为准 */
   trusted?: boolean;
   voices: VoiceRegistryPkg[];
 }

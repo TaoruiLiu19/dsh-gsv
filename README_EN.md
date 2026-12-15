@@ -36,13 +36,11 @@ dsh plugin --profile web add dsh-gsv-tts
 
 Use the `desktop` profile for the desktop app. Quit DSH completely first; the desktop app needs its `dsh` command installed from the app menu. Restart DSH and enable `dsh-gsv-tts` on the plugin page; the speaker button then appears next to messages.
 
-The current npm version is `5.9.0-beta.4`. Its `engines.dsh` covers both DSH 0.2.2 and 0.3 RC, so you do not need a separate package for 0.3. Pin it if you want: `dsh-gsv-tts@5.9.0-beta.4`.
-
-The GitHub [preview release](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3) stays available as a fallback when npm cannot be used.
+The current npm version is `5.9.0-beta.5`. Its `engines.dsh` covers both DSH 0.2.2 and 0.3 RC, so you do not need a separate package for 0.3. Pin it if you want: `dsh-gsv-tts@5.9.0-beta.5`.
 
 Re-run the install command to update; remove it with `dsh plugin --profile desktop remove dsh-gsv-tts`.
 
-Node 24.9 or newer; DSH 0.3 RC itself needs 24.22.3 or newer.
+Node.js requires `^24.9.0` or `>=26.13.1`; DSH 0.3 RC itself needs 24.22.3 or newer.
 
 ## What it does
 
@@ -59,6 +57,8 @@ Node 24.9 or newer; DSH 0.3 RC itself needs 24.22.3 or newer.
 **Is this a voice plugin?** Yes. It reads DSH replies or a selected passage aloud with Edge, local GSV-TTS-Lite, DeepSeek's official speech or an OpenAI-compatible service.
 
 **Can it make audiobooks?** Yes. The studio imports TXT, Markdown and EPUB, casts characters, supports line-by-line review and resume, and exports SRT subtitles or an M4B.
+
+**What does M4B export require?** FFmpeg (including ffprobe) installed and available on the command line. SRT subtitle export does not need it.
 
 **Do I need a GPU?** Not for Edge, DeepSeek or OpenAI-compatible services. Local GSV voice cloning works best with an NVIDIA GPU and the model files.
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-gsv-tts",
-  "version": "5.9.0-beta.4",
+  "version": "5.9.0-beta.5",
   "description": "DSH voice plugin and audiobook plugin: read replies aloud, or turn text, Markdown and EPUB into multi-voice audiobooks with Edge, local GSV-TTS-Lite, DeepSeek or OpenAI-compatible voices",
   "keywords": [
     "dsh",

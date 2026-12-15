@@ -20,7 +20,7 @@ export type RegistrySource = 'bundled' | 'remote';
 
 export interface RegistryListEntry extends VoiceRegistryPkg {
   installed: boolean;
-  /** A+：per-voice 信任标记（包内收录的音色即便经远端清单展示也保持 trusted） */
+  /** 逐音色免确认标记：只认随包清单里的显式 trusted 声明。 */
   trusted: boolean;
 }
 
@@ -189,6 +189,9 @@ export function validateManifest(raw: unknown): VoiceRegistry {
       if (!s || typeof s.prompt !== 'string' || !SHA_RE.test(s.prompt)) {
         errors.push(`${where}.sha256.prompt 非法`);
       }
+      if (v.trusted !== undefined && typeof v.trusted !== 'boolean') {
+        errors.push(`${where}.trusted 必须为布尔值`);
+      }
     }
   }
   if (errors.length) throw new Error('清单校验失败：' + errors.join('；'));
@@ -199,9 +202,9 @@ export function validateManifest(raw: unknown): VoiceRegistry {
  * 音色注册表核心（工具与 HTTP 路由共享）。
  *
  * 信任规则（A+ 混合模式）：
- * - 包内 docs/voices.json 中的音色，无论是否经远端清单展示，均视为 trusted（随包发布已审计）。
- * - 远端清单中新增的音色（包内未收录），一律两阶段确认，即便远端自报 trusted。
- * - 合并逻辑：以 id 为键，包内优先（保留 trusted 状态），远端只补充新 id。
+ * - 只有随包 docs/voices.json 中显式标记 trusted: true 的音色免确认；包内清单本身不再自动授予信任。
+ * - 远端清单中的新增音色，以及包内未标记 trusted 的音色，一律两阶段确认；远端自报 trusted 无效。
+ * - 合并逻辑：以 id 为键，包内优先（保留随包清单中的 trusted 状态），远端只补充新 id。
  */
 export class VoiceRegistryManager {
   private mutations: Promise<unknown> = Promise.resolve();
@@ -239,7 +242,7 @@ export class VoiceRegistryManager {
 
   /**
    * 解析清单（A+ 混合模式）：
-   * - 始终加载包内清单（trusted 音色来源）
+   * - 始终加载包内清单（显式 trusted 音色的唯一来源）
    * - 有 voiceRegistryUrl 时，额外拉取远端清单并合并：包内音色优先（保留 trusted），远端只补充新 id
    * - 无 voiceRegistryUrl 时，仅用包内清单
    */
@@ -248,6 +251,7 @@ export class VoiceRegistryManager {
     trusted: boolean;
     manifest: VoiceRegistry;
     bundledIds: Set<string>;
+    trustedIds: Set<string>;
   }> {
     // 始终加载包内清单
     const bundledPath = bundledManifestPath();
@@ -255,10 +259,13 @@ export class VoiceRegistryManager {
     const bundledText = await manifestText(createReadStream(bundledPath));
     const bundledManifest = validateManifest(JSON.parse(bundledText));
     const bundledIds = new Set(bundledManifest.voices.map((v) => v.id));
+    const trustedIds = new Set(bundledManifest.voices.filter((v) => v.trusted === true).map((v) => v.id));
 
     const url = (registryUrl ?? this.opts.getConfig().voiceRegistryUrl ?? '').trim();
     if (!url) {
-      return { source: 'bundled', trusted: bundledManifest.trusted === true, manifest: bundledManifest, bundledIds };
+      return {
+        source: 'bundled', trusted: bundledManifest.trusted === true, manifest: bundledManifest, bundledIds, trustedIds,
+      };
     }
 
     if (!url.startsWith('https://')) throw new Error('voiceRegistryUrl 必须为 https:// 地址');
@@ -276,12 +283,12 @@ export class VoiceRegistryManager {
       trusted: false,
       voices: [...bundledManifest.voices, ...remoteOnly],
     };
-    return { source: 'remote', trusted: false, manifest: merged, bundledIds };
+    return { source: 'remote', trusted: false, manifest: merged, bundledIds, trustedIds };
   }
 
   /** 市场列表：拉取清单并标注已安装状态与 per-voice 信任标记。 */
   async list(registryUrl?: string): Promise<RegistryListResult> {
-    const { source, trusted, manifest, bundledIds } = await this.resolveRegistry(registryUrl);
+    const { source, trusted, manifest, trustedIds } = await this.resolveRegistry(registryUrl);
     const installed = new Set(
       this.opts.getConfig().voices.filter((v) => v.source === 'registry' && v.id).map((v) => v.id as string),
     );
@@ -289,13 +296,13 @@ export class VoiceRegistryManager {
       source,
       trusted,
       version: manifest.version,
-      voices: manifest.voices.map((v) => ({ ...v, installed: installed.has(v.id), trusted: bundledIds.has(v.id) })),
+      voices: manifest.voices.map((v) => ({ ...v, installed: installed.has(v.id), trusted: trustedIds.has(v.id) })),
     };
   }
 
   /**
    * 安装（两阶段幂等）：
-   * - A+：包内收录的音色（bundledIds 含该 id）免确认；远端新音色需二次确认。
+   * - 仅随包清单中显式 trusted: true 的音色免确认；其余音色需二次确认。
    * - 需确认时第一段返回 needsConfirm，不下载任何字节；
    * - confirm 后才下载 → sha256 校验 → 原子落盘 → 写 Config.voices。
    */
@@ -304,13 +311,13 @@ export class VoiceRegistryManager {
   }
 
   private async installVoice(id: string, confirm: boolean): Promise<RegistryInstallResult> {
-    const { manifest, bundledIds } = await this.resolveRegistry();
+    const { manifest, bundledIds, trustedIds } = await this.resolveRegistry();
     const pkg = manifest.voices.find((v) => v.id === id);
     if (!pkg) return { ok: false, message: `清单中不存在音色 "${id}"` };
 
-    const needsConfirm = !bundledIds.has(id);
+    const needsConfirm = !trustedIds.has(id);
     if (needsConfirm && !confirm) {
-      return { ok: false, needsConfirm: true, pkg, message: `该音色来自远端清单（包内未收录），需要确认后安装` };
+      return { ok: false, needsConfirm: true, pkg, message: `该音色未标记为随包可信（或来自远端清单），需要确认后安装` };
     }
 
     let staging: string | undefined;

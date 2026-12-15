@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { validateManifest, VoiceRegistryManager, fetchRetry, MAX_FILE_BYTES, MAX_MANIFEST_BYTES } from '../lib/voice-registry.js';
 import { VoiceManager } from '../lib/voice-manager.js';
+import { mergeVoiceManifests } from '../scripts/merge-voices.mjs';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const speakerData = Buffer.from('fake-speaker-wav-bytes-0123456789');
@@ -25,6 +26,7 @@ const makePkg = (over = {}) => ({
   promptText: 'hello',
   sizeBytes: speakerData.length + promptData.length,
   sha256: { speaker: sha(speakerData), prompt: sha(promptData) },
+  trusted: true,
   ...over,
 });
 
@@ -106,6 +108,10 @@ test('validateManifest：非 https 直链 / 非法 sha256 拒绝', () => {
   assert.throws(() => validateManifest(makeManifest([makePkg({ sha256: { speaker: sha(speakerData), prompt: 'nope' } })])), /sha256/);
 });
 
+test('validateManifest：trusted 必须是布尔值', () => {
+  assert.throws(() => validateManifest(makeManifest([makePkg({ trusted: 'yes' })])), /trusted 必须为布尔值/u);
+});
+
 // ─── 信任边界 ───
 test('信任：远端清单（即使自报 trusted:true）阶段1 必返回 needsConfirm 且不下载', async () => {
   const config = makeBaseConfig(freshInstallDir());
@@ -156,7 +162,7 @@ test('信任：远端清单 confirm 后完成安装并写回 id/source', async (
 
 // Exercise the compiled registry against a disposable catalog. Neither the
 // release archive nor the source zip needs to redistribute the speaker recordings.
-async function registryFixture(local) {
+async function registryFixture(local, manifest = makeManifest([makePkg()])) {
   const dir = freshInstallDir();
   const lib = join(dir, 'lib');
   const voices = join(dir, 'docs', 'voices');
@@ -164,7 +170,7 @@ async function registryFixture(local) {
   mkdirSync(voices, { recursive: true });
   const fixture = join(lib, 'voice-registry.mjs');
   copyFileSync(new URL('../lib/voice-registry.js', import.meta.url), fixture);
-  writeFileSync(join(dir, 'docs', 'voices.json'), JSON.stringify(makeManifest([makePkg()])));
+  writeFileSync(join(dir, 'docs', 'voices.json'), JSON.stringify(manifest));
   if (local) {
     writeFileSync(join(voices, 's.wav'), speakerData);
     writeFileSync(join(voices, 'p.ogg'), promptData);
@@ -197,6 +203,25 @@ test('信任：随包清单缺少本地录音时按需获取并按清单校验�
   assert.equal(config.voices.length, 1);
 });
 
+test('信任：随包清单中未显式 trusted 的音色仍需确认', async () => {
+  const { VoiceRegistryManager } = await registryFixture(false,
+    makeManifest([makePkg({ trusted: false })]));
+  const config = makeBaseConfig(freshInstallDir());
+  let downloads = 0;
+  const manager = new VoiceRegistryManager({
+    getConfig: () => config,
+    writeConfig: async patch => Object.assign(config, patch),
+    fetchers: { fetchBinary: async url => { downloads++; return url === makePkg().prompt ? promptData : speakerData; } },
+  });
+  const refused = await manager.install('test-voice', false);
+  assert.equal(refused.needsConfirm, true);
+  assert.equal(downloads, 0);
+  assert.deepEqual(config.voices, []);
+  const installed = await manager.install('test-voice', true);
+  assert.equal(installed.ok, true, installed.message);
+  assert.equal(downloads, 2);
+});
+
 test('list：标注已安装状态，来源 bundled', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../docs/voices.json', import.meta.url), 'utf8'));
   const firstId = manifest.voices[0].id;
@@ -205,10 +230,12 @@ test('list：标注已安装状态，来源 bundled', async () => {
   const mgr = makeManager({ config, fetchers: {}, writeLog: [] });
   const r = await mgr.list();
   assert.equal(r.source, 'bundled');
-  assert.equal(r.trusted, true);
+  assert.equal(r.trusted, false, '清单收录本身不再授予整体信任');
   assert.ok(r.voices.length >= 1);
   const entry = r.voices.find((v) => v.id === firstId);
   assert.equal(entry.installed, true);
+  assert.equal(entry.trusted, false, '授权未确认的随包音色不得免确认');
+  assert.equal(r.voices.find((v) => v.id === 'voice-5cadda94').trusted, true);
 });
 
 // ─── 失败路径：不写配置、不落盘 ───
@@ -414,4 +441,40 @@ test('包内素材离线安装不触发下载，保留两个预设文件', async
   const voice = config.voices[0];
   assert.deepEqual(readFileSync(voice.speakerAudioPath), speakerData);
   assert.deepEqual(readFileSync(voice.promptAudioPath), promptData);
+});
+
+test('VoiceManager：显式查找不回落到默认音色', () => {
+  const config = makeBaseConfig(freshInstallDir());
+  config.voices = [
+    { name: '默认', speakerAudioPath: 'a', promptAudioPath: 'b', promptText: '' },
+    { name: '其他', speakerAudioPath: 'c', promptAudioPath: 'd', promptText: '' },
+  ];
+  config.defaultVoice = '默认';
+  const vm = new VoiceManager(() => config);
+  assert.equal(vm.get().name, '默认');
+  assert.equal(vm.get('不存在的音色').name, '默认');
+  assert.equal(vm.find('不存在的音色'), undefined);
+  assert.equal(vm.find('其他').name, '其他');
+});
+
+test('同步清单：只保留未改动音色的 trusted 标记', () => {
+  const current = makeManifest([
+    makePkg({ id: 'voice-a', name: 'A' }),
+    makePkg({ id: 'voice-b', name: 'B' }),
+    makePkg({ id: 'voice-c', name: 'C' }),
+  ]);
+  const remote = makeManifest([
+    makePkg({ id: 'voice-a', name: 'A' }),
+    makePkg({ id: 'voice-b', name: 'B', speaker: 'https://example.com/changed.wav' }),
+    makePkg({ id: 'voice-d', name: 'D' }),
+  ]);
+  const { manifest, added, removed } = mergeVoiceManifests(current, remote);
+  const byId = new Map(manifest.voices.map((voice) => [voice.id, voice]));
+  assert.equal(byId.get('voice-a').trusted, true, '未改动条目保留审核结果');
+  assert.equal(byId.get('voice-b').trusted, false, '内容改动后必须重新审核');
+  assert.equal(byId.get('voice-d').trusted, false, '远端新增条目不得自动可信');
+  assert.equal(byId.has('voice-c'), false, '远端移除的条目不再随包提供');
+  assert.equal(added, 1);
+  assert.equal(removed, 1);
+  assert.equal(manifest.trusted, undefined, '远端清单级 trusted 不得进入随包清单');
 });

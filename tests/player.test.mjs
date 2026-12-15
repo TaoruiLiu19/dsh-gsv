@@ -68,6 +68,25 @@ test('加载 bundle 并导出 player（初始 idle）', async () => {
   assert.equal(player.state, 'idle');
 });
 
+test('桌面 dsh-app 协议下，播放器把插件绝对音频地址改为同源相对路径', async t => {
+  globalThis.location = { protocol: 'dsh-app:', href: 'dsh-app://app/' };
+  t.after(() => { delete globalThis.location; });
+  await loadPlayer();
+  player.play('desktop', [
+    { url: 'http://127.0.0.1:55383/api/dsh-gsv-tts/audio?file=speech_a.wav', duration: 1 },
+    { url: 'https://127.0.0.1:55383/api/dsh-gsv-tts/speak/stream?token=abc', duration: 1 },
+    { url: 'https://example.com/other.mp3', duration: 1 },
+    { url: 'relative.wav', duration: 1 },
+  ]);
+  assert.equal(FakeAudio.instances[0].url, '/api/dsh-gsv-tts/audio?file=speech_a.wav');
+  FakeAudio.instances[0].emit('ended');
+  assert.equal(FakeAudio.instances[1].url, '/api/dsh-gsv-tts/speak/stream?token=abc');
+  FakeAudio.instances[1].emit('ended');
+  assert.equal(FakeAudio.instances[2].url, 'https://example.com/other.mp3');
+  FakeAudio.instances[2].emit('ended');
+  assert.equal(FakeAudio.instances[3].url, 'relative.wav');
+});
+
 test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂载', async t => {
   class Node extends EventTarget {
     children = [];

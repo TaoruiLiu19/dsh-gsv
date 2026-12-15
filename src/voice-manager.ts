@@ -22,6 +22,11 @@ export class VoiceManager {
     return this.voices();
   }
 
+  /** 按名称精确查找；找不到返回 undefined，不回落。用于用户显式指定的音色。 */
+  find(name?: string): VoicePreset | undefined {
+    return name ? this.voices().find((v) => v.name === name) : undefined;
+  }
+
   get(name?: string): VoicePreset | undefined {
     const list = this.voices();
     if (name) {

@@ -2,6 +2,17 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0-beta.5] - 2026-12-15
+
+- Fixed the voice-market trust boundary: only voices explicitly marked `trusted` in the bundled manifest install without confirmation; inclusion in the manifest no longer grants trust by itself. The manifest sync keeps review results for unchanged entries and resets added or changed entries to confirmation-required.
+- Fixed an unknown voice name in local GSV mode silently falling back to the default voice; it now reports an error.
+- Fixed audiobook attachment continuation not verifying the original file; continuing with a different file is now rejected.
+- Clarified the source of the community preview Release link in the README.
+- Regenerated the architecture diagram for the 5.9.0-beta.4 layout with four voice providers, the audiobook studio, and the local engine.
+- Fixed GSV synthesis failures when long sentences or longer prompt audio overflowed the 1024-token static cache; the engine now has a 2048-token cache bucket.
+- Fixed the main chat player failing to load absolute plugin audio URLs under the DSH desktop `dsh-app://` origin; playback now uses same-origin relative paths.
+- Refreshed the palette of Voice Settings, the narration studio and the mini player: warm paper-white light surfaces, neutral charcoal dark surfaces, less dominant teal and warmer status accents; updated the studio icon color.
+
 ## [5.9.0-beta.4] - 2026-12-14
 
 - Open the narration studio in a built-in desktop panel. Escape or the close button dismisses it; the studio's back button returns to DSH. The browser build still opens the page in the same window.

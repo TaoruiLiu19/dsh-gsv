@@ -7,7 +7,7 @@ const providerOptions = `<option value="">沿用插件设置</option><option val
   <option value="gsv">GSV 本地克隆</option><option value="deepseek">DeepSeek 官方</option><option value="custom">自定义 TTS</option>`;
 
 export const studioMark = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-        <rect width="36" height="36" rx="11" fill="#05796d"/>
+        <rect width="36" height="36" rx="11" fill="#0e6f63"/>
         <path d="M7 16v5m5-10v14m6-18v22m6-17v12m5-9v6" stroke="white" stroke-width="2.6" stroke-linecap="round"/>
       </svg>`;
 

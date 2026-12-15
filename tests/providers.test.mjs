@@ -7,6 +7,7 @@ import { EdgeProvider } from '../lib/providers/edge.js';
 import { TTSService } from '../lib/tts.service.js';
 import { AudioStore } from '../lib/audio-store.js';
 import { GsvProvider } from '../lib/providers/gsv.js';
+import { VoiceManager } from '../lib/voice-manager.js';
 
 const FAKE_VOICES = [
   { ShortName: 'zh-CN-XiaoxiaoNeural', FriendlyName: 'Microsoft Xiaoxiao Online (Natural) - Chinese (Mainland)', Gender: 'Female', Locale: 'zh-CN' },
@@ -297,6 +298,27 @@ test('GsvProvider：融合权重归一化，非法权重与越界 noiseScale 被
     for await (const _chunk of provider.streamWithPreset('你好', voice)) { /* drain */ }
     assert.deepEqual(stub.captured[0].speaker_audio, { 'a.wav': 0.5, 'b.wav': 0.5 });
     assert.ok(!('noise_scale' in stub.captured[0]), '越界值不应下发');
+  } finally {
+    stub.restore();
+  }
+});
+
+test('GsvProvider：未知音色名称报错而不是回退到默认预设', async () => {
+  const stub = stubFetchCapture();
+  try {
+    const config = {
+      ...baseConfig,
+      voices: [{ name: '默认', speakerAudioPath: 'a.wav', promptAudioPath: 'p.wav', promptText: 't' }],
+      defaultVoice: '默认',
+    };
+    const provider = new GsvProvider({
+      getConfig: () => config,
+      voiceManager: new VoiceManager(() => config),
+    });
+    await assert.rejects(async () => {
+      for await (const _chunk of provider.stream('你好', '不存在的音色')) { /* drain */ }
+    }, /未找到音色/u);
+    assert.equal(stub.captured.length, 0, '不应向默认音色发请求');
   } finally {
     stub.restore();
   }

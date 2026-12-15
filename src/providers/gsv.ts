@@ -88,7 +88,7 @@ export class GsvProvider implements TTSProvider {
 
   async *stream(text: string, voice: string, signal?: AbortSignal): AsyncIterable<ProviderChunk> {
     if (!this.opts.voiceManager) throw new Error('GSV 提供方未配置音色管理器');
-    const preset = this.opts.voiceManager.get(voice);
+    const preset = this.opts.voiceManager.find(voice);
     if (!preset) throw new Error(`未找到音色 "${voice}"`);
     yield* this.streamWithPreset(text, preset, signal);
   }

@@ -650,7 +650,9 @@ async def lifespan(_: FastAPI):
     # This service runs one inference at a time. Keep every single-request sequence length.
     tts = RuntimeTTS(
         models_dir=models_dir_global,
-        gpt_cache=[(1, 512), (1, 768), (1, 1024)],
+        # Long reference prompts plus text can exceed 1024 tokens. Keep one
+        # larger bucket so the static KV cache does not reject valid requests.
+        gpt_cache=[(1, 512), (1, 768), (1, 1024), (1, 2048)],
         sovits_cache=[50],
     )
     if tts.tts_config.device.type == "cpu":

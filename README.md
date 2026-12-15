@@ -36,13 +36,11 @@ dsh plugin --profile web add dsh-gsv-tts
 
 桌面版把 `web` 换成 `desktop`。安装前先完全退出 DSH；桌面版需要先在应用菜单里装好 `dsh` 命令。装完重启 DSH，在插件页启用 `dsh-gsv-tts`，消息旁就会出现朗读按钮。
 
-当前 npm 上是 `5.9.0-beta.4`。它的 `engines.dsh` 同时覆盖 DSH 0.2.2 和 0.3 RC，所以不用为了 0.3 改包名或装两个版本。想锁定版本时可以写 `dsh-gsv-tts@5.9.0-beta.4`。
-
-GitHub 上的[预览 Release](https://github.com/chenyunian83/dsh-gsv/releases/tag/v5.9.0-beta.3) 继续保留，作为 npm 不可用时的备用下载。
+当前 npm 上是 `5.9.0-beta.5`。它的 `engines.dsh` 同时覆盖 DSH 0.2.2 和 0.3 RC，所以不用为了 0.3 改包名或装两个版本。想锁定版本时可以写 `dsh-gsv-tts@5.9.0-beta.5`。
 
 更新时重跑同一句安装命令；卸载用 `dsh plugin --profile desktop remove dsh-gsv-tts`。
 
-Node 24.9 起步；DSH 0.3 RC 本身要求 24.22.3 或更高。
+Node.js 要求 `^24.9.0` 或 `>=26.13.1`；DSH 0.3 RC 本身要求 24.22.3 或更高。
 
 ## 能做什么
 
@@ -59,6 +57,8 @@ Node 24.9 起步；DSH 0.3 RC 本身要求 24.22.3 或更高。
 **这是语音插件吗？** 是。它把 DSH 的回复或选中段落读出来，支持 Edge、本地 GSV-TTS-Lite、DeepSeek 官方语音和 OpenAI 兼容服务。
 
 **能做有声书吗？** 能。工作台支持 TXT、Markdown、EPUB，自动分角色、逐句校对、断点续听，最后可以导出 SRT 字幕或 M4B 有声书。
+
+**导出 M4B 需要什么？** 系统需安装 FFmpeg（包含 ffprobe）并能在命令行中调用；只导出 SRT 字幕不需要。
 
 **一定要本地显卡吗？** 用 Edge、DeepSeek 或自定义 OpenAI 兼容服务不需要；本地 GSV 声音克隆建议有 NVIDIA 显卡，并准备好模型文件。
 

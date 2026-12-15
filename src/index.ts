@@ -267,10 +267,11 @@ export function apply(ctx: any, config: any) {
           const fallback = defaultVoiceFor(cfg.provider) || 'edge-default';
           return { audioUrl: r.audioUrl, audioLen: r.audioLen, voiceUsed: args.voice || cfg.defaultVoice || fallback };
         }
-        const preset = voiceManager.get(args.voice);
+        const requested = args.voice?.trim() ?? '';
+        const preset = requested ? voiceManager.find(requested) : voiceManager.get();
         if (!preset) {
           const available = voiceManager.list().map((v) => v.name).join(', ');
-          throw new Error(`未找到音色 "${args.voice}"。可用音色: ${available || '（无）'}`);
+          throw new Error(`未找到音色 "${requested}"。可用音色: ${available || '（无）'}`);
         }
         const r = await tts.synthesize(args.text, preset, exec.signal);
         return { audioUrl: r.audioUrl, audioLen: r.audioLen, voiceUsed: preset.name };
@@ -792,6 +793,7 @@ export function apply(ctx: any, config: any) {
                 author: { type: 'string' },
                 license: { type: 'string' },
                 installed: { type: 'boolean' },
+                trusted: { type: 'boolean' },
               },
               additionalProperties: false,
             },
@@ -799,10 +801,10 @@ export function apply(ctx: any, config: any) {
         },
         additionalProperties: false,
       },
-      render(_args: unknown, value: { source: string; trusted: boolean; version: string; voices: Array<{ id: string; name: string; author?: string; license: string; installed: boolean }> }) {
-        const trust = value.source === 'bundled' && value.trusted ? '（官方可信，安装免确认）' : '（第三方来源，安装需确认）';
+      render(_args: unknown, value: { source: string; trusted: boolean; version: string; voices: Array<{ id: string; name: string; author?: string; license: string; installed: boolean; trusted: boolean }> }) {
+        const trust = value.source === 'bundled' ? '（随包清单；逐项标注是否免确认）' : '（含远端清单；新增或改动条目需确认）';
         const lines = value.voices.map((v) =>
-          `- **${v.name}** (\`${v.id}\`)${v.installed ? ' ✅ 已安装' : ''}\n  · 作者: ${v.author ?? '未知'} · license: ${v.license}`
+          `- **${v.name}** (\`${v.id}\`)${v.installed ? ' ✅ 已安装' : ''}${v.trusted ? ' · 随包免确认' : ' · 安装需确认'}\n  · 作者: ${v.author ?? '未知'} · license: ${v.license}`
         );
         return [
           { type: 'text', text: `音色市场（来源: ${value.source}${trust}，清单版本 ${value.version}）：\n${lines.join('\n')}` },
@@ -817,10 +819,10 @@ export function apply(ctx: any, config: any) {
   // ─── 工具 6: tts_voice_install ─── 安装市场音色（两阶段确认） ───
   const voiceInstallTool = defineTool({
     name: 'tts_voice_install',
-    description: '安装音色市场中的音色。第三方来源首次调用返回 needsConfirm，需要用户确认后带 confirm=true 再次调用。',
+    description: '安装音色市场中的音色。未标记为随包免确认的音色首次调用返回 needsConfirm，需要用户确认后带 confirm=true 再次调用。',
     parameters: {
       id: { type: 'string', description: '市场清单中的音色 id', required: true },
-      confirm: { type: 'boolean', description: '第二阶段确认标记（第三方来源必填 true）' },
+      confirm: { type: 'boolean', description: '第二阶段确认标记（需要确认的音色必填 true）' },
     },
     output: {
       schema: {
