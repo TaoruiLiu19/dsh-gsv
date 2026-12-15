@@ -22,6 +22,7 @@ interface Attempt {
   raw: string;
   fenced: string;
   overflow: boolean;
+  midLine: boolean;
   committed?: { id: string; text: string };
   emitted: boolean;
   settings: Config;
@@ -41,7 +42,7 @@ function openingClause(surface: string, raw: string): number {
       if (/\p{Script=Han}/u.test(hit[0])) han++;
     } else if (han >= 14 || letters >= 40) {
       const end = hit.index + 1;
-      return /[\[\]`|]|https?:\/\//iu.test(raw.slice(0, end)) ? 0 : end;
+      return /[\[\]`|*_~]|https?:\/\//iu.test(raw.slice(0, end)) ? 0 : end;
     }
   }
   return 0;
@@ -130,7 +131,7 @@ export class LiveSpeechQueue {
     }
     if (frame.type === 'start') {
       if (this.attempt) this.withdraw(this.attempt);
-      this.attempt = { id: frame.attemptId, raw: '', fenced: '', overflow: false,
+      this.attempt = { id: frame.attemptId, raw: '', fenced: '', overflow: false, midLine: false,
         emitted: false, controller: new AbortController(), settings: config };
       return;
     }
@@ -172,26 +173,37 @@ export class LiveSpeechQueue {
       attempt.overflow = true;
       return;
     }
+    let midLine = attempt.midLine;
     const emit = (text: string) => {
       if (!/[\p{L}\p{N}]/u.test(text)) return;
       attempt.emitted = true;
       this.add(`${attempt.id}:${this.sequence + 1}`, text, attempt);
     };
     for (;;) {
-      const token = attempt.fenced || /```|~~~/u.exec(attempt.raw)?.[0];
-      if (!token) break;
-      const marker = attempt.raw.indexOf(token);
-      if (marker < 0) break;
-      if (!attempt.fenced) emit(speechSurface(attempt.raw.slice(0, marker), false));
-      attempt.raw = attempt.raw.slice(marker + 3);
-      attempt.fenced = attempt.fenced ? '' : token;
+      const before = attempt.raw;
+      let cut: number;
+      if (attempt.fenced) {
+        const closing = new RegExp('^ {0,3}' + attempt.fenced[0] + '{' + attempt.fenced.length + ',}', 'mu').exec(before);
+        if (!closing) break;
+        cut = closing.index + closing[0].length;
+        attempt.fenced = '';
+      } else {
+        const opening = /^ {0,3}(`{3,}|~{3,})/mu.exec(before);
+        if (!opening) break;
+        cut = opening.index + opening[0].length;
+        emit(speechSurface(before.slice(0, opening.index), false, midLine));
+        attempt.fenced = opening[1];
+      }
+      attempt.raw = before.slice(cut);
+      midLine = cut > 0 ? before[cut - 1] !== '\n' : midLine;
     }
     if (attempt.fenced) {
       attempt.raw = final ? '' : attempt.raw.match(/(?:`{1,2}|~{1,2})$/)?.[0] ?? '';
+      attempt.midLine = midLine;
       return;
     }
     let consumed = 0;
-    const visible = speechSurface(attempt.raw, !final);
+    const visible = speechSurface(attempt.raw, !final, midLine);
     const provider = attempt.settings.provider;
     let pending = '';
     for (const segment of speechSentences(visible, !final)) {
@@ -215,6 +227,11 @@ export class LiveSpeechQueue {
         consumed += end;
       }
     }
-    attempt.raw = attempt.raw.slice(consumed);
+    if (consumed > 0) {
+      const before = attempt.raw;
+      attempt.raw = before.slice(consumed);
+      midLine = before[consumed - 1] !== '\n';
+    }
+    attempt.midLine = midLine;
   }
 }

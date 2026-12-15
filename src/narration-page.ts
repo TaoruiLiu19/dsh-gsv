@@ -277,6 +277,11 @@ fields.discardStudioEdits.addEventListener('click', () => {
   editorDirty = false;
   exitStudio();
 });
+window.addEventListener('beforeunload', event => {
+  if (!editorDirty) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
 if (window.parent !== window) {
   window.addEventListener('message', event => {
     if (event.source === window.parent && event.data?.type === 'dsh-gsv-request-close') requestStudioExit();

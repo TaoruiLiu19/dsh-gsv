@@ -10,36 +10,82 @@ export const SEGMENT_MAX_CHARS = 150;
 // Preserve every UTF-16 offset so the stream reader can slice the original
 // (possibly incomplete) Markdown at a sentence boundary without rereading it.
 const blank = (value: string) => ' '.repeat(value.length);
-const link = /\[([^\[\]\n]+)\]\([^\n)]*\)/gu;
+const link = /\[([^\]]+)\]\([^)]*\)/gu;
 const webAddress = /https?:\/\/[^\s，。！？；、）”》」』]+/giu;
-const inlineCode = /`[^`\n]*`/gu;
+const inlineCode = /`[^`]*`/gu;
 
-export function speechSurface(input: string, partial: boolean): string {
+function stripFencedCode(text: string): string {
+  const lines = text.split('\n');
+  let fence: string | undefined;
+  for (let i = 0; i < lines.length; i++) {
+    if (fence) {
+      const closing = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/.exec(lines[i]);
+      if (closing && closing[1][0] === fence[0] && closing[1].length >= fence.length) fence = undefined;
+      lines[i] = '';
+    } else {
+      const opening = /^ {0,3}(`{3,}|~{3,})/.exec(lines[i]);
+      if (opening) {
+        fence = opening[1];
+        lines[i] = '';
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+function blankTableLines(surface: string, midLine: boolean): string {
+  let head = '';
+  let body = surface;
+  if (midLine) {
+    const newline = surface.indexOf('\n');
+    if (newline < 0) return surface;
+    head = surface.slice(0, newline + 1);
+    body = surface.slice(newline + 1);
+  }
+  return head + body.replace(/^[ \t]*\|[^\n]*\|[ \t]*\r?$/gmu, blank);
+}
+
+function pendingMarkupStart(surface: string, midLine: boolean): number {
+  let pending = surface.length;
+  const tick = surface.indexOf('`');
+  if (tick >= 0) pending = Math.min(pending, tick);
+  const bracket = /\[[^\[\]]*(?:\](?:\([^)]*\)?)?)?$/u.exec(surface);
+  if (bracket) pending = Math.min(pending, bracket.index);
+  let lineStart = 0;
+  if (midLine) {
+    const newline = surface.indexOf('\n');
+    if (newline < 0) return pending;
+    lineStart = newline + 1;
+  }
+  const table = /^[ \t]*\|/mu.exec(surface.slice(lineStart));
+  if (table) pending = Math.min(pending, lineStart + table.index);
+  return pending;
+}
+
+export function speechSurface(input: string, partial: boolean, midLine = false): string {
   // If an unfinished URL follows a complete sentence, padding it with
   // spaces would let the segmenter consume only its prefix.
   if (partial) input = input.replace(/https?:\/\/[^\s，。！？；、）”》」』]*$/iu, '');
   let surface = input.replace(inlineCode, blank)
     .replace(link, (match, label) => ' ' + label + ' '.repeat(match.length - label.length - 1))
-    .replace(webAddress, blank)
-    .replace(/^[ \t]*\|[^\n]*\|[ \t]*$/gmu, blank);
+    .replace(webAddress, blank);
+  surface = blankTableLines(surface, midLine);
   if (partial) {
     // Do not expose the inside of an unfinished inline span, link or table
     // while the model streams a URL, code or punctuation one token at a time.
-    const line = surface.lastIndexOf('\n') + 1;
-    const pending = surface.slice(line).search(/`|\[[^\[\]\n]*(?:\](?:\([^)\n]*)?)?$|^[ \t]*\|/u);
-    if (pending >= 0) surface = surface.slice(0, line + pending);
+    const pending = pendingMarkupStart(surface, midLine);
+    if (pending < surface.length) surface = surface.slice(0, pending);
   }
   return surface;
 }
 
 export class TextCleaner {
   static clean(text: string): string {
-    return text
-      // Keep adjacent Chinese text when a link has no trailing whitespace.
-      .replace(link, '$1')
-      .replace(webAddress, '')
-      // 代码块 / 行内代码
-      .replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, '')
+    // Keep adjacent Chinese text when a link has no trailing whitespace.
+    let cleaned = text.replace(link, '$1').replace(webAddress, '');
+    // 围栏代码块只从行首开始，正文里的 ~~~ 装饰不当作代码块。
+    cleaned = stripFencedCode(cleaned);
+    return cleaned
       .replace(inlineCode, '')
       // markdown 结构标记：标题、引用、无序/有序列表
       .replace(/^#{1,6}\s+/gm, '')

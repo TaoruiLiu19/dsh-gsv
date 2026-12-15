@@ -481,6 +481,9 @@ async function desktopLinksAndExit() {
     check(record.parts[0].url === sound && record.audioUrl === sound, 'Wrong media URL');
     check([record.title, record.script, record.cast.url, record.cast.viewUrl, record.parts[0].text]
       .every(v => v === original), 'Non-link data was rewritten');
+    const cleanUnload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    check(!cleanUnload.defaultPrevented, 'Clean page should close without a prompt');
     const input = one('#script');
     input.value = '旁白｜保留这段文字。';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -488,9 +491,12 @@ async function desktopLinksAndExit() {
     check(one('#leaveStudio').open, 'Missing confirmation');
     one('#stayInStudio').click();
     check(!one('#leaveStudio').open && input.value.includes('保留'), 'Lost unsaved edits');
+    const dirtyUnload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    check(dirtyUnload.defaultPrevented, 'Browser navigation did not protect unsaved edits');
     window.report({ success: true });
   } catch (error) { window.report({ failure: error.message }); }
 }
-test('工作台仅转换媒体和导航地址，返回时保护未保存的文稿', { skip: !browser }, async t => {
+test('工作台仅转换媒体和导航地址，返回或离开浏览器页面时保护未保存的文稿', { skip: !browser }, async t => {
   assert.ok((await exerciseWorkbench(t, '/desktop', null, desktopLinksAndExit)).success);
 });

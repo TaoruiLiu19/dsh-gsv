@@ -5,6 +5,7 @@ import test from 'node:test';
 import { snapshotConfig } from '../lib/config.js';
 import { LiveSpeechQueue } from '../lib/live-speech.js';
 import { registerPlaybackRoutes } from '../lib/playback-routes.js';
+import { TextCleaner } from '../lib/text-cleaner.js';
 
 function sessionFixture(t, provider = 'edge', live = false) {
   const config = snapshotConfig({ provider, autoPlay: true, liveReply: true });
@@ -269,6 +270,50 @@ test('开头的千位分隔、链接文字与短逗号不提前触发，附带�
   link.add('。');
   link.finish();
   assert.equal(link.read().join('').replace(/\s/gu,''),'这个中文链接里有一段很长很长的说明，后面才是标题。');
+});
+
+test('实时朗读不拆开加粗标记，句后管道文本不被当成表格吞掉', () => {
+  const bold = liveText('edge');
+  const marked = '请记住**这个非常重要的注意事项，不要忘记**，好吗？';
+  for (const char of marked) bold.add(char);
+  bold.finish();
+  const spoken = TextCleaner.clean(bold.read().join(''));
+  assert.match(spoken, /请记住这个非常重要的注意事项，不要忘记，好吗？/u);
+  assert.equal(spoken.includes('*'), false);
+
+  const pipes = liveText('edge');
+  pipes.add('结论如下。 | 方案一 | 方案二 |\n');
+  pipes.finish();
+  const tail = TextCleaner.clean(pipes.read().join(''));
+  assert.match(tail, /结论如下/u);
+  assert.match(tail, /方案一/u);
+  assert.match(tail, /方案二/u);
+});
+
+test('实时朗读的跨行行内代码和链接不泄漏正文，行内 ~~~ 不会开启围栏', () => {
+  const code = liveText('edge');
+  code.add('运行 `npm install\n');
+  assert.deepEqual(code.read(), []);
+  code.add('npm test` 后再继续。');
+  code.finish();
+  assert.equal(code.read().join('').includes('npm'), false);
+  assert.match(code.read().join(''), /后再继续/u);
+
+  const link = liveText('edge');
+  link.add('详见[非常长的\n');
+  assert.deepEqual(link.read(), []);
+  link.add('链接文字](https://example.com/a)后结束。');
+  link.finish();
+  const linked = link.read().join('');
+  assert.equal(linked.includes('https://'), false);
+  assert.match(linked, /非常长的/u);
+  assert.match(linked, /链接文字/u);
+  assert.match(linked, /后结束/u);
+
+  const prose = liveText('edge');
+  prose.add('前文~~~不是围栏~~~后文。');
+  prose.finish();
+  assert.match(prose.read().join(''), /不是围栏/u);
 });
 
 test('启用打断时接到新回复就停播，关闭打断时先播完旧回复再继续', async t => {

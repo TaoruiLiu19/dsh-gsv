@@ -70,6 +70,16 @@ function makeManager({ config, fetchers, writeLog }) {
   });
 }
 
+async function listedRevision(manager, id) {
+  const entry = (await manager.list()).voices.find(voice => voice.id === id);
+  assert.ok(entry, '清单中缺少测试音色 ' + id);
+  return entry.revision;
+}
+
+async function installPinned(manager, id, confirm = false) {
+  return manager.install(id, confirm, await listedRevision(manager, id));
+}
+
 let tmpRoot;
 function freshInstallDir() {
   if (!tmpRoot) {
@@ -127,7 +137,7 @@ test('信任：远端清单（即使自报 trusted:true）阶段1 必返回 need
     },
     writeLog: [],
   });
-  const r = await mgr.install('test-voice', false);
+  const r = await installPinned(mgr, 'test-voice', false);
   assert.equal(r.ok, false);
   assert.equal(r.needsConfirm, true);
   assert.equal(binaryCalls, 0, '信任边界外不得下载任何字节');
@@ -146,7 +156,7 @@ test('信任：远端清单 confirm 后完成安装并写回 id/source', async (
     },
     writeLog,
   });
-  const r = await mgr.install('test-voice', true);
+  const r = await installPinned(mgr, 'test-voice', true);
   assert.equal(r.ok, true, r.message);
   assert.equal(r.voice.id, 'test-voice');
   assert.equal(r.voice.source, 'registry');
@@ -215,12 +225,67 @@ test('信任：随包清单中未显式 trusted 的音色仍需确认', async ()
     writeConfig: async patch => Object.assign(config, patch),
     fetchers: { fetchBinary: async url => { downloads++; return url === makePkg().prompt ? promptData : speakerData; } },
   });
-  const refused = await manager.install('test-voice', false);
+  const refused = await installPinned(manager, 'test-voice', false);
   assert.equal(refused.needsConfirm, true);
   assert.equal(downloads, 0);
   assert.deepEqual(config.voices, []);
-  const installed = await manager.install('test-voice', true);
+  const installed = await installPinned(manager, 'test-voice', true);
   assert.equal(installed.ok, true, installed.message);
+  assert.equal(downloads, 2);
+});
+
+test('安装必须绑定清单 revision，确认后换包或省略版本都拒绝', async () => {
+  const config = makeBaseConfig(freshInstallDir());
+  config.voiceRegistryUrl = 'https://example.com/registry.json';
+  const speaker2 = Buffer.from('updated-speaker-bytes');
+  const prompt2 = Buffer.from('updated-prompt-bytes');
+  let version = 1;
+  let downloads = 0;
+  const manifest = () => makeManifest([makePkg({
+    license: version === 1 ? 'CC-BY' : 'All rights reserved',
+    sha256: version === 1
+      ? { speaker: sha(speakerData), prompt: sha(promptData) }
+      : { speaker: sha(speaker2), prompt: sha(prompt2) },
+  })], { version: '1.0.' + version });
+  const manager = new VoiceRegistryManager({
+    getConfig: () => config,
+    writeConfig: async patch => Object.assign(config, patch),
+    fetchers: {
+      fetchText: async () => JSON.stringify(manifest()),
+      fetchBinary: async url => {
+        downloads++;
+        return url.endsWith('/s.wav')
+          ? (version === 1 ? speakerData : speaker2)
+          : (version === 1 ? promptData : prompt2);
+      },
+    },
+  });
+  const listed = (await manager.list()).voices.find(voice => voice.id === 'test-voice');
+  assert.equal(listed.license, 'CC-BY');
+  const first = await manager.install(listed.id, false, listed.revision);
+  assert.equal(first.needsConfirm, true);
+  assert.equal(downloads, 0);
+
+  const omitted = await manager.install(listed.id, true);
+  assert.equal(omitted.ok, false);
+  assert.match(omitted.message, /revision|版本凭据/u);
+  assert.equal(downloads, 0);
+  assert.deepEqual(config.voices, []);
+
+  version = 2;
+  const changed = await manager.install(listed.id, true, listed.revision);
+  assert.equal(changed.ok, false);
+  assert.match(changed.message, /变化|刷新/u);
+  assert.equal(downloads, 0);
+  assert.deepEqual(config.voices, []);
+
+  const fresh = (await manager.list()).voices.find(voice => voice.id === 'test-voice');
+  assert.equal(fresh.license, 'All rights reserved');
+  assert.notEqual(fresh.revision, listed.revision);
+  const installed = await manager.install(fresh.id, true, fresh.revision);
+  assert.equal(installed.ok, true, installed.message);
+  assert.deepEqual(readFileSync(installed.voice.speakerAudioPath), speaker2);
+  assert.deepEqual(readFileSync(installed.voice.promptAudioPath), prompt2);
   assert.equal(downloads, 2);
 });
 
@@ -253,7 +318,7 @@ test('安装失败：sha256 不匹配 → 不写配置', async () => {
     },
     writeLog,
   });
-  const r = await mgr.install('test-voice', true);
+  const r = await installPinned(mgr, 'test-voice', true);
   assert.equal(r.ok, false);
   assert.match(r.message, /sha256/);
   assert.equal(writeLog.length, 0);
@@ -273,7 +338,7 @@ test('安装失败：文件超硬上限 → 拒绝', async () => {
     },
     writeLog,
   });
-  const r = await mgr.install('test-voice', true);
+  const r = await installPinned(mgr, 'test-voice', true);
   assert.equal(r.ok, false);
   assert.match(r.message, /超限|上限/);
   assert.equal(writeLog.length, 0);
@@ -291,7 +356,7 @@ test('安装失败：后缀不在白名单 → 不下载', async () => {
     },
     writeLog: [],
   });
-  const r = await mgr.install('test-voice', true);
+  const r = await installPinned(mgr, 'test-voice', true);
   assert.equal(r.ok, false);
   assert.match(r.message, /后缀/);
   assert.equal(binaryCalls, 0);
@@ -317,7 +382,8 @@ test('无 Content-Length 的超大清单和音频在读到上限时取消下载'
     },
   });
   await assert.rejects(manager.list(), /清单超限/);
-  assert.match((await manager.install('test-voice', true)).message, /speaker 文件超限/);
+  const revision = await listedRevision(manager, 'test-voice');
+  assert.match((await manager.install('test-voice', true, revision)).message, /speaker 文件超限/);
   for (const fixture of [manifest, audio]) assert.equal(fixture.state.cancelled, true);
   assert.ok(manifest.state.pulled < 2 * MAX_MANIFEST_BYTES);
   assert.ok(audio.state.pulled < 2 * MAX_FILE_BYTES);
@@ -337,10 +403,11 @@ test('替换音色时设置保存失败，旧音色文件和引用仍可用', as
     fetch: async url => url === config.voiceRegistryUrl ? Response.json(makeManifest([makePkg()]))
       : new Response(url.endsWith('s.wav') ? speakerData : promptData),
   });
-  const first = await manager.install('test-voice', true);
+  const revision = await listedRevision(manager, 'test-voice');
+  const first = await manager.install('test-voice', true, revision);
   assert.equal(first.ok, true, first.message);
   refuseWrite = true;
-  assert.match((await manager.install('test-voice', true)).message, /settings write failed/);
+  assert.match((await manager.install('test-voice', true, revision)).message, /settings write failed/);
   assert.deepEqual(config.voices, [first.voice]);
   assert.deepEqual(readFileSync(first.voice.speakerAudioPath), speakerData);
   assert.deepEqual(readFileSync(first.voice.promptAudioPath), promptData);
@@ -583,6 +650,10 @@ test('市场原音不依赖语音引擎。只用清单地址，绑定音频与�
   const form = { id, revision, speaker: 'https://other.example.com/unlisted.mp3', confirm: true };
   assert.equal((await post('sample', { id })).status, 400);
   assert.match((await (await post('sample', { id, revision, confirm: 'true' })).json()).message, /确认/);
+  const missingRevision = await (await post('install', { id, confirm: true })).json();
+  assert.equal(missingRevision.ok, false);
+  assert.match(missingRevision.message, /revision|版本凭据/u);
+  assert.equal((await post('install', { id, confirm: true, revision: 'stale' })).status, 400);
   pkg.license = 'new';
   assert.match((await (await post('sample', form)).json()).message, /变化/);
   assert.match((await (await post('install', form)).json()).message, /变化/);
@@ -617,6 +688,55 @@ test('市场原音不依赖语音引擎。只用清单地址，绑定音频与�
   const removal = await (await post('remove', { id })).json();
   assert.equal(removal.ok, true);
   assert.deepEqual(removal.voices, []);
+});
+
+test('市场更新录音后，原音试听忽略旧安装文件并下载新版；损坏的试听缓存会重新获取', async t => {
+  const { VoiceRegistryManager } = await registryFixture(false, makeManifest([]));
+  const config = { ...makeBaseConfig(freshInstallDir()), voiceRegistryUrl: 'https://example.com/registry.json' };
+  const audio = new AudioStore(undefined, 'preview-update', freshInstallDir());
+  t.after(() => audio.dispose());
+  const speaker2 = Buffer.from('new-market-speaker-bytes');
+  const prompt2 = Buffer.from('new-market-prompt-bytes');
+  let version = 1;
+  let downloads = 0;
+  const manager = new VoiceRegistryManager({
+    audio,
+    getConfig: () => config,
+    writeConfig: async patch => Object.assign(config, patch),
+    fetchers: {
+      fetchText: async () => JSON.stringify(makeManifest([makePkg({
+        sha256: version === 1
+          ? { speaker: sha(speakerData), prompt: sha(promptData) }
+          : { speaker: sha(speaker2), prompt: sha(prompt2) },
+      })], { version: '1.0.' + version })),
+      fetchBinary: async url => {
+        downloads++;
+        return url.endsWith('/s.wav')
+          ? (version === 1 ? speakerData : speaker2)
+          : (version === 1 ? promptData : prompt2);
+      },
+    },
+  });
+  const first = (await manager.list()).voices[0];
+  const installed = await manager.install(first.id, true, first.revision);
+  assert.equal(installed.ok, true, installed.message);
+  assert.equal(downloads, 2);
+  const oldSpeakerPath = installed.voice.speakerAudioPath;
+
+  version = 2;
+  const updated = (await manager.list()).voices[0];
+  assert.notEqual(updated.revision, first.revision);
+  const sampled = await manager.sample(updated.id, updated.revision, true, new AbortController().signal);
+  const filename = new URL(sampled.audioUrl, 'http://127.0.0.1').searchParams.get('file');
+  assert.deepEqual(readFileSync(join(audio.directory, filename)), speaker2);
+  assert.equal(downloads, 3, '只应重新下载更新后的参考录音');
+  assert.deepEqual(readFileSync(oldSpeakerPath), speakerData, '旧安装版本应保持不变');
+
+  writeFileSync(join(audio.directory, filename), promptData);
+  const repaired = await manager.sample(updated.id, updated.revision, true, new AbortController().signal);
+  assert.equal(repaired.audioUrl, sampled.audioUrl);
+  assert.equal(downloads, 4);
+  assert.deepEqual(readFileSync(join(audio.directory, filename)), speaker2);
 });
 
 test('随包可信原音支持离线试听，缓存被替换则阻止安装，拒绝覆盖自建同名预设', async t => {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { Readable, Transform } from 'node:stream';
-import { copyFile } from 'node:fs/promises';
+import { copyFile, readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { AudioStore } from './audio-store.js';
 import { pipeline } from 'node:stream/promises';
@@ -131,6 +131,10 @@ function transportFailure(error: unknown): boolean {
 
 function sampleName(pkg: VoiceRegistryPkg): string {
   return 'market_' + pkg.sha256.speaker + extension(pkg.speaker);
+}
+
+async function fileDigest(path: string): Promise<string> {
+  return createHash('sha256').update(await readFile(path)).digest('hex');
 }
 
 function bounded(label: string, limit: number, hash?: ReturnType<typeof createHash>): Transform {
@@ -380,7 +384,11 @@ export class VoiceRegistryManager {
       if (!trusted && !confirmed) throw new Error('请先核对来源与许可并确认试听');
       signal.throwIfAborted();
       const name = sampleName(pkg);
-      if (audio.has(name)) return { audioUrl: audio.urlFor(name) };
+      if (audio.has(name)) {
+        const cached = join(audio.directory, name);
+        if (await fileDigest(cached).catch(() => '') === pkg.sha256.speaker) return { audioUrl: audio.urlFor(name) };
+        rmSync(cached, { force: true });
+      }
       const pending = audio.temporaryPath(name);
       try {
         await this.downloadPart(pkg, 'speaker', bundledIds.has(id), pending, signal);
@@ -408,8 +416,8 @@ export class VoiceRegistryManager {
     if (!pkg) return { ok: false, message: `清单中不存在音色 "${id}"` };
 
     const needsConfirm = !trustedIds.has(id);
-    if (expected !== undefined && expected !== revision(pkg, !needsConfirm)) {
-      return { ok: false, message: '音色信息已变化，请刷新市场后重新确认' };
+    if (expected === undefined ? needsConfirm : expected !== revision(pkg, !needsConfirm)) {
+      return { ok: false, message: '音色版本凭据缺失或已变化，请刷新市场后携带 revision 重新确认' };
     }
     if (needsConfirm && !confirm) {
       return { ok: false, needsConfirm: true, pkg, message: `该音色未标记为随包可信（或来自远端清单），需要确认后安装` };
@@ -498,7 +506,7 @@ export class VoiceRegistryManager {
     // The recording approved for preview may still be available. Verify the bytes
     // again when installing and always write an independent, durable file.
     const cached = part === 'speaker' && audio?.has(sampleName(pkg)) ? join(audio.directory, sampleName(pkg)) : null;
-    const installed = part === 'speaker' && signal ? this.installedSpeaker(pkg) : null;
+    const installed = part === 'speaker' && signal ? await this.installedSpeaker(pkg) : null;
     const local = cached ?? (bundled ? resolveBundledFile(url) : null) ?? installed;
     const injected = this.opts.fetchers?.fetchBinary;
     const alternatives = alternateSources(url, bundled);
@@ -541,7 +549,7 @@ export class VoiceRegistryManager {
   /** After a restart, an installed preset can still play its original recording
    * offline. Only consider files laid out by this installer and verify the digest
    * before publishing, even if the preset was edited in the meantime. */
-  private installedSpeaker(pkg: VoiceRegistryPkg): string | null {
+  private async installedSpeaker(pkg: VoiceRegistryPkg): Promise<string | null> {
     const cfg = this.opts.getConfig();
     const preset = cfg.voices.find(v => v.source === 'registry' && v.id === pkg.id);
     if (!preset?.speakerAudioPath || !cfg.installDir) return null;
@@ -549,7 +557,10 @@ export class VoiceRegistryManager {
     const rev = basename(resolve(path, '..'));
     if (!/^revision-[a-zA-Z0-9_-]+$/.test(rev)
       || path !== join(this.voiceDir(pkg.id), rev, 'speaker' + extension(pkg.speaker))) return null;
-    try { return lstatSync(path).isFile() ? path : null; } catch { return null; }
+    try {
+      if (!lstatSync(path).isFile()) return null;
+      return await fileDigest(path) === pkg.sha256.speaker ? path : null;
+    } catch { return null; }
   }
 
   /** 安装/删除目录：resolve 后必须仍位于 <installDir>/voices/ 之下。 */

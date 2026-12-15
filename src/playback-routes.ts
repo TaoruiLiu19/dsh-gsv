@@ -487,7 +487,9 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   route('/registry/install', ['POST'], async request => {
     const { id, confirm, revision } = await readJson(request);
     if (typeof id !== 'string' || !id) throw new HttpError(400, '缺少 id');
-    if (revision !== undefined && typeof revision !== 'string') throw new HttpError(400, '无效的清单版本');
+    if (revision !== undefined && (typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision))) {
+      throw new HttpError(400, '无效的清单版本');
+    }
     return json(await registry.install(id, confirm === true, revision));
   });
   route('/registry/remove', ['POST'], async request => {
