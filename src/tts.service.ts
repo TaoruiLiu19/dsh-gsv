@@ -8,7 +8,7 @@ import { float32ToInt16, wavHeader } from './wav-stream.js';
 import { decodeEdgeNarration, edgeNarrationCuts } from './edge-narration-audio.js';
 import { requireNarrationPreset } from './narration-delivery.js';
 import { hasNarrationSignal, masterNarrationPcm, MAX_NARRATION_PCM_BYTES, shortenGsvPauses } from './narration-pcm.js';
-import { GsvProvider } from './providers/gsv.js';
+import { GsvProvider, gsvReading } from './providers/gsv.js';
 import { EdgeProvider } from './providers/edge.js';
 import { buildWav16, DeepseekProvider, parseWav } from './providers/deepseek.js';
 import { CustomSpeechProvider } from './providers/custom.js';
@@ -186,11 +186,9 @@ export class TTSService {
     if (kind && kind !== snapshot.provider) config.defaultVoice = config.voiceByProvider?.[kind] ?? '';
     const cleaned = this.prepareText(text, config, limit);
     if (config.provider === 'gsv') {
-      const voiceName = typeof voice === 'string' ? voice : config.defaultVoice;
       const preset = typeof voice === 'object' ? voice
-        : config.voices?.find(entry => entry.name === voiceName)
-          ?? config.voices?.find(entry => entry.name === config.defaultVoice)
-          ?? config.voices?.[0];
+        : typeof voice === 'string' && voice.trim() ? requireNarrationPreset(config, voice, '语音合成')
+        : config.voices?.find(entry => entry.name === config.defaultVoice) ?? config.voices?.[0];
       if (!preset) throw new Error('未指定音色预设');
       return { config, text: cleaned, voice: { ...preset } };
     }
@@ -223,8 +221,7 @@ export class TTSService {
 
   async synthesizeNarrationPart(text: string, voice: string, config: Config, signal: AbortSignal,
     { reuse, masterAudio, opening }: NarrationClipOptions = {}) {
-    // Resolve before prepareJob can apply the ordinary speech fallback or
-    // derive a cache key for another speaker.
+    // Validate the assigned role even if it is empty, before looking up cached audio.
     const selected = config.provider === 'gsv' ? requireNarrationPreset(config, voice) : voice;
     const job = { ...this.prepareJob(text, selected, undefined, MAX_TEXT_LENGTH, config), strictVoice: true,
       masterNarration: masterAudio, openingNarration: opening };
@@ -465,8 +462,9 @@ export class TTSService {
       try { const stat = statSync(path); return [path, stat.size, stat.mtimeMs]; } catch { return path; }
     };
     const provider = c.provider === 'gsv'
-      // Invalidate earlier narration masters without discarding cloud or regular speech caches.
-      ? [job.masterNarration ? 'pause-3' : 'onset-2', c.apiUrl, c.gsvSpeed, fingerprint(c.gsvModelManifest), typeof job.voice === 'object'
+      // Avoid reusing unverified clips from before the short-output guard.
+      ? [job.masterNarration ? 'pause-4' : 'onset-3', gsvReading(text, c.lexicon),
+        c.apiUrl, c.gsvSpeed, fingerprint(c.gsvModelManifest), typeof job.voice === 'object'
         ? [fingerprint(job.voice.speakerAudioPath), fingerprint(job.voice.promptAudioPath),
           Object.keys(job.voice.speakerMix ?? {}).map(fingerprint)] : []]
       : c.provider === 'custom'

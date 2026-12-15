@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { Readable, Transform } from 'node:stream';
+import { copyFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import type { Config, VoicePreset, VoiceRegistry, VoiceRegistryPkg } from './types.js';
@@ -125,7 +126,7 @@ async function manifestText(source: Readable): Promise<string> {
 
 /**
  * 网络层重试：仅当 fetch 抛异常（连接/TLS/超时等抖动）时重试，最多 attempts 次；
- * HTTP 非 2xx 直接返回 Response（由调用方判定，404 等确定性错误不浪费重试）。
+ * 仅对临时网关错误和连接异常重试，404 等确定性错误直接返回。
  */
 export async function fetchRetry(
   fetchImpl: (url: string) => Promise<Response>,
@@ -135,7 +136,10 @@ export async function fetchRetry(
   let last: unknown;
   for (let i = 1; i <= attempts; i++) {
     try {
-      return await fetchImpl(url);
+      const response = await fetchImpl(url);
+      if (i === attempts || ![502, 503, 504].includes(response.status)) return response;
+      await response.body?.cancel().catch(() => {});
+      await sleep(1000 * i);
     } catch (e) {
       last = e;
       if (i < attempts) await sleep(1000 * i);
@@ -246,7 +250,7 @@ export class VoiceRegistryManager {
    * - 有 voiceRegistryUrl 时，额外拉取远端清单并合并：包内音色优先（保留 trusted），远端只补充新 id
    * - 无 voiceRegistryUrl 时，仅用包内清单
    */
-  private async resolveRegistry(registryUrl?: string): Promise<{
+  private async resolveRegistry(registryUrl?: string, installing?: string): Promise<{
     source: RegistrySource;
     trusted: boolean;
     manifest: VoiceRegistry;
@@ -262,7 +266,8 @@ export class VoiceRegistryManager {
     const trustedIds = new Set(bundledManifest.voices.filter((v) => v.trusted === true).map((v) => v.id));
 
     const url = (registryUrl ?? this.opts.getConfig().voiceRegistryUrl ?? '').trim();
-    if (!url) {
+    // Bundled entries always take precedence. Installing one must not depend on a second manifest fetch.
+    if (!url || (installing && bundledIds.has(installing))) {
       return {
         source: 'bundled', trusted: bundledManifest.trusted === true, manifest: bundledManifest, bundledIds, trustedIds,
       };
@@ -311,7 +316,7 @@ export class VoiceRegistryManager {
   }
 
   private async installVoice(id: string, confirm: boolean): Promise<RegistryInstallResult> {
-    const { manifest, bundledIds, trustedIds } = await this.resolveRegistry();
+    const { manifest, bundledIds, trustedIds } = await this.resolveRegistry(undefined, id);
     const pkg = manifest.voices.find((v) => v.id === id);
     if (!pkg) return { ok: false, message: `清单中不存在音色 "${id}"` };
 
@@ -386,15 +391,40 @@ export class VoiceRegistryManager {
     const files = { speaker: filename('speaker'), prompt: filename('prompt') };
     for (const part of ['speaker', 'prompt'] as const) {
       const url = pkg[part];
+      // When both roles use the same verified recording, keep two independent
+      // files but do not risk a second network transfer of the same bytes.
+      if (part === 'prompt' && url === pkg.speaker && pkg.sha256.prompt === pkg.sha256.speaker) {
+        await copyFile(join(staging, files.speaker), join(staging, files.prompt));
+        continue;
+      }
       const local = bundled ? resolveBundledFile(url) : null;
       const injected = this.opts.fetchers?.fetchBinary;
-      const source = local ? createReadStream(local)
-        : injected ? Readable.from([await injected(url)])
-        : await this.remoteStream(url, part + ' 文件', MAX_FILE_BYTES, 60000);
-      const hash = createHash('sha256');
-      await pipeline(source, bounded(part + ' 文件', MAX_FILE_BYTES, hash),
-        createWriteStream(join(staging, files[part]), { flags: 'wx' }));
-      const actual = hash.digest('hex');
+      const target = join(staging, files[part]);
+      // A connection can time out after headers. Restart the partial download
+      // once with a new hash. Never retry size, digest or filesystem failures.
+      const download = async (retry: boolean) => {
+        const hash = createHash('sha256');
+        const source = local ? createReadStream(local)
+          : injected ? Readable.from([await injected(url)])
+          : await this.remoteStream(url, part + ' 文件', MAX_FILE_BYTES, 60000);
+        try {
+          await pipeline(source, bounded(part + ' 文件', MAX_FILE_BYTES, hash),
+            createWriteStream(target, { flags: 'wx' }));
+        } catch (error) {
+          const cause = (error as Error)?.cause as NodeJS.ErrnoException | undefined;
+          const code = cause?.code ?? (error as NodeJS.ErrnoException)?.code ?? '';
+          if (local || injected || retry || !((error as Error)?.name === 'TimeoutError'
+            || ['ECONNRESET', 'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_BODY_TIMEOUT'].includes(code))) throw error;
+          return null;
+        }
+        return hash.digest('hex');
+      };
+      let actual = await download(false);
+      if (actual === null) {
+        rmSync(target, { force: true });
+        actual = await download(true);
+        if (!actual) throw new Error(part + ' 文件下载中断');
+      }
       const expected = pkg.sha256[part];
       if (actual !== expected) {
         throw new Error(part + ' sha256 校验失败（期望 ' + expected.slice(0, 12) + '…，实际 ' + actual.slice(0, 12) + '…）');

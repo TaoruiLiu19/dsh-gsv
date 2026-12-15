@@ -14,7 +14,7 @@ import { EngineManager, enginePaths } from './engine-manager.js';
 import { engineDiagnostics, explainFailure } from './engine-diagnostics.js';
 import { VoiceRegistryManager } from './voice-registry.js';
 import { resolveProvider } from './migration.js';
-import { DEFAULT_CUSTOM_NARRATION_CONCURRENCY, SCHEMA_VERSION, snapshotConfig, storedProvider } from './config.js';
+import { alignMarketVoice, DEFAULT_CUSTOM_NARRATION_CONCURRENCY, readConfigValue, SCHEMA_VERSION, snapshotConfig, storedProvider } from './config.js';
 import { DeepseekProvider } from './providers/deepseek.js';
 import { CustomSpeechProvider } from './providers/custom.js';
 import { SpeechStats, usageLedgerPath } from './speech-stats.js';
@@ -204,10 +204,13 @@ export function apply(ctx: any, config: any) {
       const provider = migrate ? resolveProvider(raw, cfg.voices) : cfg.provider;
       const invalid = descriptor.capabilities.voiceSource !== 'presets' && Boolean(cfg.defaultVoice)
         && !isValidVoiceId(provider, cfg.defaultVoice);
-      if (!migrate && !invalid) return;
+      const saved = readConfigValue<PluginConfig['voices']>(config?.voices, []);
+      const repair = Array.isArray(saved) && saved.some(voice => alignMarketVoice(voice) !== voice);
+      if (!migrate && !invalid && !repair) return;
       try {
-        const patch = selectVoice(cfg, provider, invalid ? defaultVoiceFor(provider) : undefined);
-        await ctx.settings.update(entryId, { ...patch, ...(migrate ? { schemaVersion: SCHEMA_VERSION } : {}) });
+        const patch = migrate || invalid ? selectVoice(cfg, provider, invalid ? defaultVoiceFor(provider) : undefined) : {};
+        await ctx.settings.update(entryId, { ...patch, ...(migrate ? { schemaVersion: SCHEMA_VERSION } : {}),
+          ...(repair ? { voices: saved.map(alignMarketVoice) } : {}) });
       } catch {
         // 只读部署或设置服务未就绪：运行时仍由对应 Provider 回退
       }

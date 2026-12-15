@@ -303,6 +303,80 @@ class LiteInference:
         finally:
             self.lock.release()
 
+    @staticmethod
+    def mandarin_clauses(text):
+        # Preserve punctuation and join fragments too short for stable decoding.
+        parts, pending = [], ""
+        for phrase in re.split(r"(?<=[，。！？：；、…])(?=[^”’。！？…])|(?<=[”’])", text):
+            pending += phrase
+            if len(re.findall(r"[\u3400-\u9fff]", pending)) >= 5:
+                parts.append(pending)
+                pending = ""
+        if not parts:
+            return [text]
+        parts[-1] += pending
+        return parts
+
+    def checked_clauses(self, clauses, stopped, **options):
+        # Lite can emit only its trailing pause for a middle clause. Validate
+        # before sending anything from that clause and keep earlier speech.
+        elapsed = 0.0
+        def release(held, offset):
+            nonlocal elapsed
+            for chunk in held:
+                elapsed += len(chunk.audio_data) / chunk.samplerate
+                chunk.audio_len_s = elapsed
+                if options["return_subtitles"]:
+                    chunk.subtitles = [dict(cue, start_s=cue["start_s"] + offset,
+                        end_s=None if cue["end_s"] is None else cue["end_s"] + offset)
+                        for cue in chunk.subtitles]
+                yield chunk
+
+        for clause in clauses:
+            if stopped.is_set():
+                return
+            count = len(re.findall(r"[\u3400-\u9fff]", clause))
+            minimum = min(3.5, count / (9 * max(0.5, options["speed"])))
+            # A stalled decoder can return many seconds of breathing after
+            # only a word or two. Bound buffering to one short clause.
+            maximum = min(24, 1.2 + count * 0.85 / max(0.5, options["speed"])) if count <= 24 else None
+            offset = elapsed
+            for retry in (False, True):
+                args = {**options, "text": clause, "is_cut_text": False}
+                if retry:
+                    args.update(minimum_tokens=24, stream_mode="sentence", boost_first_chunk=False,
+                                temperature=1.0, top_k=8)
+                infer = self.engine.infer_short_clause if retry else self.engine.infer_stream
+                held = []
+                duration = 0.0
+                ready = False
+                with closing(infer(**args)) as clips:
+                    for clip in clips:
+                        if stopped.is_set():
+                            return
+                        samples = clip.audio_data
+                        if not len(samples) or not samples.any():
+                            continue
+                        duration += len(samples) / clip.samplerate
+                        if maximum and duration > maximum:
+                            break
+                        held.append(clip)
+                        if maximum:
+                            continue
+                        # Exclude Lite's fixed end pause from the speech budget.
+                        if not ready and duration < minimum + 0.4:
+                            continue
+                        ready = True
+                        yield from release(held, offset)
+                        held.clear()
+                if maximum and minimum + 0.4 <= duration <= maximum:
+                    ready = True
+                    yield from release(held, offset)
+                if ready:
+                    break
+            else:
+                raise ValueError("GSV 中文分句音频时长异常，重试后仍可能漏读。请检查提示音或调整断句。")
+
     async def stream(self, request, prompt_text):
         loop = asyncio.get_running_loop()
         stopped = threading.Event()
@@ -342,6 +416,15 @@ class LiteInference:
                     **({} if request.noise_scale is None else {"noise_scale": request.noise_scale}),
                     **({"cut_minlen": len(request.text) * 2 + 16} if tagged else {}),
                 )
+                clauses = []
+                # Use natural Mandarin clause boundaries and reduce random skips
+                # on slow or expressive references. Leave multilingual inputs alone.
+                if (re.fullmatch(r"[\u3400-\u9fff，。！？：；、…“”‘’\s]+", request.text)
+                        and len(re.findall(r"[\u3400-\u9fff]", request.text)) >= 12):
+                    options.update(top_k=5, temperature=0.8)
+                    if not tagged:
+                        options.update(text_language="zh", cut_minlen=5)
+                        clauses = self.mandarin_clauses(request.text)
                 # Very short speech tags can yield only a pause in token mode.
                 # On an empty attempt, retry the same words with whole-sentence decoding.
                 fallback = {**options, "stream_mode": "sentence", "boost_first_chunk": False}
@@ -355,6 +438,13 @@ class LiteInference:
                         key: options[key] for key in ("spk_audio_path", "prompt_audio_path", "prompt_audio_text",
                                                       "speed", "return_subtitles", "noise_scale") if key in options
                     }
+                if re.fullmatch(r"[\u3400-\u9fff][。！？!?]?", short_tag):
+                    # A lone Han character lacks language context. Prefer Mandarin
+                    # sentence decoding before falling back to the default stream.
+                    attempts.insert(0, (self.engine.infer_short_clause, {
+                        **whole_clause, "text": short_tag, "text_language": "zh", "whole_audio": True,
+                        "minimum_tokens": 20, "top_k": 8, "temperature": 1.0,
+                    }))
                 if short_chinese:
                     spoken = short_chinese[1] + "。"
                     fallback["text"] = f"<zh>{spoken}</zh>" if tagged else spoken
@@ -387,6 +477,8 @@ class LiteInference:
                         (self.engine.infer_short_clause, sentence),
                         (self.engine.infer_short_clause, {**sentence, "minimum_tokens": 28, "temperature": 1.1}),
                     ])
+                if len(clauses) > 1:
+                    attempts = [(self.checked_clauses, dict(options, clauses=clauses, stopped=stopped))]
                 for infer, attempt in attempts:
                     started = False
                     leading = []

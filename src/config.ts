@@ -9,6 +9,17 @@ export const DEFAULT_DEEPSEEK_KEY_REF = 'DEEPSEEK_API_KEY';
 export const DEFAULT_CUSTOM_NARRATION_CONCURRENCY = 2;
 export const SCHEMA_VERSION = 1;
 
+// Market 1.0.5 duplicated the opening line and included a literal backslash-n.
+// Never replace a custom transcript, even if its voice has the same name.
+const legacyPrompt = "我们都是小怪兽，有一天会被正义的奥特曼杀死。我们都是小怪兽，有一天会被正义的奥特曼杀死。\\n今天能不能出去玩，知道了，我该睡觉了。晚安，过会儿我就要回家了，可以再陪我玩一会儿吗？能带我出去玩吗？迪士尼就好";
+const correctedPrompt = '我们都是小怪兽，有一天会被正义的奥特曼杀死。今天，能不能出去玩？知道了，我该睡觉了。晚安。过会儿我就要回家了，可以再陪我玩一会儿吗？能带我出去玩吗？迪士尼就好。';
+
+export function alignMarketVoice(voice: VoicePreset): VoicePreset {
+  if (voice?.source !== 'registry' || voice.id !== 'voice-5cadda94') return voice;
+  if (voice.promptText !== legacyPrompt && voice.promptText !== legacyPrompt.replace('\\n', '\n')) return voice;
+  return { ...voice, promptText: correctedPrompt };
+}
+
 /**
  * DSH 0.2+ 的 `Schema.volatile()` 字段在插件 `apply(config)` 中不是普通值，
  * 而是可读引用 `{ get(): T }`：设置面板保存后宿主就地更新引用，插件无需重载即可读到新值。
@@ -66,7 +77,7 @@ export function resolveEngineMode(source: Record<string, unknown>): 'always' | '
 export function snapshotConfig(raw: unknown): Config {
   const source = (raw ?? {}) as Record<string, unknown>;
   const voices = readConfigValue<VoicePreset[]>(source.voices, []);
-  const list = Array.isArray(voices) ? voices : [];
+  const list = Array.isArray(voices) ? voices.map(alignMarketVoice) : [];
   const timeout = readConfigValue(source.timeout, 30000);
   const budget = readConfigValue<number | null>(source.deepseekAutoCharsPerDay, null);
   const customFormat = readConfigValue<string>(source.customFormat, 'pcm');

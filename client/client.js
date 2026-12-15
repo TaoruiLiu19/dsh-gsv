@@ -43,33 +43,54 @@ window.__ModuleLoader__.load({
 		// Keep the panel below the desktop caption so its close button never
 		// overlaps the window controls; the frame exposes its top clearance as
 		// --dsh-frame-overlay-top.
-		const studioStyle = "._gs_studio_overlay{position:fixed;top:var(--dsh-frame-overlay-top,0px);right:0;bottom:0;left:0;z-index:1000;display:flex;flex-direction:column;min-height:0;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111);font-family:inherit}._gs_studio_bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));background:var(--dsw-alias-bg-base,#fff)}._gs_studio_bar strong{font-size:13px;font-weight:600}._gs_studio_bar button{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.15));background:transparent;color:inherit;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer}._gs_studio_bar button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05))}._gs_studio_frame{flex:1;width:100%;min-height:0;border:0;background:#fff}body[data-ds-dark-theme] ._gs_studio_frame{background:#171c1d}";
+		const studioStyle = "dialog._gs_studio_overlay{position:fixed;box-sizing:border-box;pointer-events:auto;border:0;margin:0;padding:0;width:100%;height:calc(100% - var(--dsh-frame-overlay-top,0px));max-width:none;max-height:none;top:var(--dsh-frame-overlay-top,0px);right:0;bottom:0;left:0;z-index:1000;display:flex;flex-direction:column;min-height:0;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111);font-family:inherit}._gs_studio_bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));background:var(--dsw-alias-bg-base,#fff)}._gs_studio_bar strong{font-size:13px;font-weight:600}._gs_studio_bar button{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.15));background:transparent;color:inherit;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer}._gs_studio_bar button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05))}._gs_studio_frame{flex:1;width:100%;min-height:0;border:0;background:#fff}body[data-ds-dark-theme] ._gs_studio_frame{background:#171c1d}";
 		function StudioOverlay() {
 			const open = useStudioOpen();
 			const frame = react.useRef(null);
+			const dialog = react.useRef(null);
+			const requestClose = () => {
+				const child = frame.current?.contentWindow;
+				if (!child || !frame.current.dataset.ready) { setStudio(false); return; }
+				child.postMessage({ type: "dsh-gsv-request-close" }, "*");
+			};
 			react.useEffect(() => {
 				studioSlot = true;
 				return () => { studioSlot = false; };
 			}, []);
 			react.useEffect(() => {
-				if (!open) return undefined;
-				const onKey = (event) => { if (event.key === "Escape") setStudio(false); };
-				const onMessage = (event) => {
-					if (event.source === frame.current?.contentWindow && event.data?.type === "dsh-gsv-close-studio") setStudio(false);
+				const panel = dialog.current;
+				if (!open || !panel) return undefined;
+				// The settings portal sits above shell.overlay on Desktop. Use the
+				// document top layer so the frame can receive actual pointer input.
+				if (!panel.open) panel.showModal();
+				const cancel = event => { event.preventDefault(); requestClose(); };
+				panel.addEventListener("cancel", cancel);
+				const onKey = (event) => {
+					if (event.key !== "Escape" || event.isComposing || event.repeat || event.defaultPrevented) return;
+					event.preventDefault();
+					event.stopPropagation();
+					requestClose();
 				};
-				window.addEventListener("keydown", onKey);
+				const onMessage = (event) => {
+					if (!frame.current || event.source !== frame.current.contentWindow) return;
+					if (event.data?.type === "dsh-gsv-studio-ready") frame.current.dataset.ready = "1";
+					if (event.data?.type === "dsh-gsv-close-studio") setStudio(false);
+				};
+				window.addEventListener("keydown", onKey, true);
 				window.addEventListener("message", onMessage);
 				return () => {
-					window.removeEventListener("keydown", onKey);
+					panel.removeEventListener("cancel", cancel);
+					panel.close();
+					window.removeEventListener("keydown", onKey, true);
 					window.removeEventListener("message", onMessage);
 				};
 			}, [open]);
 			if (!open || !canEmbedStudio()) return null;
-			return jsx.jsxs("div", { className: "_gs_studio_overlay", role: "dialog", "aria-modal": "true", "aria-label": "配音工作台", children: [
+			return jsx.jsxs("dialog", { ref: dialog, className: "_gs_studio_overlay", role: "dialog", "aria-modal": "true", "aria-label": "配音工作台", children: [
 				jsx.jsx("style", { children: studioStyle }),
 				jsx.jsxs("div", { className: "_gs_studio_bar", children: [
 					jsx.jsx("strong", { children: "配音工作台" }),
-					jsx.jsx("button", { type: "button", onClick: () => setStudio(false), children: "关闭 (Esc)" })
+					jsx.jsx("button", { type: "button", onClick: requestClose, children: "关闭 (Esc)" })
 				]}),
 				jsx.jsx("iframe", { ref: frame, className: "_gs_studio_frame", src: "/api/dsh-gsv-tts/narration", title: "配音工作台", allow: "autoplay; clipboard-write" })
 			] });
@@ -82,12 +103,12 @@ window.__ModuleLoader__.load({
 body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7bd9c7;--line:#38413c;--card:#1c211f;--soft:#141917;--tint:#1a3732;--alert:#ff9e88;--warn:#f1b679;--on:#fff;--fill:#0b6f64}
 ._gsv_console *{box-sizing:border-box}
 ._gsv_console [hidden]{display:none!important}
-._gsv_console ._gs_banner{isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;padding:16px 19px;min-height:94px;margin-bottom:14px;border-radius:17px;color:#fff;background:#111a18 linear-gradient(90deg,#0b1211e6 0%,#13201de0 34%,#17252133 85%);position:relative;overflow:hidden}
-._gs_banner:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#0a1110f2 0%,#11201dcc 36%,#15231f26 86%),url('/api/dsh-gsv-tts/narration/cover.webp') right 53%/cover;transition:transform .3s}
-._gs_banner:hover:before{transform:scale(1.04)}
-._gs_banner b{font-size:19px;letter-spacing:.4px;font-weight:650}
-._gs_banner small{display:block;font-size:12px;color:#d6e2dd;margin-top:3px}
-._gs_banner i{display:grid;place-content:center;flex-shrink:0;width:34px;height:34px;border-radius:50%;background:#0d1816a6;border:1px solid #ffffff66}
+._gsv_console ._gs_extras{margin:16px 0 12px}
+._gsv_console ._gs_studio_link{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--line);border-radius:12px;padding:12px 15px}
+._gs_studio_link span{flex:1;min-width:0}
+._gs_studio_link b{font-size:14px;font-weight:550}
+._gs_studio_link small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+._gs_studio_link svg{flex:none;color:var(--muted)}
 ._gsv_console ._gs_tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line);gap:6px;margin-bottom:14px}
 ._gsv_console button,._gsv_console input,._gsv_console textarea,._gsv_console select{color:inherit;font-size:inherit;font-family:inherit}
 ._gsv_console button,._gsv_console summary{cursor:pointer}
@@ -136,7 +157,7 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7
 ._gsv_console ._gs_entry ._gs_avatar{width:44px;height:48px;flex-basis:44px;position:relative;overflow:hidden}
 ._gs_entry ._gs_avatar:before{content:'';position:absolute;width:70px;height:44px;border-radius:50%;transform:rotate(-25deg);bottom:-26px;background:currentColor;opacity:.12}
 ._gsv_console ._gs_entry footer{border-top:1px solid var(--line);padding-top:9px;margin-top:10px}
-@container (max-width:385px){._gsv_console ._gs_card{padding:12px}._gsv_console ._gs_tabs svg{display:none}._gsv_console ._gs_modes button{flex-basis:43%}._gsv_console ._gs_banner{padding:12px}._gsv_console ._gs_entry{gap:8px}}
+@container (max-width:385px){._gsv_console ._gs_card{padding:12px}._gsv_console ._gs_tabs svg{display:none}._gsv_console ._gs_modes button{flex-basis:43%}._gsv_console ._gs_entry{gap:8px}}
 @media(prefers-reduced-motion:reduce){._gsv_console *{transition:none!important}}
 ._gsv_console ._gw{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;font-size:13px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere;container-type:inline-size}
 ._gsv_console ._gw :is(._gs_hint,._gs_title){margin:0}
@@ -278,13 +299,14 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"speechBuffering": "正在缓冲音频…",
 			"stop": "停止",
 			"cardTitle": "声音设置",
-			"tab.voice": "声音",
-			"tab.market": "音色市场",
-			"tab.engine": "引擎向导",
+			"tab.reading": "日常朗读",
+			"tab.voice": "声音中心",
+			"tab.engine": "引擎管理",
+			"extras": "附加功能",
 			"guide": "使用帮助",
-			"guide.voice": "先选引擎和默认音色，切换会立即生效。自动朗读、词典和参考音频等修改需要保存。",
-			"guide.engine": "本地模式先在引擎向导中检测。引擎装好后，使用有授权的干净音频和对应的逐字稿创建音色，先试听再保存。",
-			"guide.book": "从顶部打开配音工作台，粘贴对白或导入 EPUB。可以先给角色选音色、预听单句，再合成整章。",
+			"guide.voice": "在消息旁点击朗读，或选中文字单独听。要边生成边听，请在日常朗读中开启自动朗读和逐句朗读，再保存。",
+			"guide.engine": "在引擎管理中切换服务。使用本地 GSV 时，先检测并启动引擎，再去声音中心安装或添加音色。",
+			"guide.book": "从附加功能打开配音工作台，粘贴对白或导入书稿，按角色配音。",
 			"market.search": "搜索音色、作者或许可",
 			"market.empty": "没有符合条件的音色",
 			"market.caution": "清单标识仅说明来源。试听或安装前，请先核对素材授权。",
@@ -295,7 +317,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"title.voice": "我的音色",
 			"title.play": "朗读偏好",
 			"title.local": "服务地址与模型",
-			"title.hint": "选择引擎与已有音色即时生效",
+			"title.hint": "切换引擎立即生效",
 			"cardDesc": "调整 TTS 音色、自动朗读等设置，保存后即时生效。",
 			"cardLoadFailed": "声音设置加载失败",
 			"cardLoading": "声音设置加载中…",
@@ -327,7 +349,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"mode.healthDown": "云端通道暂不可用",
 			"mode.healthBusy": "云端体验通道拥挤，建议切换本地无限引擎",
 			"mode.switchPro": "切换至本地 GSV",
-			"mode.marketGsvOnly": "音色市场（本地克隆素材）仅本地专业模式可用",
+			"mode.marketGsvOnly": "可到网站试听社区音色。安装或创建音色需要切换到本地 GSV。",
 			"voice.default": "（跟随默认）",
 			"field.autoPlay": "自动朗读助手回复",
 			"field.interruptOnNew": "新回复打断当前朗读",
@@ -390,7 +412,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineNav": "声音设置",
 			"engineTitle": "语音引擎（GSV-TTS-Lite）",
 			"narrationOpen": "配音工作台",
-			"narrationSummary": "试听《渡口》  ·  多角色配音  ·  导入 EPUB",
+			"narrationSummary": "文本配音、多角色对话与有声书制作",
 			"engineDesc": "选择引擎启动方式。想在开始朗读前加载模型，可以切到常驻。",
 			"engineOn": "启动引擎",
 			"engineOff": "停止引擎",
@@ -405,7 +427,6 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineTrialFailed": "试音失败",
 			"engineModelsMissing": "缺少模型",
 			"engineStopping": "停止中…",
-			"engineNotNeeded": "云端模式无需本地引擎",
 			"engineMode.title": "引擎启动方式",
 			"engineMode.always": "常驻模式（性能优先）",
 			"engineMode.alwaysDesc": "插件加载后自动启动并预热，首次出声较快。常驻约 0.9GB 显存 + 0.5GB 内存。",
@@ -429,13 +450,14 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"speechBuffering": "Buffering audio…",
 			"stop": "Stop",
 			"cardTitle": "Voice Settings",
+			"tab.reading": "Read aloud",
 			"tab.voice": "Voices",
-			"tab.market": "Market",
-			"tab.engine": "Setup",
+			"tab.engine": "Engines",
+			"extras": "Extras",
 			"guide": "Quick guide",
-			"guide.voice": "Provider and default voice changes apply immediately. Save your changes to automatic reading, dictionary and audio references.",
-			"guide.engine": "Run checks in Setup for local synthesis. Use a clean recording you have permission to use and its exact transcript, then listen before saving.",
-			"guide.book": "Open the studio above and paste a scene or import an EPUB. Choose voices and audition individual lines before rendering.",
+			"guide.voice": "Use the speaker button or select text to listen. To hear replies as they arrive, enable both automatic and live reading under Read aloud, then save.",
+			"guide.engine": "Choose a provider under Engines. For local GSV, check and start the engine, then install or add a preset under Voices.",
+			"guide.book": "Open the narration studio under Extras to paste dialogue or import a book and assign voices.",
 			"market.search": "Search by voice, author or license",
 			"market.empty": "No matching voices",
 			"market.caution": "Source labels identify the catalog. Check usage rights before previewing or installing.",
@@ -446,7 +468,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"title.voice": "My voices",
 			"title.play": "Reading preferences",
 			"title.local": "Service and models",
-			"title.hint": "Changes to provider and saved voices apply immediately",
+			"title.hint": "Provider changes apply immediately",
 			"cardDesc": "Adjust TTS voices and auto-read; changes apply instantly.",
 			"cardLoadFailed": "Failed to load voice settings",
 			"cardLoading": "Loading voice settings…",
@@ -478,7 +500,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"mode.healthDown": "Cloud channel temporarily unavailable",
 			"mode.healthBusy": "Cloud channel is congested; switch to the unlimited local engine",
 			"mode.switchPro": "✨ Unlimited local + cloneable voices → switch with one click",
-			"mode.marketGsvOnly": "Voice market (local clone materials) is only available in Local Pro mode",
+			"mode.marketGsvOnly": "Preview community voices online. Switch to local GSV to install or create a voice.",
 			"voice.default": "(follow default)",
 			"field.autoPlay": "Auto-read assistant replies",
 			"field.interruptOnNew": "New replies interrupt current read",
@@ -541,7 +563,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineNav": "Voice Settings",
 			"engineTitle": "Speech Engine (GSV-TTS-Lite)",
 			"narrationOpen": "Narration studio",
-			"narrationSummary": "Three-voice sample  ·  Dialogue  ·  EPUB",
+			"narrationSummary": "Narrate text, cast dialogue or create an audiobook",
 			"engineDesc": "Choose how the engine starts. Always-on loads the models before you start reading.",
 			"engineOn": "Start engine",
 			"engineOff": "Stop engine",
@@ -556,7 +578,6 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"engineTrialFailed": "Trial synthesis failed",
 			"engineModelsMissing": "Missing models",
 			"engineStopping": "Stopping…",
-			"engineNotNeeded": "Local engine is not needed in cloud mode",
 			"engineMode.title": "Engine startup",
 			"engineMode.always": "Always on (performance)",
 			"engineMode.alwaysDesc": "Starts and pre-warms with the plugin; first audio is faster. Holds ~0.9 GB VRAM + 0.5 GB RAM.",
@@ -597,6 +618,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 				}
 			} catch { /* keep the original URL */ }
 			return url;
+		}
+		// Electron may report Infinity for completed clips served over dsh-app.
+		// Prefer media metadata, then the measured duration of the saved clip.
+		function clipDuration(audio, segment) {
+			if (!audio) return 0;
+			if (Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+			return !segment?.live && Number.isFinite(segment?.duration) && segment.duration > 0 ? segment.duration : 0;
 		}
 		function updatePlaybackPref(field, value) {
 			playbackPrefs[field] = value;
@@ -829,7 +857,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			},
 			progress() {
 				const cur0 = player.audio;
-				if (cur0 && !isFinite(cur0.duration)) {
+				if (cur0 && !isFinite(cur0.duration) && !clipDuration(cur0, player.queue[player.index])) {
 					// 流式 WAV：总长未知，只报已播时间
 					return { elapsed: cur0.currentTime || 0, total: 0, index: player.index, count: player.queue.length, live: true };
 				}
@@ -839,7 +867,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				for (const s of player.queue) total += s.duration || 0;
 				const cur = player.audio;
 				if (cur) {
-					const d = isFinite(cur.duration) && cur.duration > 0 ? cur.duration : (player.queue[player.index]?.duration || 0);
+					const d = clipDuration(cur, player.queue[player.index]);
 					if (player.index < player.queue.length) {
 						elapsed += Math.min(cur.currentTime || 0, d);
 						total = total - (player.queue[player.index]?.duration || 0) + d;
@@ -1126,8 +1154,9 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			range.setAttribute("aria-label", "当前片段进度");
 			range.addEventListener("input", () => {
 				const a = player.audio;
-				if (!a || !isFinite(a.duration) || a.duration <= 0) return;
-				const v = Math.max(0, Math.min(Number(range.value), a.duration - 0.05));
+				const duration = clipDuration(a, player.queue[player.index]);
+				if (!duration) return;
+				const v = Math.max(0, Math.min(Number(range.value), duration - 0.05));
 				try { a.currentTime = v; } catch { /* 浏览器尚未缓存该位置 */ }
 				updatePanel();
 			});
@@ -1205,7 +1234,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			if (!active) { globalThis.CSS?.highlights?.delete("dsh-gsv-sentence"); return; }
 			const { status, count, time, caption, error, range, previous, next, toggle, mini, actions, full, subtitles, dl } = gsvPanel.gsvControls;
 			const a = player.audio;
-			const dur = a && isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+			const dur = clipDuration(a, player.queue[player.index]);
 			const cur = a ? (a.currentTime || 0) : 0;
 			const paused = player.state === "paused";
 			const preview = /^(preview|cloud|market):/.test(player.key || "");
@@ -1225,7 +1254,8 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			subtitles.disabled = !lastCaptions.length && !player.queue.some(segment => segment.text && segment.duration);
 			renderCaption(caption, player.queue[player.index], cur);
 			range.max = String(dur);
-			range.disabled = !dur || idle || player.waitingForSegment;
+			const canSeek = Number.isFinite(a?.duration) || a?.seekable?.length > 0;
+			range.disabled = !dur || !canSeek || idle || player.waitingForSegment;
 			if (!range.matches?.(":active")) range.value = String(Math.min(cur, dur));
 			range.style.setProperty?.("--fill", (dur ? 100 * Number(range.value) / dur : finished ? 100 : 0) + "%");
 			const stamp = finished ? formatTime(lastCaptions.reduce((sum, seg) => sum + seg.duration, 0))
@@ -1665,7 +1695,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				return { local, host: url.host };
 			} catch { return null; }
 		}
-		function TtsSettingsCard({ scope, t, view, setView }) {
+		function TtsSettingsCard({ scope, t, view, setView, children }) {
 			const lifetime = lifecycle?.signal;
 			const settingsFetch = (url, options) => pluginFetch(url, options, lifetime);
 			// 防御：settings 作用域异常（如服务端命名空间未注册）时显示错误而非整段空白
@@ -2095,7 +2125,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const heading = (icon,title) => jsx.jsxs("div",{className:"_gs_title",children:[soundIcon(icon),t(title)]});
 			return jsx.jsxs("div",{children:[
 				!writable && jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 6 }, children: t("readOnly") }),
-									confirmInstall !== null && jsx.jsx("div", { style: { border: "1px solid var(--dsw-alias-warning,#f5a524)", borderRadius: 8, padding: 8, marginTop: 8 }, children: [
+									view === "voice" && confirmInstall !== null && jsx.jsx("div", { style: { border: "1px solid var(--dsw-alias-warning,#f5a524)", borderRadius: 8, padding: 8, marginTop: 8 }, children: [
 						jsx.jsx("div", { style: { fontWeight: 600, fontSize: 13, color: "var(--dsw-alias-label-primary)" }, children: t("market.confirmInstallTitle") }),
 						jsx.jsx("div", { style: { color: "var(--dsw-alias-label-secondary)", fontSize: 12, marginTop: 4 }, children: t("market.confirmInstallBody") }),
 						jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: confirmInstall.name + " · " + (confirmInstall.author || "—") + " · " + confirmInstall.license }),
@@ -2104,7 +2134,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							jsx.jsx("button", { type: "button", onClick: () => setConfirmInstall(null), style: linkBtn, children: t("market.cancel") })
 						] })
 					] }),
-					confirmRemove !== null && jsx.jsx("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: 8, padding: 8, marginTop: 8 }, children: [
+					view === "voice" && confirmRemove !== null && jsx.jsx("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: 8, padding: 8, marginTop: 8 }, children: [
 						jsx.jsx("div", { style: { fontWeight: 600, fontSize: 13, color: "var(--dsw-alias-label-primary)" }, children: t("market.confirmRemoveTitle") + " " + confirmRemove.name }),
 						jsx.jsx("div", { style: { color: "var(--dsw-alias-label-secondary)", fontSize: 12, marginTop: 4 }, children: t("market.confirmRemoveBody") }),
 						jsx.jsxs("div", { style: { display: "flex", gap: 10, marginTop: 8 }, children: [
@@ -2113,52 +2143,13 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							jsx.jsx("button", { type: "button", onClick: () => setConfirmRemove(null), style: linkBtn, children: t("market.cancel") })
 						] })
 					] }),
-					marketError !== null && jsx.jsx("div", { style: { color: "var(--dsw-alias-danger, #e5484d)", fontSize: 12, marginTop: 6 }, children: marketError }),
-				view === "voice" && jsx.jsxs(react.Fragment,{children:[
-					jsx.jsxs("section",{className:"_gs_card",children:[
-						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
-							heading("voice","title.engine"),
-							jsx.jsx("span",{className:"_gs_hint",children:t("title.hint")})
-						]}),
-						jsx.jsx("div",{className:"_gs_modes",children:providerCatalog.map(p => jsx.jsx("button",{
-							type:"button",disabled:!writable || saving || changingVoice, onClick:()=>switchProvider(p.id),
-							"aria-pressed":provider===p.id, children:p.i18nKey ? t(p.i18nKey) : p.label
-						},p.id))}),
-				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: provider === "deepseek" ? t("mode.officialDesc") : provider === "edge" ? t("mode.quickDesc") : provider === "custom" ? descriptor.description : t("mode.proDesc") }),
-				caps.network && providerHealth !== null && jsx.jsx("div", { style: { fontSize: 12, marginTop: 4, color: providerHealth.available ? "var(--dsw-alias-success, #30a46c)" : "var(--dsw-alias-danger, #e5484d)" }, children: providerHealth.available ? t("mode.healthOk") : (providerHealth.rateLimited ? t("mode.healthBusy") : (providerHealth.message || t("mode.healthDown"))) }),
-				caps.network && providerHealth !== null && !providerHealth.available && jsx.jsx("button", { type: "button", disabled: !writable || saving || changingVoice, onClick: () => switchProvider("gsv"), style: linkBtn, children: t("mode.switchPro") }),
-				caps.needsKey && jsx.jsx(react.Fragment, { children: [
-					jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 6 }, children: t("field.apiKeyReuse") }),
-					jsx.jsx("label", { style: labelStyle, children: t("field.apiKey") }),
-					jsx.jsx("input", { style: inputStyle, disabled: !writable, type: "password", value: draft.deepseekApiKey ?? "", placeholder: t("field.apiKeyHint"), onChange: (e) => patchField("deepseekApiKey", e.target.value) }),
-					jsx.jsx("label", { style: labelStyle, children: t("field.apiKeyRef") }),
-					jsx.jsx("input", { style: inputStyle, disabled: !writable, value: draft.deepseekApiKeyEnv ?? "", placeholder: "DEEPSEEK_API_KEY", onChange: (e) => patchField("deepseekApiKeyEnv", e.target.value) }),
-					jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: t("field.apiKeyRefHint") })
-				] }),
-				provider === "custom" && jsx.jsxs(react.Fragment, { children: [
-					...[
-						["customBaseUrl", "Base URL", "http://127.0.0.1:8880/v1"],
-						["customModel", "TTS model", "kokoro"],
-						["customKeyRef", "Credential reference", "CUSTOM_TTS_API_KEY"],
-						["customInstructions", "Voice instructions", ""],
-					].map(([field, label, placeholder]) => jsx.jsxs("label", { style: labelStyle, children: [
-						label, jsx.jsx("input", { style: inputStyle, disabled: !writable, value: draft[field] ?? "",
-							placeholder, onChange: e => patchField(field, e.target.value) })
-					] }, field)),
-					jsx.jsxs("label", { style: labelStyle, children: ["Response format",
-						jsx.jsxs("select", { style: inputStyle, disabled: !writable, value: draft.customFormat ?? "pcm",
-							onChange: e => patchField("customFormat", e.target.value), children: [
-								jsx.jsx("option", { value: "pcm", children: "PCM (24 kHz)" }),
-								jsx.jsx("option", { value: "wav", children: "WAV" }),
-								jsx.jsx("option", { value: "mp3", children: "MP3" })
-							] })
-					] }),
-					jsx.jsxs("label", { style: labelStyle, children: [t("field.customNarrationConcurrency"),
-						jsx.jsx("select", { style: inputStyle, disabled: !writable, value: draft.customNarrationConcurrency ?? 2,
-							onChange: e => patchField("customNarrationConcurrency", Number(e.target.value)),
-							children: [1, 2, 3, 4].map(value => jsx.jsx("option", { value, children: String(value) }, value)) })
-					] })
-				] }),
+					view === "voice" && marketError !== null && jsx.jsx("div", { style: { color: "var(--dsw-alias-danger, #e5484d)", fontSize: 12, marginTop: 6 }, children: marketError }),
+				(view === "reading" || view === "voice") && jsx.jsxs("section",{className:"_gs_card",children:[
+					jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
+						heading("voice","currentVoice"),
+						jsx.jsxs("button",{type:"button",className:"_gs_link",onClick:()=>setView("engine"),
+							children:[descriptor.i18nKey ? t(descriptor.i18nKey) : descriptor.label," · ",t("tab.engine")," →"]})
+					]}),
 						jsx.jsx("label",{htmlFor:"_gs_default",style:labelStyle,children:caps.voiceSource !== "presets" ? t("field.cloudVoice") : t("field.defaultVoice")}),
 						jsx.jsxs("div",{className:"_gs_row",children:[
 				voiceOptions.length > 0
@@ -2175,7 +2166,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 								onClick:()=>previewOne(selectedIndex), children:[soundIcon("play",15),previewBusy===selectedIndex?t("voice.previewing")
 									:player.isActive(previewKey(selectedIndex,effectiveVoice))?t("stop"):t("voice.preview")]
 							}),
-							caps.voiceSource === "presets" && selectedIndex<0 && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:()=>setView("engine"),children:t("tab.engine")})
+							caps.voiceSource === "presets" && selectedIndex<0 && view === "reading" && jsx.jsx("button",{type:"button",className:"_gs_btn",onClick:()=>setView("voice"),children:t("tab.voice")})
 						]}),
 				caps.voiceSource !== "presets" && jsx.jsx("div", { style: { display: "flex", gap: 12, alignItems: "center", marginTop: 4, flexWrap: "wrap" }, children: [
 					jsx.jsx("button", { type: "button", disabled: !effectiveVoice || cloudBusy === "one", onClick: () => cloudPreview(effectiveVoice), style: linkBtn, children: player.isActive("cloud:" + effectiveVoice) ? t("stop") : t("voice.preview") }),
@@ -2183,6 +2174,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				] }),
 						previewError && jsx.jsx("div",{role:"alert",style:dangerBtn,children:previewError})
 					]}),
+				view === "reading" && jsx.jsxs(react.Fragment,{children:[
 					jsx.jsxs("section",{className:"_gs_card",children:[
 						heading("auto","title.play"),
 				jsx.jsx("label", { style: { ...labelStyle, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }, children: jsx.jsxs(react.Fragment, { children: [
@@ -2204,10 +2196,28 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				] }) }),
 				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: t("field.interruptOnNewHint") }),
 					]}),
+					jsx.jsxs("details",{className:"_gs_card",children:[
+						jsx.jsx("summary",{children:t("field.usage")}),
+				jsx.jsx("button", { type: "button", style: linkBtn, onClick: async () => {
+					try { setSpeechMetrics(await (await settingsFetch("api/dsh-gsv-tts/metrics")).json()); }
+					catch (error) { setSpeechMetrics({ message: String(error) }); }
+				}, children: t("field.usage") }),
+				speechMetrics && jsx.jsx("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12 }, children:
+					speechMetrics.message || [
+						speechMetrics.day + " · DeepSeek: " + speechMetrics.deepseekCharacters + " (" +
+							speechMetrics.deepseekAutomaticCharacters + " auto)",
+						...(speechMetrics.providers || []).map(metric => metric.provider +
+							" · first P50/P95: " + (metric.firstAudioP50 ?? "—") + "/" + (metric.firstAudioP95 ?? "—") +
+							" ms · cancel P95: " + (metric.cancelP95 ?? "—") + " ms · cache: " + metric.cacheHits +
+							" · cancelled: " + (metric.cancellationRate == null ? "—" : Math.round(metric.cancellationRate * 100) + "%") +
+							" · errors: " + metric.failed)
+					].join("\n")
+				}),
+					]})
+				]}),
+				view === "voice" && jsx.jsxs(react.Fragment,{children:[
 					caps.voiceSource === "presets" && jsx.jsxs("section",{className:"_gs_card",children:[
-						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[heading("voice","title.voice"),
-							jsx.jsx("button",{className:"_gs_link",type:"button",onClick:()=>setView("market"),children:t("market.title")+" →"})
-						]}),
+						heading("voice","title.voice"),
 						jsx.jsx("span",{className:"_gs_hint",children:t("field.voices")}),
 					(draft.voices || []).map((v, i) => {
 						const isReg = v.source === "registry"; // 市场安装来源（可编辑，卸载走市场）
@@ -2252,11 +2262,103 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					] }),
 						]})
 					]}),
+					provider !== "gsv" && jsx.jsxs("section",{className:"_gs_card",children:[
+						heading("market","market.title"),
+						jsx.jsx("p",{className:"_gs_hint",children:t("mode.marketGsvOnly")}),
+						jsx.jsx("button",{className:"_gs_btn _gs_primary",type:"button",disabled:!writable||saving||changingVoice,onClick:()=>switchProvider("gsv"),children:t("market.local")}),
+						jsx.jsx("a",{className:"_gs_link",style:{marginLeft:10},href:"https://taoruiliu19.github.io/gsv-market/",target:"_blank",rel:"noopener noreferrer",children:t("market.website")+" ↗"})
+					]}),
+					provider==="gsv" && jsx.jsxs(react.Fragment,{children:[
+						jsx.jsxs("section",{className:"_gs_card",children:[
+							jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
+								heading("market","market.title"),
+								jsx.jsx("a",{className:"_gs_link",href:"https://taoruiliu19.github.io/gsv-market/",target:"_blank",rel:"noopener noreferrer",children:t("market.website")+" ↗"})
+							]}),
+							jsx.jsx("p",{className:"_gs_hint",children:market?t("market.caution"):t("market.desc")}),
+							!market && jsx.jsx("button",{className:"_gs_btn _gs_primary",type:"button",disabled:marketLoading,onClick:marketLoad,children:t(marketLoading?"market.loading":"market.load")}),
+							market && jsx.jsxs("div",{className:"_gs_row",children:[
+								jsx.jsx("input",{type:"search",className:"_gs_search",value:query,"aria-label":t("market.search"),placeholder:t("market.search"),onChange:e=>setQuery(e.target.value)}),
+								jsx.jsx("button",{type:"button",className:"_gs_btn","aria-pressed":installedOnly,style:installedOnly?{background:"var(--tint)"}:undefined,onClick:()=>setInstalledOnly(!installedOnly),children:t("market.only")}),
+								jsx.jsx("button",{className:"_gs_link",type:"button",onClick:marketLoad,disabled:!!marketBusy||marketLoading,children:t(marketLoading?"market.loading":"market.refresh")})
+							]}),
+							market && jsx.jsx("div",{className:"_gs_hint",children:t(market.source==="bundled"?"market.sourceBundled":"market.sourceRemote")+"  ·  v"+market.version+"  ·  "+listings.length+" / "+market.voices.length}),
+							changedVoices && jsx.jsx("p",{role:"alert",children:t("market.clean")})
+						]}),
+						market && !listings.length && jsx.jsx("div",{className:"_gs_card",role:"status",children:t("market.empty")}),
+						listings.map(pkg=>jsx.jsxs("section",{className:"_gs_card _gs_entry",children:[
+							jsx.jsx("span",{className:"_gs_avatar","aria-hidden":true,children:soundIcon("voice",24)}),
+							jsx.jsxs("div",{children:[
+								jsx.jsxs("div",{className:"_gs_row",children:[
+									jsx.jsx("b",{className:"_gs_title",children:pkg.name}),
+									jsx.jsx("span",{className:"_gs_badge",children:t(pkg.trusted?"market.trusted":"market.untrusted")}),
+									pkg.installed && jsx.jsx("span",{className:"_gs_badge",children:t("market.installed")})
+								]}),
+								jsx.jsx("p",{className:"_gs_hint",children:pkg.author || "—"}),
+								jsx.jsx("span",{className:"_gs_hint",style:{color:"var(--warn)"},children:pkg.license}),
+								jsx.jsxs("footer",{className:"_gs_row _gs_between",children:[
+									jsx.jsxs("button",{type:"button",className:"_gs_btn",disabled:!!marketBusy,onClick:()=>marketPreview(pkg),
+										children:[soundIcon("play",13),marketBusy==="preview:"+pkg.id?t("voice.previewing"):t(player.isActive("market:"+pkg.id)?"stop":"voice.preview")]}),
+									jsx.jsx("button",{type:"button",className:pkg.installed?"_gs_btn":"_gs_btn _gs_primary",
+										disabled:!writable||!!marketBusy||changedVoices||!!confirmInstall||!!confirmRemove||marketLoading,
+										onClick:()=>pkg.installed?setConfirmRemove({id:pkg.id,name:pkg.name}):marketInstall(pkg,false),
+										children:marketBusy?.endsWith(":"+pkg.id)&&!marketBusy.startsWith("preview:")?"…":t(pkg.installed?"market.uninstall":"market.install")})
+								]})
+							]})
+						]},pkg.id))
+					]}),
 					jsx.jsxs("details",{className:"_gs_card",children:[
 						jsx.jsxs("summary",{children:[soundIcon("book"),t("field.lexicon")]}),
 				jsx.jsx("textarea", { "aria-label":t("field.lexicon"), style: { ...inputStyle, minHeight: 64, fontFamily: "ui-monospace, Consolas, monospace", lineHeight: 1.5 }, disabled: !writable, value: draft.lexicon ?? "", placeholder: t("field.lexiconHint"), onChange: (e) => patchField("lexicon", e.target.value) }),
 				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: t("field.lexiconDesc") }),
 					]}),
+				]}),
+				view === "engine" && jsx.jsxs(react.Fragment,{children:[
+					jsx.jsxs("section",{className:"_gs_card",children:[
+						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
+							heading("engine","title.engine"),
+							jsx.jsx("span",{className:"_gs_hint",children:t("title.hint")})
+						]}),
+						jsx.jsx("div",{className:"_gs_modes",children:providerCatalog.map(p => jsx.jsx("button",{
+							type:"button",disabled:!writable || saving || changingVoice, onClick:()=>switchProvider(p.id),
+							"aria-pressed":provider===p.id, children:p.i18nKey ? t(p.i18nKey) : p.label
+						},p.id))}),
+				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: provider === "deepseek" ? t("mode.officialDesc") : provider === "edge" ? t("mode.quickDesc") : provider === "custom" ? descriptor.description : t("mode.proDesc") }),
+				caps.network && providerHealth !== null && jsx.jsx("div", { style: { fontSize: 12, marginTop: 4, color: providerHealth.available ? "var(--dsw-alias-success, #30a46c)" : "var(--dsw-alias-danger, #e5484d)" }, children: providerHealth.available ? t("mode.healthOk") : (providerHealth.rateLimited ? t("mode.healthBusy") : (providerHealth.message || t("mode.healthDown"))) }),
+				caps.network && providerHealth !== null && !providerHealth.available && jsx.jsx("button", { type: "button", disabled: !writable || saving || changingVoice, onClick: () => switchProvider("gsv"), style: linkBtn, children: t("mode.switchPro") }),
+				caps.needsKey && jsx.jsx(react.Fragment, { children: [
+					jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 6 }, children: t("field.apiKeyReuse") }),
+					jsx.jsx("label", { style: labelStyle, children: t("field.apiKey") }),
+					jsx.jsx("input", { style: inputStyle, disabled: !writable, type: "password", value: draft.deepseekApiKey ?? "", placeholder: t("field.apiKeyHint"), onChange: (e) => patchField("deepseekApiKey", e.target.value) }),
+					jsx.jsx("label", { style: labelStyle, children: t("field.apiKeyRef") }),
+					jsx.jsx("input", { style: inputStyle, disabled: !writable, value: draft.deepseekApiKeyEnv ?? "", placeholder: "DEEPSEEK_API_KEY", onChange: (e) => patchField("deepseekApiKeyEnv", e.target.value) }),
+					jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 4 }, children: t("field.apiKeyRefHint") })
+				] }),
+				provider === "custom" && jsx.jsxs(react.Fragment, { children: [
+					...[
+						["customBaseUrl", "Base URL", "http://127.0.0.1:8880/v1"],
+						["customModel", "TTS model", "kokoro"],
+						["customKeyRef", "Credential reference", "CUSTOM_TTS_API_KEY"],
+						["customInstructions", "Voice instructions", ""],
+					].map(([field, label, placeholder]) => jsx.jsxs("label", { style: labelStyle, children: [
+						label, jsx.jsx("input", { style: inputStyle, disabled: !writable, value: draft[field] ?? "",
+							placeholder, onChange: e => patchField(field, e.target.value) })
+					] }, field)),
+					jsx.jsxs("label", { style: labelStyle, children: ["Response format",
+						jsx.jsxs("select", { style: inputStyle, disabled: !writable, value: draft.customFormat ?? "pcm",
+							onChange: e => patchField("customFormat", e.target.value), children: [
+								jsx.jsx("option", { value: "pcm", children: "PCM (24 kHz)" }),
+								jsx.jsx("option", { value: "wav", children: "WAV" }),
+								jsx.jsx("option", { value: "mp3", children: "MP3" })
+							] })
+					] }),
+					jsx.jsxs("label", { style: labelStyle, children: [t("field.customNarrationConcurrency"),
+						jsx.jsx("select", { style: inputStyle, disabled: !writable, value: draft.customNarrationConcurrency ?? 2,
+							onChange: e => patchField("customNarrationConcurrency", Number(e.target.value)),
+							children: [1, 2, 3, 4].map(value => jsx.jsx("option", { value, children: String(value) }, value)) })
+					] })
+				] }),
+					]}),
+					children,
 					caps.voiceSource === "presets" && jsx.jsxs("details",{className:"_gs_card",children:[
 						jsx.jsxs("summary",{children:[soundIcon("engine"),t("title.local")]}),
 					jsx.jsx("label", { style: labelStyle, children: t("field.apiUrl") }),
@@ -2281,66 +2383,6 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					}, children: t("field.modelIntegrity") }),
 					modelIntegrity && jsx.jsx("div", { role: "status", children: modelIntegrity })
 				] }),
-					jsx.jsxs("details",{className:"_gs_card",children:[
-						jsx.jsx("summary",{children:t("field.usage")}),
-				jsx.jsx("button", { type: "button", style: linkBtn, onClick: async () => {
-					try { setSpeechMetrics(await (await settingsFetch("api/dsh-gsv-tts/metrics")).json()); }
-					catch (error) { setSpeechMetrics({ message: String(error) }); }
-				}, children: t("field.usage") }),
-				speechMetrics && jsx.jsx("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12 }, children:
-					speechMetrics.message || [
-						speechMetrics.day + " · DeepSeek: " + speechMetrics.deepseekCharacters + " (" +
-							speechMetrics.deepseekAutomaticCharacters + " auto)",
-						...(speechMetrics.providers || []).map(metric => metric.provider +
-							" · first P50/P95: " + (metric.firstAudioP50 ?? "—") + "/" + (metric.firstAudioP95 ?? "—") +
-							" ms · cancel P95: " + (metric.cancelP95 ?? "—") + " ms · cache: " + metric.cacheHits +
-							" · cancelled: " + (metric.cancellationRate == null ? "—" : Math.round(metric.cancellationRate * 100) + "%") +
-							" · errors: " + metric.failed)
-					].join("\n")
-				}),
-					]})
-				]}),
-				view !== "voice" && provider !== "gsv" && jsx.jsxs("section",{className:"_gs_card",children:[
-					view==="market" && jsx.jsx("p",{className:"_gs_hint",children:t("mode.marketGsvOnly")}),
-					jsx.jsx("button",{className:"_gs_btn _gs_primary",type:"button",disabled:!writable||saving||changingVoice,onClick:()=>switchProvider("gsv"),children:t("market.local")})
-				]}),
-				view==="market" && provider==="gsv" && jsx.jsxs(react.Fragment,{children:[
-					jsx.jsxs("section",{className:"_gs_card",children:[
-						jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
-							heading("market","market.title"),
-							jsx.jsx("a",{className:"_gs_link",href:"https://taoruiliu19.github.io/gsv-market/",target:"_blank",rel:"noopener noreferrer",children:t("market.website")+" ↗"})
-						]}),
-						jsx.jsx("p",{className:"_gs_hint",children:market?t("market.caution"):t("market.desc")}),
-						!market && jsx.jsx("button",{className:"_gs_btn _gs_primary",type:"button",disabled:marketLoading,onClick:marketLoad,children:t(marketLoading?"market.loading":"market.load")}),
-						market && jsx.jsxs("div",{className:"_gs_row",children:[
-							jsx.jsx("input",{type:"search",className:"_gs_search",value:query,"aria-label":t("market.search"),placeholder:t("market.search"),onChange:e=>setQuery(e.target.value)}),
-							jsx.jsx("button",{type:"button",className:"_gs_btn","aria-pressed":installedOnly,style:installedOnly?{background:"var(--tint)"}:undefined,onClick:()=>setInstalledOnly(!installedOnly),children:t("market.only")}),
-							jsx.jsx("button",{className:"_gs_link",type:"button",onClick:marketLoad,disabled:!!marketBusy||marketLoading,children:t(marketLoading?"market.loading":"market.refresh")})
-						]}),
-						market && jsx.jsx("div",{className:"_gs_hint",children:t(market.source==="bundled"?"market.sourceBundled":"market.sourceRemote")+"  ·  v"+market.version+"  ·  "+listings.length+" / "+market.voices.length}),
-						changedVoices && jsx.jsx("p",{role:"alert",children:t("market.clean")})
-					]}),
-					market && !listings.length && jsx.jsx("div",{className:"_gs_card",role:"status",children:t("market.empty")}),
-					listings.map(pkg=>jsx.jsxs("section",{className:"_gs_card _gs_entry",children:[
-						jsx.jsx("span",{className:"_gs_avatar","aria-hidden":true,children:soundIcon("voice",24)}),
-						jsx.jsxs("div",{children:[
-							jsx.jsxs("div",{className:"_gs_row",children:[
-								jsx.jsx("b",{className:"_gs_title",children:pkg.name}),
-								jsx.jsx("span",{className:"_gs_badge",children:t(pkg.trusted?"market.trusted":"market.untrusted")}),
-								pkg.installed && jsx.jsx("span",{className:"_gs_badge",children:t("market.installed")})
-							]}),
-							jsx.jsx("p",{className:"_gs_hint",children:pkg.author || "—"}),
-							jsx.jsx("span",{className:"_gs_hint",style:{color:"var(--warn)"},children:pkg.license}),
-							jsx.jsxs("footer",{className:"_gs_row _gs_between",children:[
-								jsx.jsxs("button",{type:"button",className:"_gs_btn",disabled:!!marketBusy,onClick:()=>marketPreview(pkg),
-									children:[soundIcon("play",13),marketBusy==="preview:"+pkg.id?t("voice.previewing"):t(player.isActive("market:"+pkg.id)?"stop":"voice.preview")]}),
-								jsx.jsx("button",{type:"button",className:pkg.installed?"_gs_btn":"_gs_btn _gs_primary",
-									disabled:!writable||!!marketBusy||changedVoices||!!confirmInstall||!!confirmRemove||marketLoading,
-									onClick:()=>pkg.installed?setConfirmRemove({id:pkg.id,name:pkg.name}):marketInstall(pkg,false),
-									children:marketBusy?.endsWith(":"+pkg.id)&&!marketBusy.startsWith("preview:")?"…":t(pkg.installed?"market.uninstall":"market.install")})
-							]})
-						]})
-					]},pkg.id))
 				]}),
 				(dirty || error !== null) && jsx.jsxs("div",{className:"_gs_save",children:[
 					jsx.jsx("button",{type:"button",disabled:!writable || saving || changingVoice,onClick:save,className:"_gs_btn _gs_primary",children:saving?t("saving"):t("save")}),
@@ -2607,10 +2649,10 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						}),
 						jsx.jsxs("div", { className: "_gw_actions", children: [
 							canStart && btn(t("engineOn"), operate, true),
-							next === "voices" && btn(tr("去音色市场", "Voice market"), () => setView("market"), true),
-							next === "test" && btn(tr("去试听", "Preview voice"), () => setView("voice"), true),
+							next === "voices" && btn(tr("去音色市场", "Voice market"), () => setView("voice"), true),
+							next === "test" && btn(tr("去试听", "Preview voice"), () => setView("reading"), true),
 							(next === "voices" || needsDir || next === "models" && !missing.length) &&
-								btn(tr("声音设置", "Voice settings"), () => setView("voice"), next !== "voices"),
+								btn(t("tab.voice"), () => setView("voice"), next !== "voices"),
 							next === "settings" && !needsDir && canChange && btn(tr("修改地址", "Edit URL"), () => edit(external), true),
 							btn(diagnoseLabel, () => inspect(), !report || next === "retry" || next === "models" && !!missing.length || next === "wait"),
 							canStop && btn(t("engineOff"), operate)
@@ -2658,7 +2700,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 
 		// ─── 引擎设置项（settings.section，与"模型""插件"同级） ───
 		function EngineSection({ scope, t }) {
-			const [view,setView] = react.useState("voice");
+			const [view,setView] = react.useState("reading");
 			const [status, setStatus] = react.useState({ loading: true, running: false, busy: false, message: null, phase: "idle" });
 			const [modeError, setModeError] = react.useState(null);
 			// 当前 TTS 模式（云端模式隐藏本地引擎开关，避免重叠）
@@ -2716,22 +2758,27 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				}
 			};
 			return jsx.jsx(GsvErrorBoundary, { children: jsx.jsxs("div", { className:"_gsv_console", children: [
-				jsx.jsxs("button", { type:"button", className:"_gs_banner", style:{width:"100%",textAlign:"left"}, onClick:() => {
-					if (studioSlot && canEmbedStudio()) setStudio(true);
-					else location.assign("/api/dsh-gsv-tts/narration");
-				}, children:[
-					jsx.jsxs("div",{children:[jsx.jsx("b",{children:t("narrationOpen")}), jsx.jsx("small",{children:t("narrationSummary")})]}),
-					jsx.jsx("i",{children:soundIcon("go",20)})
-				]}),
 				jsx.jsx("div", { className:"_gs_tabs", role:"group", "aria-label":t("cardTitle"), children:
-					["voice","engine","market"].map(key => jsx.jsxs("button",{ type:"button","data-view":key,
-						"aria-pressed":view === key, onClick:()=>setView(key), children:[soundIcon(key),t("tab."+key)] },key))
+					["reading","voice","engine"].map(key => jsx.jsxs("button",{ type:"button","data-view":key,
+						"aria-pressed":view === key, onClick:()=>setView(key), children:[soundIcon(key === "reading" ? "auto" : key),t("tab."+key)] },key))
 				}),
-				view === "engine" && (sectionProvider === "gsv"
-					? jsx.jsx(EngineWizard,{ t,scope,status,engineMode,switchEngineMode,toggle,busy:status.busy,refresh,setView,snap })
-					: jsx.jsx("div",{className:"_gs_hint",children:t("engineNotNeeded")})),
-				view === "engine" && modeError && jsx.jsx("div",{role:"alert",children:modeError}),
-				jsx.jsx(TtsSettingsCard, { scope, t, view, setView }),
+				jsx.jsxs(TtsSettingsCard, { scope, t, view, setView, children:[
+					view === "engine" && sectionProvider === "gsv" && jsx.jsx(EngineWizard,{
+						t,scope,status,engineMode,switchEngineMode,toggle,busy:status.busy,refresh,setView,snap
+					}),
+					view === "engine" && modeError && jsx.jsx("div",{role:"alert",children:modeError})
+				]}),
+				jsx.jsxs("section",{className:"_gs_extras","aria-label":t("extras"),children:[
+					jsx.jsx("div",{className:"_gs_hint",children:t("extras")}),
+					jsx.jsxs("button",{type:"button",className:"_gs_studio_link",onClick:()=>{
+						if (studioSlot && canEmbedStudio()) setStudio(true);
+						else location.assign("/api/dsh-gsv-tts/narration");
+					},children:[
+						soundIcon("book",18),
+						jsx.jsxs("span",{children:[jsx.jsx("b",{children:t("narrationOpen")}),jsx.jsx("small",{children:t("narrationSummary")})]}),
+						soundIcon("go",15)
+					]})
+				]}),
 				jsx.jsxs("details", { className:"_gs_card", children:[
 					jsx.jsxs("summary",{children:[soundIcon("book"),t("guide")]}),
 					["guide.voice","guide.engine","guide.book"].map(key=>jsx.jsx("p",{className:"_gs_hint",children:t(key)},key))
@@ -2869,7 +2916,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				}, ReadAloudButton);
 				return () => { dispose(); };
 			});
-			// 引擎设置项（与"模型""插件"同级）：引擎开关 + 声音设置（TTS 配置）+ 帮助文档
+			// 声音设置默认打开日常朗读，配音工作台保留独立入口
 			ctx.slots.inject("settings.section", () => ctx.slots.register({
 				name: "settings.section",
 				id: "engine",

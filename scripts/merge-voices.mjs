@@ -72,6 +72,12 @@ function trustIdentity(voice) {
 export function mergeVoiceManifests(currentRaw, remoteRaw) {
   const current = validateVoiceManifest(currentRaw);
   const remote = validateVoiceManifest(remoteRaw);
+  // A lagging mirror must not silently restore a known-bad transcript.
+  const numeric = /^\d+\.\d+\.\d+$/;
+  if (numeric.test(current.version) && numeric.test(remote.version)
+      && current.version.localeCompare(remote.version, 'en', { numeric: true }) > 0) {
+    throw new Error('拒绝回退音色清单版本 ' + current.version + ' → ' + remote.version);
+  }
   const previous = new Map(current.voices.map((voice) => [voice.id, voice]));
   const voices = remote.voices.map((voice) => {
     const old = previous.get(voice.id);

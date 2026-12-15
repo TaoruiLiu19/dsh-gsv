@@ -1,5 +1,32 @@
 import type { Config, GsvPromptReference, ProviderChunk, ProviderHealth, TTSProvider, VoiceInfo, VoicePreset } from '../types.js';
 import type { VoiceManager } from '../voice-manager.js';
+import { entriesForProvider, parseLexicon } from '../lexicon.js';
+
+interface GsvStreamOptions {
+  timeoutMs?: number;
+  config?: Config;
+  captions?: boolean;
+  forceMandarin?: boolean;
+  narration?: boolean;
+}
+
+// Only transform the model input. Keep script, cues and other providers intact.
+// Explicit book and global readings have already been applied by TTSService.
+export function gsvReading(text: string, lexicon?: string): string {
+  if (!/很长|银行行长/u.test(text)) return text;
+  const rules = entriesForProvider(parseLexicon(lexicon), 'gsv');
+  return text.replace(/银行行长|很长(?=$|[\s\p{P}]|时间|一段|一会|一条|一截|一串|一封|一根|一排|一列|很长|的|久)/gu,
+    word => rules.some(({ from, to }) => word.includes(from) || from.includes(word) || to.includes(word))
+      ? word : word === '很长' ? '很常' : '银航航掌');
+}
+
+function minimumAudioSeconds(text: string, speed = 1) {
+  // Conservative lower bound for Mandarin. Skip short interjections, tagged
+  // input and mixed-language passages. Cap lookahead for live playback.
+  if (/[^\p{Script=Han}\p{P}\s]/u.test(text)) return 0;
+  const count = text.match(/\p{Script=Han}/gu)?.length ?? 0;
+  return count < 12 ? 0 : Math.min(3.5, count / (8 * Math.min(2, Math.max(0.5, speed))));
+}
 
 function speakerAudio(voice: VoicePreset) {
   const entries = Object.entries(voice.speakerMix ?? {}).filter(([path, weight]) =>
@@ -98,13 +125,66 @@ export class GsvProvider implements TTSProvider {
     text: string,
     voice: VoicePreset,
     signal?: AbortSignal,
-    opts?: { timeoutMs?: number; config?: Config; captions?: boolean; forceMandarin?: boolean; narration?: boolean },
+    opts: GsvStreamOptions = {},
   ): AsyncIterable<ProviderChunk> {
     if (!voice.speakerAudioPath) throw new Error(`音色 "${voice.name}" 缺少 speakerAudioPath（参考音频路径）`);
     if (!voice.promptAudioPath) throw new Error(`音色 "${voice.name}" 缺少 promptAudioPath（提示音频路径）`);
     // promptText 留空时交给服务端：引擎支持 ASR 则自动转写，否则返回明确错误
 
-    const cfg = opts?.config ?? this.opts.getConfig();
+    const cfg = opts.config ?? this.opts.getConfig();
+    const input = gsvReading(text, cfg.lexicon);
+    const minimum = minimumAudioSeconds(input, cfg.gsvSpeed);
+    const timeoutMs = opts.timeoutMs ?? cfg.timeout;
+    const signals = [signal, timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined];
+    const operation = AbortSignal.any(signals.filter((item): item is AbortSignal => Boolean(item)));
+    if (!minimum) {
+      yield* this.requestAudio(input, voice, operation, cfg, opts, text);
+      return;
+    }
+
+    // A truncated attempt must not reach the player, WAV writer, captions or cache.
+    // Count real float32 samples rather than trusting the engine's duration field.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      operation.throwIfAborted();
+      const pending: ProviderChunk[] = [];
+      let seconds = 0;
+      let released = false;
+      const options = attempt ? { ...opts, forceMandarin: true } : opts;
+      for await (const chunk of this.requestAudio(input, voice, operation, cfg, options, text)) {
+        operation.throwIfAborted();
+        if (released) { yield chunk; continue; }
+        if (chunk.mime === 'audio/pcm-f32') {
+          if (!chunk.sampleRate || chunk.sampleRate < 8000 || chunk.sampleRate > 192000 || chunk.data.length % 4) {
+            throw new Error('GSV 返回的音频格式无效');
+          }
+          seconds += chunk.data.length / (4 * chunk.sampleRate);
+        }
+        pending.push(chunk);
+        if (seconds >= minimum) {
+          released = true;
+          yield* pending;
+          pending.length = 0;
+        }
+      }
+      if (released) return;
+      if (attempt || opts.forceMandarin) {
+        throw new Error('GSV 音频异常短，可能漏读（' + seconds.toFixed(2) + ' 秒）。请拆分文本或检查提示音与提示文本是否一致。');
+      }
+    }
+  }
+
+  private async *requestAudio(text: string, voice: VoicePreset, operation: AbortSignal,
+    cfg: Config, opts: GsvStreamOptions, original: string): AsyncIterable<ProviderChunk> {
+    // Each automatic homophone has the same UTF-16 length. Align in order,
+    // including engines that emit one character at a time.
+    let cursor = 0;
+    const caption = (value: string) => {
+      if (text === original || !value) return value;
+      const index = text.indexOf(value, cursor);
+      if (index < 0) return value;
+      cursor = index + value.length;
+      return original.slice(index, cursor);
+    };
     const noiseScale = voice.noiseScale;
     const body = {
       text,
@@ -120,11 +200,6 @@ export class GsvProvider implements TTSProvider {
       ...(typeof noiseScale === 'number' && Number.isFinite(noiseScale) && noiseScale >= 0 && noiseScale <= 2 ? { noise_scale: noiseScale } : {}),
       return_subtitles: opts?.captions ?? false,
     };
-
-    // 合并调用方取消信号与超时信号（timeoutMs=0 表示由调用方自行控制，不设超时）
-    const timeoutMs = opts?.timeoutMs ?? cfg.timeout;
-    const signals = [signal, timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined];
-    const operation = AbortSignal.any(signals.filter((item): item is AbortSignal => Boolean(item)));
 
     const send = () => fetch(`${cfg.apiUrl.replace(/\/$/, '')}/tts/stream`, {
       method: 'POST',
@@ -185,7 +260,7 @@ export class GsvProvider implements TTSProvider {
                   sampleRate,
                   cues: Array.isArray(data.subtitles) ? data.subtitles.flatMap(cue =>
                     typeof cue?.text === 'string' && typeof cue?.start_s === 'number' && typeof cue?.end_s === 'number' &&
-                    cue.end_s > cue.start_s ? [{ text: cue.text, start: cue.start_s, end: cue.end_s }] : []) : undefined,
+                    cue.end_s > cue.start_s ? [{ text: caption(cue.text), start: cue.start_s, end: cue.end_s }] : []) : undefined,
                 };
               }
             } else if (currentEvent === 'done') {

@@ -478,3 +478,68 @@ test('同步清单：只保留未改动音色的 trusted 标记', () => {
   assert.equal(removed, 1);
   assert.equal(manifest.trusted, undefined, '远端清单级 trusted 不得进入随包清单');
 });
+
+test('同源且哈希一致时只下载一次，仍保留两个独立文件', async () => {
+  const pkg = makePkg({ prompt: makePkg().speaker, sha256: { speaker: sha(speakerData), prompt: sha(speakerData) } });
+  const { VoiceRegistryManager } = await registryFixture(false, makeManifest([pkg]));
+  const config = { ...makeBaseConfig(freshInstallDir()), voiceRegistryUrl: 'https://example.com/404.json' };
+  const calls = [];
+  const registry = new VoiceRegistryManager({
+    getConfig: () => config,
+    writeConfig: async patch => Object.assign(config, patch),
+    fetchers: {
+      fetchText: async () => assert.fail('随包音色安装不需要远端清单'),
+      fetchBinary: async url => { calls.push(url); return speakerData; },
+    },
+  });
+  const result = await registry.install(pkg.id, false);
+  assert.ok(result.ok, result.message);
+  assert.deepEqual(calls, [pkg.speaker]);
+  assert.deepEqual(readFileSync(result.voice.promptAudioPath), speakerData);
+  writeFileSync(result.voice.speakerAudioPath, 'changed');
+  assert.deepEqual(readFileSync(result.voice.promptAudioPath), speakerData);
+});
+
+test('同源不同哈希不跳过提示音校验', async () => {
+  const pkg = makePkg({ prompt: makePkg().speaker });
+  const { VoiceRegistryManager } = await registryFixture(false, makeManifest([pkg]));
+  const config = makeBaseConfig(freshInstallDir());
+  const registry = new VoiceRegistryManager({
+    getConfig: () => config, writeConfig: async () => assert.fail('校验失败不应写入设置'),
+    fetchers: { fetchBinary: async () => speakerData },
+  });
+  assert.match((await registry.install(pkg.id, false)).message, /sha256/);
+});
+
+test('网关临时出错后重试', async () => {
+  let calls = 0;
+  const response = await fetchRetry(async () => new Response('', { status: ++calls === 1 ? 503 : 200 }), 'https://example.com');
+  assert.equal(calls, 2);
+  assert.equal(response.status, 200);
+});
+
+test('过期镜像不能覆盖新版随包音色清单', () => {
+  const old = makeManifest([makePkg()], { version: '1.0.5' });
+  const recent = makeManifest([makePkg()], { version: '1.0.10' });
+  assert.throws(() => mergeVoiceManifests(recent, old), /回退/);
+  assert.equal(mergeVoiceManifests(old, recent).manifest.version, '1.0.10');
+});
+
+test('接收文件中途超时，重新下载时丢弃部分数据并从头计算哈希', async () => {
+  const pkg = makePkg({ prompt: makePkg().speaker, sha256: { speaker: sha(speakerData), prompt: sha(speakerData) } });
+  const { VoiceRegistryManager } = await registryFixture(false, makeManifest([pkg]));
+  const config = makeBaseConfig(freshInstallDir());
+  let attempts = 0;
+  const registry = new VoiceRegistryManager({
+    getConfig: () => config,
+    writeConfig: async patch => Object.assign(config, patch),
+    fetch: async () => ++attempts === 1 ? new Response(new ReadableStream({
+      start(c) { c.enqueue(new Uint8Array([1, 2, 3])); },
+      pull(c) { c.error(new DOMException('timed out', 'TimeoutError')); },
+    })) : new Response(speakerData),
+  });
+  const result = await registry.install(pkg.id, false);
+  assert.ok(result.ok, result.message);
+  assert.equal(attempts, 2);
+  assert.deepEqual(readFileSync(result.voice.promptAudioPath), speakerData);
+});

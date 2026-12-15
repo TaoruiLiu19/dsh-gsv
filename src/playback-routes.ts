@@ -235,13 +235,6 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   route('/narration/mark.svg', ['GET'], () => new Response(studioMark, { headers: {
     'Content-Type': 'image/svg+xml', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
   } }));
-  route('/narration/cover.webp', ['GET', 'HEAD'], async request => {
-    const cover = await readFile(new URL('../docs/images/narration-ferry.webp', import.meta.url));
-    return new Response(request.method === 'HEAD' ? null : cover, { headers: {
-      'Content-Type': 'image/webp', 'Content-Length': String(cover.length),
-      'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
-    } });
-  });
   route('/narration/demo.mp3', ['GET', 'HEAD'], async request => {
     const clip = await readFile(new URL('../docs/images/novel-three-voices.mp3', import.meta.url));
     const response = serveAudioBytes(request, clip.length, 'audio/mpeg', (start, end) =>

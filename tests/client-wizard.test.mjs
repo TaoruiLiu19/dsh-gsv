@@ -164,7 +164,7 @@ test('缺模型时禁止启动，重测后可以启动、切换常驻并跳转�
   await ui.click('启动引擎');
   assert.equal(ui.button('外部服务').props.disabled, true);
   await ui.click('去音色市场');
-  assert.equal(ui.tab('market').props['aria-pressed'], true);
+  assert.equal(ui.tab('voice').props['aria-pressed'], true);
   ui.tab('engine').props.onClick();
   await ui.click('开始检测');
   await ui.click('停止引擎');
@@ -175,7 +175,7 @@ test('缺模型时禁止启动，重测后可以启动、切换常驻并跳转�
   ui.report.next = 'test';
   await ui.click('重新检测');
   await ui.click('去试听');
-  assert.equal(ui.tab('voice').props['aria-pressed'], true);
+  assert.equal(ui.tab('reading').props['aria-pressed'], true);
 });
 
 test('外部引擎地址拒绝凭据，检测时不展示托管模型或启停按钮，允许切回本机', async t => {

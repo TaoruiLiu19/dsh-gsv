@@ -323,3 +323,33 @@ test('GsvProvider：未知音色名称报错而不是回退到默认预设', asy
     stub.restore();
   }
 });
+
+test('GSV 试听与通用合成拒绝不存在的显式预设，省略音色仍可使用默认值', async () => {
+  const { registerPlaybackRoutes } = await import('../lib/playback-routes.js');
+  const config = () => ({ ...baseConfig, defaultVoice: '旁白', voices: [
+    { name: '旁白', speakerAudioPath: 'a.wav', promptAudioPath: 'p.wav', promptText: '示例' },
+  ] });
+  const tts = new TTSService(config, {});
+  const jobs = [];
+  tts.synthesizePart = async job => {
+    jobs.push(job.voice.name);
+    return { audioUrl: '/preview.wav', audioLen: 1 };
+  };
+  assert.equal(tts.prepareJob('早上好。').voice.name, '旁白');
+  await assert.rejects(tts.synthesize('早上好。', '已移除'), { status: 400 });
+  const routes = new Map();
+  registerPlaybackRoutes({ effect() {}, on() {}, connection: { fetch: {
+    register(route) { routes.set(route.path, route); },
+  } } }, { config, tts, previewText: '早上好。' });
+  const path = '/api/dsh-gsv-tts/provider/preview';
+  const preview = voice => routes.get(path).fetch(new Request('http://localhost' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'gsv', voice }),
+  }));
+  const missing = await preview('已移除');
+  assert.equal(missing.status, 400);
+  assert.match((await missing.json()).message, /已移除/u);
+  assert.deepEqual(jobs, []);
+  assert.equal((await (await preview('旁白')).json()).voiceUsed, '旁白');
+  assert.deepEqual(jobs, ['旁白']);
+});

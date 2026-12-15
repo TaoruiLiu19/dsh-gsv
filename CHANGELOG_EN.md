@@ -2,6 +2,24 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0-beta.8] - 2026-12-15
+
+- Open Voice Settings on Read aloud. Use Voices to manage presets, the market and pronunciation, and Engines to configure providers.
+- Move the narration studio under Extras. Remove the illustrated covers from the interface and documentation, keeping the sample player.
+
+## [5.9.0-beta.7] - 2026-12-15
+
+- Correct the Erii prompt transcript and migrate only matching original market presets. Preserve edited transcripts and audio files.
+- Tune sampling and clause boundaries for longer Mandarin passages. Improve two ambiguous readings while retaining the original captions.
+- Decode isolated Han characters in Mandarin. Check sample counts of longer Chinese passages and their clauses. Retry unusually short results once, then report an error. Partial omissions or repetitions may still go undetected.
+- Download identical verified recordings once and keep independent copies. Retry transient gateway failures and block manifest downgrades.
+
+## [5.9.0-beta.6] - 2026-12-15
+
+- Keep book uploads on the desktop origin. Localize navigation and media URLs without changing manuscript or role data.
+- Check for unsaved changes on Escape, panel close and return to DSH. Allow the editor to stay open.
+- Reject unknown explicit GSV presets in preview and synthesis. Distinguish the npm default from local preview packages.
+
 ## [5.9.0-beta.5] - 2026-12-15
 
 - Fixed the voice-market trust boundary: only voices explicitly marked `trusted` in the bundled manifest install without confirmation; inclusion in the manifest no longer grants trust by itself. The manifest sync keeps review results for unchanged entries and resets added or changed entries to confirmation-required.

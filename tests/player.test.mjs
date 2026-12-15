@@ -314,3 +314,21 @@ test('play（barge-in）会清空 backlog', async () => {
   assert.equal(player.isActive('m2'), false, 'backlog 应被清空');
   assert.equal(player.isActive('m3'), true);
 });
+
+test('桌面音频时长为 Infinity 时用已合成片段时长，直播仍显示未知', async () => {
+  await loadPlayer();
+  player.play('preview:1', [{ url: 'clip.wav', duration: 9.7 }]);
+  const audio = FakeAudio.instances[0];
+  audio.duration = Infinity;
+  audio.currentTime = 2;
+  assert.equal(player.progress().total, 9.7);
+  assert.equal(player.progress().elapsed, 2);
+  audio.duration = 9.9;
+  assert.equal(player.progress().total, 9.9);
+  player.stop();
+  player.play('stream', [{ url: 'speech', duration: 0, live: true }]);
+  FakeAudio.instances.at(-1).duration = Infinity;
+  assert.equal(player.progress().live, true);
+  assert.equal(player.progress().total, 0);
+  player.stop();
+});

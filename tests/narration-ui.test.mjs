@@ -448,3 +448,32 @@ test('字幕按原音频计算时间，保留换角停顿且不将台词当作�
   assert.equal(report.savedAs, '夜航.srt');
   assert.equal(report.captions, '1\r\n00:00:00,000 --> 00:00:01,100\r\n甲：晚安\r\n\r\n2\r\n00:00:01,450 --> 00:00:03,450\r\n乙：&lt;i&gt;再见\r\n');
 });
+
+async function desktopLinksAndExit() {
+  try {
+    const one = selector => document.querySelector(selector);
+    const check = (ok, message) => { if (!ok) throw Error(message); };
+    const host = 'http://127.0.0.1:44333';
+    const view = '/api/dsh-gsv-tts/narration?id=1#listen';
+    const sound = '/api/dsh-gsv-tts/audio?file=a.wav';
+    const original = host + view;
+    const record = localizeUrls({ viewUrl: original, audioUrl: host + sound, title: original, script: original,
+      parts: [{ text: original, url: host + sound }], chapters: [{ viewUrl: original }],
+      cast: { url: original, viewUrl: original }, listening: { viewUrl: original } });
+    check([record.viewUrl, record.chapters[0].viewUrl, record.listening.viewUrl].every(v => v === view), 'Wrong view URL');
+    check(record.parts[0].url === sound && record.audioUrl === sound, 'Wrong media URL');
+    check([record.title, record.script, record.cast.url, record.cast.viewUrl, record.parts[0].text]
+      .every(v => v === original), 'Non-link data was rewritten');
+    const input = one('#script');
+    input.value = '旁白｜保留这段文字。';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    one('#backToDsh').click();
+    check(one('#leaveStudio').open, 'Missing confirmation');
+    one('#stayInStudio').click();
+    check(!one('#leaveStudio').open && input.value.includes('保留'), 'Lost unsaved edits');
+    window.report({ success: true });
+  } catch (error) { window.report({ failure: error.message }); }
+}
+test('工作台仅转换媒体和导航地址，返回时保护未保存的文稿', { skip: !browser }, async t => {
+  assert.ok((await exerciseWorkbench(t, '/desktop', null, desktopLinksAndExit)).success);
+});

@@ -1,5 +1,3 @@
-import { TTS_API_PATH } from './audio-store.js';
-
 export const narrationStyle = `
 :root{color-scheme:light;--paper:#fff;--soft:#f6f5f1;--ink:#1f2824;--text:#3f4b45;--muted:#5f6d67;--border:#e2e4de;--rule:#edf0ea;--accent:#0d6b61;--tint:#e9f3ef;--brand:#0e6f63;--warn:#a45a22;--honey:#fbf2e7;--shadow:0 3px 10px #1e2a2410,0 1px 2px #1e2a2408;font:15px/1.55 "Inter","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
 :root.dark{color-scheme:dark;--paper:#1c211f;--soft:#121615;--ink:#eef2ef;--text:#c9d2cd;--muted:#96a39c;--border:#343d38;--rule:#29322e;--accent:#7bd9c7;--tint:#1a3732;--brand:#0b6f64;--warn:#f1b679;--honey:#3b2e20;--shadow:0 3px 12px #00000024}
@@ -41,21 +39,26 @@ nav button[aria-current]::after{content:"";position:absolute;bottom:-1px;left:3p
 .tools #theme:hover{color:var(--accent);background:var(--tint)}
 #newSession{color:var(--accent);margin-right:10px;background:var(--tint);border-color:transparent}
 #book{margin-bottom:16px;font-size:20px;font-weight:650}
-#sample{display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px 36px;margin-bottom:var(--gap);border-radius:18px;color:white;
- background:linear-gradient(90deg,#101615e6,#11171540 42%,transparent 68%),url("${TTS_API_PATH}/narration/cover.webp") center 39%/cover #14201e;min-height:218px}
-.eyebrow{font-size:13px;letter-spacing:.035em;font-weight:550;color:#fff}
-.eyebrow span{padding-left:12px;margin-left:3px;border-left:1px solid #ffffff66;color:#d6e2dd;line-height:1.1;font-weight:400}
-#sample h2{font:600 44px/1.25 "Songti SC","STSong",SimSun,serif;letter-spacing:.15em}
+#sample{display:flex;flex-direction:column;gap:8px;padding:18px 22px;margin-bottom:var(--gap);border-radius:16px;background:var(--paper);border:1px solid var(--border);color:var(--ink)}
+.eyebrow{font-size:13px;font-weight:550;color:var(--accent)}
+.eyebrow span{padding-left:12px;margin-left:3px;border-left:1px solid var(--border);color:var(--muted);line-height:1.1;font-weight:400}
+#sample h2{font-size:22px;line-height:1.25;font-weight:600}
 .transport{gap:16px;margin-top:4px}
-#playSample{width:44px;height:44px;flex:none;border:none;border-radius:50%;background:#fafaf7;color:#20302b;padding:0;box-shadow:0 4px 15px #0000001f}
-#playSample:hover{background:#e5f1ed}
+#playSample{width:44px;height:44px;flex:none;border:none;border-radius:50%;background:var(--brand);color:white;padding:0;box-shadow:0 4px 15px #0000001f}
+#playSample:hover{filter:brightness(1.12)}
 #playSample[aria-pressed=false] path+path,#playSample[aria-pressed=true] path:first-child{display:none}
 .waveform{position:relative;width:256px;display:flex;align-items:center;height:40px}
-.waveform svg{width:100%;height:30px;fill:white}
+.waveform svg{width:100%;height:30px;fill:var(--muted)}
 #sampleSeek{position:absolute;inset:0;margin:0;height:100%;opacity:0;cursor:pointer}
-.waveform:focus-within,#playSample:focus-visible{outline:2px solid white;outline-offset:3px}
+.waveform:focus-within,#playSample:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #sampleTime,#sampleStatus{white-space:nowrap;font:500 13px/1.4 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 #sampleStatus:empty{display:none}
+@media(min-width:761px){
+  #sample{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px 32px;padding:16px 22px}
+  #sample .transport{grid-column:2;grid-row:1/3;margin:0;justify-content:flex-end}
+  #sample .waveform{width:min(100%,520px)}
+  #sampleStatus{grid-column:1/-1;white-space:normal}
+}
 #editor{display:grid;grid-template-columns:minmax(0,1fr) 358px;gap:var(--gap);align-items:start}
 .manuscript,.console,main>section,#bookUpload,dialog{padding:var(--pad);background:var(--paper);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow);scroll-margin:16px}
 .manuscript{display:flex;flex-direction:column}
@@ -124,8 +127,9 @@ details[open]>summary::after{transform:rotate(45deg)}
 #reviewLines .playing-range{background:var(--tint);border-left:3px solid var(--accent);padding-inline:10px}
 #reviewLines .add-role,#nextReviewChapter{color:var(--accent)}
 #reviewLines button,#reviewLines select{padding:7px;font-size:13px}
-#roleDialog{width:min(410px,calc(100% - 2rem));color:var(--ink)}
-#roleDialog::backdrop{background:#0d1514a6}
+#roleDialog,#leaveStudio{width:min(410px,calc(100% - 2rem));color:var(--ink)}
+#leaveStudio form{display:grid;gap:14px}#leaveStudio h2,#leaveStudio p{margin:0}#discardStudioEdits{color:var(--warn)}
+#roleDialog::backdrop,#leaveStudio::backdrop{background:#0d1514a6}
 #roleExcerpt{margin-bottom:16px}
 #roleName{margin:8px 0}
 #bookUpload,.creating #history{max-width:780px;margin:0 auto}
@@ -189,7 +193,6 @@ main:not(.creating) :is(#generate,#submitBookFile),#generateListen,#listenBookFi
   .bar{flex-wrap:wrap;padding-top:12px;row-gap:6px}
   main:not(.creating) .bar{padding-block:12px}
   nav{order:1;width:100%;height:48px;justify-content:center;gap:24px}
-  #sample{min-height:184px;padding:20px 26px}
   .waveform{width:196px}
   #script{height:205px;min-height:150px}
 }
@@ -202,10 +205,9 @@ main:not(.creating) :is(#generate,#submitBookFile),#generateListen,#listenBookFi
   nav{justify-content:space-around;gap:0}
   nav button{font-size:14px;gap:5px;padding:0 3px}
   nav .icon{width:16px}
-  #sample{border-radius:14px;min-height:166px;gap:7px;background-size:cover,cover,auto 100%;background-position:50% 50%,50% 50%,70% 50%;padding:16px 18px;background-image:linear-gradient(90deg,#101615d6,transparent 70%),linear-gradient(0deg,#111715e0,transparent 45%),url("${TTS_API_PATH}/narration/cover.webp")}
+  #sample{padding:16px 18px}
   .eyebrow,.eyebrow span{font-size:11px}
-  #sample h2{font-size:34px}
-  .transport{gap:10px;margin-top:14px}
+  .transport{gap:10px;margin-top:4px}
   .waveform{flex:1 1 auto}
   #sampleTime{font-size:12px}
   #playSample{height:38px;width:38px}

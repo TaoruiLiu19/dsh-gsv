@@ -7,6 +7,7 @@ import { AudioStore } from '../lib/audio-store.js';
 import { snapshotConfig } from '../lib/config.js';
 import { NarrationTasks } from '../lib/narration-tasks.js';
 import { registerPlaybackRoutes } from '../lib/playback-routes.js';
+import { narrationStyle } from '../lib/narration-theme.js';
 import { narrationScript } from '../lib/narration-page.js';
 
 async function workbench(t) {
@@ -73,12 +74,6 @@ test('工作台脚本可解析，安装包内三声样片可直接播放', async
   assert.equal(seek.status, 206);
   assert.equal(seek.headers.get('content-range'), 'bytes 345-567/' + full.length);
   assert.deepEqual(Buffer.from(await seek.arrayBuffer()), full.subarray(345, 568));
-  const head = await request('cover.webp', undefined, { method: 'HEAD' });
-  const cover = await request('cover.webp');
-  assert.equal(head.headers.get('content-type'), 'image/webp');
-  assert.equal(head.body, null);
-  const bytes = Buffer.from(await cover.arrayBuffer());
-  assert.equal(Number(head.headers.get('content-length')), bytes.length);
-  assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+  assert.doesNotMatch(narrationStyle, /cover\.webp|narration-ferry/);
   assert.equal((await request('mark.svg')).headers.get('content-type'), 'image/svg+xml');
 });

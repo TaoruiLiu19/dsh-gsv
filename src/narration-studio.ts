@@ -38,7 +38,7 @@ export const studioSample = `
     <div class="waveform">
       <svg viewBox="0 0 312 32" preserveAspectRatio="none" aria-hidden="true">
         <defs><g id="peaks">${waveform}</g><clipPath id="played"><rect id="playedWidth" width="0" height="32"/></clipPath></defs>
-        <use href="#peaks" opacity=".6"/><use href="#peaks" clip-path="url(#played)" fill="#ffc28f"/>
+        <use href="#peaks" opacity=".4"/><use href="#peaks" clip-path="url(#played)" fill="var(--accent)"/>
       </svg>
       <input id="sampleSeek" aria-label="样片进度" type="range" min="0" max="8.56" step="0.01" value="0">
     </div>
