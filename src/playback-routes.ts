@@ -456,11 +456,22 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     }, request.signal, 'gsv');
     return json({ audioUrl: audio.audioUrl, audioLen: audio.audioLen, voiceUsed: name });
   });
-  route('/registry/list', ['POST'], async request => json(await registry.list(string((await readJson(request)).registryUrl))));
+  route('/registry/list', ['POST'], async request => {
+    const body = await readJson(request);
+    return json(await registry.list(body.bundledOnly === true ? '' : string(body.registryUrl), request.signal));
+  });
+  route('/registry/sample', ['POST'], async request => {
+    const { id, revision, confirm } = await readJson(request);
+    if (typeof id !== 'string' || !id || typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision)) {
+      throw new HttpError(400, '请从市场选择要试听的音色');
+    }
+    return json(await registry.sample(id, revision, confirm === true, request.signal));
+  });
   route('/registry/install', ['POST'], async request => {
-    const { id, confirm } = await readJson(request);
+    const { id, confirm, revision } = await readJson(request);
     if (typeof id !== 'string' || !id) throw new HttpError(400, '缺少 id');
-    return json(await registry.install(id, confirm === true));
+    if (revision !== undefined && typeof revision !== 'string') throw new HttpError(400, '无效的清单版本');
+    return json(await registry.install(id, confirm === true, revision));
   });
   route('/registry/remove', ['POST'], async request => {
     const { id, deleteFiles } = await readJson(request);

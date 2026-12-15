@@ -9,6 +9,8 @@ import { copyFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, readFi
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { validateManifest, VoiceRegistryManager, fetchRetry, MAX_FILE_BYTES, MAX_MANIFEST_BYTES } from '../lib/voice-registry.js';
+import { AudioStore } from '../lib/audio-store.js';
+import { registerPlaybackRoutes } from '../lib/playback-routes.js';
 import { VoiceManager } from '../lib/voice-manager.js';
 import { mergeVoiceManifests } from '../scripts/merge-voices.mjs';
 
@@ -542,4 +544,168 @@ test('接收文件中途超时，重新下载时丢弃部分数据并从头计�
   assert.ok(result.ok, result.message);
   assert.equal(attempts, 2);
   assert.deepEqual(readFileSync(result.voice.promptAudioPath), speakerData);
+});
+
+function marketRoutes(registry, audio) {
+  const routes = new Map();
+  registerPlaybackRoutes({
+    effect() {}, on() {}, connection: { fetch: { register(route) { routes.set(route.path, route); } } },
+  }, { registry, audio });
+  return (path, body, signal) => {
+    const url = '/api/dsh-gsv-tts/registry/' + path;
+    return routes.get(url).fetch(new Request('http://127.0.0.1' + url, {
+      method: 'POST', body: JSON.stringify(body), signal, headers: { 'content-type': 'application/json' },
+    }));
+  };
+}
+
+test('市场原音不依赖语音引擎。只用清单地址，绑定音频与许可，缓存命中仍需确认，安装复核并复用下载', async t => {
+  const config = { ...makeBaseConfig(freshInstallDir()), provider: 'edge', defaultVoice: 'zh-CN-XiaoxiaoNeural',
+    voiceRegistryUrl: 'https://example.com/registry.json' };
+  const audio = new AudioStore(undefined, 'sample', freshInstallDir());
+  t.after(() => audio.dispose());
+  const urls = [], writes = [];
+  const pkg = makePkg({ speaker: 'https://example.com/test.m4a', prompt: 'https://example.com/test.m4a',
+    sha256: { speaker: sha(speakerData), prompt: sha(speakerData) } });
+  const registry = new VoiceRegistryManager({
+    audio, getConfig: () => config, writeConfig: async patch => { writes.push(patch); Object.assign(config, patch); },
+    fetch: async url => {
+      urls.push(url);
+      return url === config.voiceRegistryUrl ? Response.json(makeManifest([pkg])) : new Response(speakerData);
+    },
+  });
+  const post = marketRoutes(registry, audio);
+  assert.equal((await (await post('list', { bundledOnly: true })).json()).source, 'bundled');
+  assert.deepEqual(urls, []);
+  const listing = await (await post('list', {})).json();
+  const { id, trusted, revision } = listing.voices.find(v => v.id === pkg.id);
+  assert.equal(trusted, false);
+  const form = { id, revision, speaker: 'https://other.example.com/unlisted.mp3', confirm: true };
+  assert.equal((await post('sample', { id })).status, 400);
+  assert.match((await (await post('sample', { id, revision, confirm: 'true' })).json()).message, /确认/);
+  pkg.license = 'new';
+  assert.match((await (await post('sample', form)).json()).message, /变化/);
+  assert.match((await (await post('install', form)).json()).message, /变化/);
+  assert.ok(urls.every(url => url === config.voiceRegistryUrl));
+  pkg.license = 'MIT';
+  const first = await (await post('sample', form)).json();
+  assert.match(first.audioUrl, /market_[0-9a-f]{64}\.m4a/);
+  const sample = audio.serve(new Request(new URL(first.audioUrl, 'http://127.0.0.1'), { headers: { range: 'bytes=0-3' } }));
+  assert.equal(sample.status, 206);
+  assert.equal(sample.headers.get('content-type'), 'audio/mp4');
+  assert.deepEqual(Buffer.from(await sample.arrayBuffer()), speakerData.subarray(0, 4));
+  assert.match((await (await post('sample', { id, revision })).json()).message, /确认/);
+  assert.deepEqual(await (await post('sample', form)).json(), first);
+  assert.deepEqual(writes, []);
+  const installed = await (await post('install', form)).json();
+  assert.equal(installed.ok, true);
+  assert.deepEqual(installed.voices, config.voices);
+  assert.deepEqual(urls.filter(url => url !== config.voiceRegistryUrl), [pkg.speaker]);
+  assert.equal(config.provider, 'edge');
+  assert.equal(config.defaultVoice, 'zh-CN-XiaoxiaoNeural');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(readFileSync(config.voices[0].speakerAudioPath), speakerData);
+  // A fresh audio cache must still play the installed speaker without fetching the audio again.
+  const coldAudio = new AudioStore(undefined, 'new-session', freshInstallDir());
+  t.after(() => coldAudio.dispose());
+  const coldRegistry = new VoiceRegistryManager({ audio:coldAudio, getConfig:()=>config,
+    writeConfig:async()=>assert.fail(), fetch: async url => {
+      assert.equal(url,config.voiceRegistryUrl);
+      return Response.json(makeManifest([pkg]));
+    } });
+  assert.ok((await coldRegistry.sample(id,revision,true,new AbortController().signal)).audioUrl);
+  const removal = await (await post('remove', { id })).json();
+  assert.equal(removal.ok, true);
+  assert.deepEqual(removal.voices, []);
+});
+
+test('随包可信原音支持离线试听，缓存被替换则阻止安装，拒绝覆盖自建同名预设', async t => {
+  const { VoiceRegistryManager } = await registryFixture(true);
+  const config = makeBaseConfig(freshInstallDir());
+  const audio = new AudioStore(undefined, '', freshInstallDir());
+  t.after(() => audio.dispose());
+  const registry = new VoiceRegistryManager({ audio, getConfig: () => config,
+    writeConfig: async () => assert.fail(), fetch: async () => assert.fail() });
+  const { id, revision } = (await registry.list()).voices[0];
+  const sampled = await registry.sample(id, revision, false, new AbortController().signal);
+  const filename = new URL(sampled.audioUrl, 'http://127.0.0.1').searchParams.get('file');
+  assert.deepEqual(readFileSync(join(audio.directory, filename)), speakerData);
+  writeFileSync(join(audio.directory, filename), promptData);
+  assert.match((await registry.install(id, false)).message, /sha256/);
+  config.voices.push({ name: 'Test Voice', source: 'user' });
+  assert.match((await registry.install(id, false)).message, /同名/);
+  assert.equal(config.voices.length, 1);
+});
+
+test('原音下载取消或哈希不符时不发布缓存，取消后不重试且队列可继续使用', async t => {
+  const { VoiceRegistryManager } = await registryFixture(false);
+  const config = makeBaseConfig(freshInstallDir());
+  const audio = new AudioStore(undefined, '', freshInstallDir());
+  t.after(() => audio.dispose());
+  const started = Promise.withResolvers();
+  let calls = 0;
+  const registry = new VoiceRegistryManager({
+    audio, getConfig: () => config, writeConfig: async () => assert.fail(),
+    fetch: async (_url, opts) => {
+      calls++;
+      if (calls === 1) return new Promise((_, reject) => {
+        opts.signal.addEventListener('abort', () => reject(opts.signal.reason));
+        started.resolve();
+      });
+      return new Response(calls === 2 ? promptData : speakerData);
+    },
+  });
+  const { id, revision } = (await registry.list()).voices[0];
+  const abort = new AbortController();
+  const request = registry.sample(id, revision, false, abort.signal);
+  await started.promise;
+  abort.abort();
+  await assert.rejects(request, { name: 'AbortError' });
+  assert.equal(calls, 1);
+  const signal = new AbortController().signal;
+  await assert.rejects(registry.sample(id, revision, false, signal), /sha256/);
+  assert.deepEqual(readdirSync(audio.directory), []);
+  assert.ok((await registry.sample(id, revision, false, signal)).audioUrl);
+  assert.equal(calls, 3);
+});
+
+test('只有内置的已知公开录音在连接失败时改用镜像，摘要不符和资源缺失直接停止', async t => {
+  const url = 'https://raw.githubusercontent.com/TaoruiLiu19/gsv-market/main/voices/cn-yujie.mp3';
+  const cdn = 'https://cdn.jsdelivr.net/gh/TaoruiLiu19/gsv-market@main/voices/cn-yujie.mp3';
+  const pkg = makePkg({ speaker:url, prompt:url, sha256:{ speaker:sha(speakerData), prompt:sha(speakerData) } });
+  const fixture = await registryFixture(false, makeManifest([pkg]));
+  const audio = new AudioStore(undefined, '', freshInstallDir());
+  t.after(() => audio.dispose());
+  const config = makeBaseConfig(freshInstallDir());
+  const requests = [];
+  let mode = 'digest';
+  const registry = new fixture.VoiceRegistryManager({ audio, getConfig: () => config, writeConfig:async()=>assert.fail(),
+    fetch: async (address, opts) => {
+      requests.push(address);
+      if (mode === 'dual' && address === cdn) throw new DOMException('timeout','TimeoutError');
+      if (address.startsWith('https://api.github.com/')) assert.equal(opts.headers.Accept, 'application/vnd.github.raw+json');
+      if (mode === 'digest') return new Response(promptData);
+      if (mode === 'missing') return new Response('', {status:404});
+      if (address === url) throw new TypeError('fetch failed');
+      return new Response(speakerData);
+    } });
+  const info = (await registry.list()).voices[0];
+  assert.deepEqual(info.mirrors, ['cdn.jsdelivr.net', 'api.github.com']);
+  const sample = () => registry.sample(pkg.id, info.revision, false, new AbortController().signal);
+  await assert.rejects(sample(), /sha256/);
+  mode = 'missing';
+  await assert.rejects(sample(), /HTTP 404/);
+  mode = 'timeout';
+  assert.match((await sample()).audioUrl,/market_/);
+  assert.deepEqual(requests, [url, url, url, cdn]);
+  rmSync(join(audio.directory,readdirSync(audio.directory)[0]));
+  mode = 'dual';
+  assert.match((await sample()).audioUrl,/market_/);
+  assert.deepEqual(requests.slice(-3), [url, cdn,
+    'https://api.github.com/repos/TaoruiLiu19/gsv-market/contents/voices/cn-yujie.mp3?ref=main']);
+  const remote = new VoiceRegistryManager({ getConfig: () => config, writeConfig:async()=>assert.fail(),
+    fetchers: { fetchText: async () => JSON.stringify(makeManifest([{ ...pkg, mirrors:['untrusted.example'] }])) } });
+  const remoteInfo = (await remote.list('https://example.com/list')).voices.find(v=>v.id===pkg.id);
+  assert.deepEqual(remoteInfo.mirrors, []);
+  assert.equal(remoteInfo.trusted,false);
 });

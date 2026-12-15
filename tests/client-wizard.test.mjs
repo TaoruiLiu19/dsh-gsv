@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
 
-const client = new Function('window', 'fetch', 'navigator', readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8'));
+const client = new Function('window', 'fetch', 'navigator', 'Audio', readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8'));
 const jsx = { jsx: (type, props) => ({ type, props }) };
 jsx.jsxs = jsx.jsx;
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
@@ -24,6 +24,7 @@ function hooks() {
       return [state.value, next => { state.value = typeof next === 'function' ? next(state.value) : next; }];
     },
     useRef(init) { return current[index++] ??= { current: init }; },
+    useSyncExternalStore(_subscribe, getSnapshot) { current[index++] ??= {}; return getSnapshot(); },
     useCallback(fn) { return current[index++] ??= fn; },
     useEffect(run, deps) {
       const effect = current[index++] ??= {};
@@ -46,7 +47,7 @@ function hooks() {
   return { react, render, unmount, dispose: () => mounted.forEach((_, component) => unmount(component)) };
 }
 
-async function setup(t, { language = 'zh', writable = true, apiUrl = 'http://localhost:9880', running = false } = {}) {
+async function setup(t, { market, language = 'zh', writable = true, apiUrl = 'http://localhost:9880', running = false } = {}) {
   const report = {
     next: 'install', summary: '可安装本机引擎', action: '请确认安装目录并授权。',
     external: false, running, installed: false, canStart: false, pythonVersion: '3.12', gitVersion: '2.53',
@@ -63,6 +64,9 @@ async function setup(t, { language = 'zh', writable = true, apiUrl = 'http://loc
   async function fetch(url, options = {}) {
     const action = url.replace(/^api\/dsh-gsv-tts\/engine\//, '');
     calls.push((options.method ?? 'GET') + ' ' + action);
+    if (market && /\/(registry\/[^/]+|preview|settings\/voice)$/.test(url)) {
+      return market.request(url.replace('api/dsh-gsv-tts/', ''), JSON.parse(options.body), options.signal, update);
+    }
     if (action === 'diagnostics') {
       api.signal = options.signal;
       return Response.json(report, { status: api.status });
@@ -74,7 +78,7 @@ async function setup(t, { language = 'zh', writable = true, apiUrl = 'http://loc
     }
     return Response.json({ ok: true, running: report.running });
   }
-  let snap = { status: 'ready', writable, value: { apiUrl, provider: 'gsv', engineMode: 'eco' } };
+  let snap = { status: 'ready', writable, value: { apiUrl, provider: market ? 'edge' : 'gsv', engineMode: 'eco', voices:[] } };
   function update(patch) {
     snap = { ...snap, value: { ...snap.value, ...patch } };
     listeners.forEach(fn => fn());
@@ -94,7 +98,7 @@ async function setup(t, { language = 'zh', writable = true, apiUrl = 'http://loc
   let section, plugin, strings, wizard;
   client({ __ModuleLoader__: { load(entry) {
     plugin = entry.factory(name => ({ react: runtime.react, 'react/jsx-runtime': jsx, '@deepseek-ai/dsh-client-ui-primitives': {} })[name]);
-  } } }, fetch, nav);
+  } } }, fetch, nav, market?.Audio);
   plugin.apply({
     locale: { register(_, locales) { strings = locales[language]; }, bind: () => key => strings[key] ?? key },
     configForms: { get: () => scope },
@@ -112,6 +116,13 @@ async function setup(t, { language = 'zh', writable = true, apiUrl = 'http://loc
   function render() {
     const root = runtime.render(section.component, section.props);
     const nodes = flatten(root);
+    if (market) {
+      const card = nodes.find(node => node.type?.name === 'TtsSettingsCard');
+      const content = runtime.render(card.type,card.props);
+      const listing = flatten(content).find(node => node.type?.name === 'VoiceMarket');
+      const panel = listing && runtime.render(listing.type, listing.props);
+      return { nodes:flatten(panel), text:text(panel), tabs:nodes.filter(node => node.props['data-view']) };
+    }
     const child = nodes.find(node => node.type?.name === 'EngineWizard');
     if (!child && wizard) runtime.unmount(wizard);
     wizard = child?.type;
@@ -129,7 +140,9 @@ async function setup(t, { language = 'zh', writable = true, apiUrl = 'http://loc
   }
   render();
   await setImmediate(); // Let the initial /engine/status callback settle.
-  tab('engine').props.onClick();
+  tab(market ? 'voice' : 'engine').props.onClick();
+  render();
+  await setImmediate();
   assert.ok(render().nodes.length);
   return { render, tab, button, click, report, nav, api, calls, copied, writes, update };
 }
@@ -234,4 +247,79 @@ test('独立运行的本机服务显示实际推理设备，隐藏托管安装�
   assert.equal(ui.button('Stop engine'), undefined);
   assert.equal(ui.button('Copy setup request'), undefined);
   assert.deepEqual(ui.calls, ['GET status', 'GET diagnostics']);
+});
+
+test('市场确认只传清单标识。原音、切换试听、安装和套用都不会错误切换或覆盖另一个请求', async t => {
+  const pkg = { id:'test-voice', name:'测试音色', author:'Tester', license:'CC0', trusted:false,
+    speaker:'https://example.com/voice.wav', prompt:'https://example.com/prompt.wav', revision:'a'.repeat(64) };
+  const preset = { id:pkg.id, name:'本地名称', source:'registry', speakerAudioPath:'speaker.wav',
+    promptAudioPath:'prompt.wav', promptText:'你好。', noiseScale:0.7, speakerMix:{ 'a.wav':1 } };
+  const calls = [], media = [];
+  const first = Promise.withResolvers();
+  const ui = await setup(t, { market: {
+    Audio:class extends EventTarget {
+      constructor(url) { super(); this.url = url; this.duration = 2; media.push(this); }
+      play() { this.dispatchEvent(new Event('playing')); return Promise.resolve(); }
+      pause() { this.paused = true; }
+      removeAttribute() {}
+      load() {}
+    },
+    async request(path, body, signal, update) {
+      calls.push({ path, body, signal });
+      if (path === 'registry/list') return Response.json({ voices:[pkg], version:'1',source:'bundled' });
+      if (path === 'registry/sample') {
+        if (calls.filter(c => c.path === path).length === 1) return first.promise;
+        return Response.json({ audioUrl:'/cached-original.wav' });
+      }
+      if (path === 'registry/install') {
+        update({ voices:[preset] });
+        return Response.json({ok:true, voices:[preset]});
+      }
+      if (path === 'preview') return Response.json({ audioUrl:'/synth.wav' });
+      if (path === 'settings/voice') {
+        const next = { provider:body.provider, defaultVoice:body.voice };
+        update(next);
+        return Response.json(next);
+      }
+      throw Error(path);
+    }
+  } });
+  assert.deepEqual(calls.map(c => [c.path,c.body]), [['registry/list',{bundledOnly:true}]]);
+  await ui.click('听原音');
+  await ui.click('取消');
+  assert.equal(calls.length, 1);
+  await ui.click('听原音');
+  const pending = ui.click('确认试听');
+  await setImmediate();
+  assert.deepEqual(calls.at(-1).body,{id:pkg.id,revision:pkg.revision,confirm:true});
+  await ui.click('停止');
+  assert.ok(calls.at(-1).signal.aborted);
+  await ui.click('听原音');
+  await ui.click('确认试听');
+  first.resolve(Response.json({audioUrl:'/stale.wav'}));
+  await pending;
+  assert.equal(media.length,1);
+  assert.equal(media[0].url,'/cached-original.wav');
+  assert.ok(!media[0].paused);
+  await ui.click('停止');
+  assert.ok(media[0].paused);
+  await ui.click('安装');
+  assert.ok(!calls.some(c => c.path === 'registry/install'));
+  await ui.click('确认安装');
+  assert.equal(calls.at(-1).path,'registry/install');
+  assert.deepEqual(calls.at(-1).body,{id:pkg.id,revision:pkg.revision,confirm:true});
+  assert.ok(!ui.render().nodes.some(node => node.props.role === 'alert'));
+  await ui.click('合成试听');
+  assert.equal(calls.at(-1).path,'preview');
+  const { voice } = calls.at(-1).body;
+  assert.equal(voice.speakerAudioPath,'speaker.wav');
+  assert.deepEqual(voice.speakerMix,preset.speakerMix);
+  assert.equal(voice.noiseScale,preset.noiseScale);
+  assert.equal(media.at(-1).url,'/synth.wav');
+  assert.ok(!calls.some(c=>c.path === 'settings/voice'));
+  await ui.click('切换到 GSV 并使用');
+  await setImmediate();
+  assert.ok(media.at(-1).paused);
+  assert.deepEqual(calls.at(-1).body,{provider:'gsv',voice:preset.name});
+  assert.ok(ui.render().text.includes('当前音色'));
 });

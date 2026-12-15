@@ -156,6 +156,13 @@ body[data-ds-dark-theme] ._gsv_console{--ink:#eef2ef;--muted:#9ba8a1;--accent:#7
 ._gsv_console ._gs_entry>div{flex:auto;min-width:0}
 ._gsv_console ._gs_entry ._gs_avatar{width:44px;height:48px;flex-basis:44px;position:relative;overflow:hidden}
 ._gs_entry ._gs_avatar:before{content:'';position:absolute;width:70px;height:44px;border-radius:50%;transform:rotate(-25deg);bottom:-26px;background:currentColor;opacity:.12}
+._gsv_console ._gs_entry{overflow-wrap:anywhere}
+._gsv_console ._gs_entry[data-selected=true]{border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
+._gsv_console ._gs_entry ._gs_byline{font-size:12px;color:var(--muted);margin:4px 0 0;line-height:1.5}
+._gsv_console ._gs_entry ._gs_lic{font-size:12px;margin:6px 0 0;color:var(--muted);line-height:1.55}
+._gsv_console ._gs_consent{background:var(--soft);padding:10px 12px;border-radius:10px;margin-top:10px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+._gsv_console ._gs_consent ._gs_row{margin-top:8px}
+._gsv_console ._gs_search:focus-visible,._gsv_console button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 ._gsv_console ._gs_entry footer{border-top:1px solid var(--line);padding-top:9px;margin-top:10px}
 @container (max-width:385px){._gsv_console ._gs_card{padding:12px}._gsv_console ._gs_tabs svg{display:none}._gsv_console ._gs_modes button{flex-basis:43%}._gsv_console ._gs_entry{gap:8px}}
 @media(prefers-reduced-motion:reduce){._gsv_console *{transition:none!important}}
@@ -315,10 +322,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"guide.voice": "在消息旁点击朗读，或选中文字单独听。要边生成边听，请在日常朗读中开启自动朗读和逐句朗读，再保存。",
 			"guide.engine": "在引擎管理中切换服务。使用本地 GSV 时，先检测并启动引擎，再去声音中心安装或添加音色。",
 			"guide.book": "从附加功能打开配音工作台，粘贴对白或导入书稿，按角色配音。",
-			"market.search": "搜索音色、作者或许可",
+			"market.search": "搜索音色、语言或作者",
 			"market.empty": "没有符合条件的音色",
-			"market.caution": "清单标识仅说明来源。试听或安装前，请先核对素材授权。",
-			"market.clean": "请先保存或放弃对音色的修改，再安装或卸载。",
+			"market.caution": "安装后可用 GSV 合成同一句话，和参考录音对比。",
+			"market.clean": "请先保存或放弃对音色和安装目录的修改。",
 			"market.only": "仅已安装",
 			"market.local": "切换至本地 GSV",
 			"title.engine": "语音引擎",
@@ -357,7 +364,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"mode.healthDown": "云端通道暂不可用",
 			"mode.healthBusy": "云端体验通道拥挤，建议切换本地无限引擎",
 			"mode.switchPro": "切换至本地 GSV",
-			"mode.marketGsvOnly": "可到网站试听社区音色。安装或创建音色需要切换到本地 GSV。",
+			"mode.marketGsvOnly": "听原音和安装都不会改变当前朗读音色。合成试听需要本地 GSV。",
 			"voice.default": "（跟随默认）",
 			"field.autoPlay": "自动朗读助手回复",
 			"field.interruptOnNew": "新回复打断当前朗读",
@@ -390,21 +397,39 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.noiseDefault": "引擎默认",
 			"voice.noiseReset": "重置",
 			"market.title": "音色市场",
-			"market.desc": "从内置或自定义清单选择音色，下载音频需要联网。",
-			"market.website": "在线试听网站",
+			"market.sample": "听原音",
+			"market.render": "合成试听",
+			"market.use": "设为朗读音色",
+			"market.useLocal": "切换到 GSV 并使用",
+			"market.using": "当前音色",
+			"market.confirmSampleTitle": "确认试听这段参考录音？",
+			"market.sampleInfo": "确认后下载到临时缓存，不会安装音色。",
+			"market.confirmSample": "确认试听",
+			"market.busy": "正在处理…",
+			"market.more": "显示更多",
+			"market.cn-changhenge-female": "普通话 · 诗词朗诵",
+			"market.en-hebang": "英语 · 听力对话",
+			"market.cn-yujie": "普通话 · 轻声对话",
+			"market.voice-5cadda94": "普通话 · 角色对白",
+			"market.renamed": "本地名称",
+			"market.unavailable": "同步失败，仍可浏览已加载的音色。",
+			"market.reselect": "这是当前朗读音色。卸载会清除默认选择。",
+			"market.saved": "已安装，可以试试本地合成效果。",
+			"market.removed": "音色已卸载",
+			"market.origin": "录音来源",
+			"market.website": "社区网站",
 			"market.load": "加载市场",
 			"market.loading": "加载中…",
-			"market.refresh": "刷新",
-			"market.sourceBundled": "包内清单",
-			"market.sourceRemote": "远端清单",
-				"market.trusted": "随包审核（免确认）",
-				"market.untrusted": "需确认后安装",
+			"market.refresh": "同步社区",
+			"market.sourceBundled": "内置清单",
+			"market.sourceRemote": "已合并社区清单",
+			"market.trusted": "随包免确认",
+			"market.untrusted": "需确认许可",
 			"market.installed": "已安装",
 			"market.install": "安装",
 			"market.uninstall": "卸载",
 			"market.registryTag": "市场安装",
 			"market.confirmInstallTitle": "确认安装第三方音色？",
-			"market.confirmInstallBody": "请核对来源、作者与许可：",
 			"market.confirm": "确认安装",
 			"market.cancel": "取消",
 			"market.confirmRemoveTitle": "卸载音色？",
@@ -470,10 +495,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"guide.voice": "Use the speaker button or select text to listen. To hear replies as they arrive, enable both automatic and live reading under Read aloud, then save.",
 			"guide.engine": "Choose a provider under Engines. For local GSV, check and start the engine, then install or add a preset under Voices.",
 			"guide.book": "Open the narration studio under Extras to paste dialogue or import a book and assign voices.",
-			"market.search": "Search by voice, author or license",
+			"market.search": "Search voices, languages or authors",
 			"market.empty": "No matching voices",
-			"market.caution": "Source labels identify the catalog. Check usage rights before previewing or installing.",
-			"market.clean": "Save or discard voice edits before installing or removing a voice.",
+			"market.caution": "Samples are original recordings. After installation, compare synthesized voices on the same line.",
+			"market.clean": "Save or discard changes to presets and the install folder first.",
 			"market.only": "Installed only",
 			"market.local": "Switch to local GSV",
 			"title.engine": "Speech provider",
@@ -512,7 +537,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"mode.healthDown": "Cloud channel temporarily unavailable",
 			"mode.healthBusy": "Cloud channel is congested; switch to the unlimited local engine",
 			"mode.switchPro": "✨ Unlimited local + cloneable voices → switch with one click",
-			"mode.marketGsvOnly": "Preview community voices online. Switch to local GSV to install or create a voice.",
+			"mode.marketGsvOnly": "Samples and installs keep your current voice. Synthesis requires GSV.",
 			"voice.default": "(follow default)",
 			"field.autoPlay": "Auto-read assistant replies",
 			"field.interruptOnNew": "New replies interrupt current read",
@@ -545,21 +570,39 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"voice.noiseDefault": "engine default",
 			"voice.noiseReset": "Reset",
 			"market.title": "Voice Market",
-			"market.desc": "Install voices from a manifest (bundled offline / custom remote); third-party sources require confirmation.",
-			"market.website": "Online audition site",
+			"market.sample": "Sample",
+			"market.render": "Test with GSV",
+			"market.use": "Use for reading",
+			"market.useLocal": "Switch to GSV and use",
+			"market.using": "Selected",
+			"market.confirmSampleTitle": "Play this original recording?",
+			"market.sampleInfo": "This downloads a temporary copy without installing the voice.",
+			"market.confirmSample": "Play sample",
+			"market.busy": "Working…",
+			"market.more": "Show more",
+			"market.cn-changhenge-female": "Mandarin · Poetry",
+			"market.en-hebang": "English · Conversation",
+			"market.cn-yujie": "Mandarin · Soft speech",
+			"market.voice-5cadda94": "Mandarin · Character dialogue",
+			"market.renamed": "Saved as",
+			"market.unavailable": "Sync failed. Loaded voices are still available.",
+			"market.reselect": "This is the current reading voice. Removing it clears the selection.",
+			"market.saved": "Installed. Test with GSV or use the voice for reading.",
+			"market.removed": "Voice removed",
+			"market.origin": "Recording source",
+			"market.website": "Community site",
 			"market.load": "Load market",
 			"market.loading": "Loading…",
-			"market.refresh": "Refresh",
-			"market.sourceBundled": "Bundled manifest",
-			"market.sourceRemote": "Remote manifest",
-				"market.trusted": "Bundled, reviewed (no confirmation)",
-				"market.untrusted": "Confirm before installing",
+			"market.refresh": "Sync catalog",
+			"market.sourceBundled": "Built-in catalog",
+			"market.sourceRemote": "Community catalog merged",
+			"market.trusted": "Pre-approved",
+			"market.untrusted": "Check license",
 			"market.installed": "Installed",
 			"market.install": "Install",
 			"market.uninstall": "Uninstall",
 			"market.registryTag": "Market",
 			"market.confirmInstallTitle": "Install third-party voice?",
-			"market.confirmInstallBody": "Review source, author and license:",
 			"market.confirm": "Confirm install",
 			"market.cancel": "Cancel",
 			"market.confirmRemoveTitle": "Uninstall voice?",
@@ -1761,7 +1804,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				voice: 'M3 10v4M7.5 5v14M12 2v20M16.5 6v12M21 9v6',
 				engine: 'M7 4h10a3 3 0 013 3v10a3 3 0 01-3 3H7a3 3 0 01-3-3V7a3 3 0 013-3M9 9h6v6H9zM9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2M20 9h2m-2 6h2',
 				market: 'M3 10l2-6h14l2 6M3 10a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0M5 13v7h14v-7M10 20v-4h4v4',
-				play: 'M6 4l14 8-14 8z', go: 'M6 18L18 6M6 6h12v12',
+				stop: 'M6 6h12v12H6z', play: 'M6 4l14 8-14 8z', go: 'M6 18L18 6M6 6h12v12',
 				auto: 'M5 17V9a7 7 0 0114 0v8M5 12H3v6h4v-6H5m14 0h2v6h-4v-6h2m0 6q0 4-7 3',
 				book: 'M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14',
 			};
@@ -1778,6 +1821,211 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				return { local, host: url.host };
 			} catch { return null; }
 		}
+		// The built-in list opens without contacting a remote site. A manual sync can
+		// extend it, but a timeout must not clear the voices already on the screen.
+		function useVoiceMarket(view, lifetime, setDraft, t) {
+			const [catalog, setCatalog] = react.useState(null);
+			const [loading, setLoading] = react.useState(false);
+			const [loadError, setLoadError] = react.useState("");
+			const [busy, setBusy] = react.useState(null);
+			const [action, setAction] = react.useState(null);
+			const [notice, setNotice] = react.useState(null);
+			const pending = react.useRef(null);
+			const writing = react.useRef(false);
+			const post = async (path, body, signal) => {
+				const response = await pluginFetch("api/dsh-gsv-tts/registry/" + path, {
+					method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal
+				}, lifetime);
+				const data = await response.json().catch(() => ({}));
+				lifetime?.throwIfAborted();
+				signal?.throwIfAborted();
+				if (!response.ok || data.ok === false) throw new Error(data.message || "HTTP " + response.status);
+				return data;
+			};
+			const load = async bundledOnly => {
+				pending.current?.abort();
+				const ac = new AbortController();
+				pending.current = ac;
+				setLoading(true);
+				setLoadError("");
+				setAction(null);
+				try {
+					const listing = await post("list", { bundledOnly }, ac.signal);
+					if (!Array.isArray(listing.voices)) throw new Error(t("cardLoadFailed"));
+					if (pending.current === ac) setCatalog(listing);
+				} catch (err) {
+					if (!ac.signal.aborted && !lifetime?.aborted) setLoadError(String(err?.message || err));
+				} finally {
+					if (pending.current === ac) {
+						pending.current = null;
+						setLoading(false);
+					}
+				}
+			};
+			react.useEffect(() => {
+				if (view !== "voice") return;
+				setAction(null);
+				if (!catalog) void load(true);
+				return () => pending.current?.abort();
+			}, [view]);
+			const write = async (pkg, kind, options) => {
+				if (writing.current) return;
+				writing.current = true;
+				setBusy(kind + ":" + pkg.id);
+				setNotice(null);
+				try {
+					const result = await post(kind, { id:pkg.id, ...options });
+					if (!result.ok || !Array.isArray(result.voices)) throw new Error(result.message || t("saveRejected"));
+					setAction(null);
+					setDraft(prev => ({ ...prev, voices:result.voices }));
+					setNotice({ id:pkg.id, message:t(kind === "install" ? "market.saved" : "market.removed") });
+				} catch (err) {
+					if (!lifetime?.aborted) setNotice({ id:pkg.id, error:true, message:String(err?.message || err) });
+				} finally {
+					writing.current = false;
+					setBusy(null);
+				}
+			};
+			const remove = (pkg, deleteFiles) => {
+				// An active local test may still be reading the preset files.
+				if (/^(market:|preview:)/.test(player.key || "")) stopPlayback();
+				return write(pkg, "remove", { deleteFiles });
+			};
+			return { catalog, load, loading, loadError, busy, action, setAction, notice, setNotice, remove,
+				install:(pkg, confirm) => write(pkg, "install", { revision:pkg.revision, confirm }) };
+		}
+
+		function marketNotice(market, id) {
+			const note = market.notice;
+			if (!note || note.id !== id) return null;
+			return jsx.jsx("p", { className:"_gs_hint", role:note.error ? "alert" : "status",
+				style:{ color:note.error ? "var(--alert)" : "var(--accent)" }, children:note.message });
+		}
+
+		function marketRemovePrompt(t, market, preset, locked, slot, selected) {
+			const action = market.action;
+			if (!preset || action?.kind !== "remove" || action.id !== preset.id || action.slot !== slot) return null;
+			return jsx.jsxs("div", { className:"_gs_consent", role:"group", "aria-label":t("market.confirmRemoveTitle"), children:[
+				jsx.jsx("b",{ children:t("market.confirmRemoveTitle") + " " + preset.name }),
+				jsx.jsx("div",{className:"_gs_hint",children:t("market.confirmRemoveBody")}),
+				selected && jsx.jsx("div",{className:"_gs_hint",children:t("market.reselect")}),
+				jsx.jsxs("div",{className:"_gs_row",children:[
+					jsx.jsx("button",{type:"button",className:"_gs_btn",disabled:locked,onClick:()=>market.remove(preset,false),children:t("market.removeKeep")}),
+					jsx.jsx("button",{type:"button",className:"_gs_btn",style:{color:"var(--alert)"},disabled:locked,onClick:()=>market.remove(preset,true),children:t("market.removeDelete")}),
+					jsx.jsx("button",{type:"button",className:"_gs_link",disabled:!!market.busy,onClick:()=>market.setAction(null),children:t("market.cancel")})
+				]})
+			]});
+		}
+
+		function VoiceMarket({ t, market, presets, provider, current, locked, changed, switchProvider, changeVoice,
+			canSwitch, preview, previewError, localRequest }) {
+			const [query, setQuery] = react.useState("");
+			const [installedOnly, setInstalledOnly] = react.useState(false);
+			const [limit, setLimit] = react.useState(12);
+			const { catalog, busy, loading, action, setAction } = market;
+			const installed = new Map(presets.filter(v => v.source === "registry" && v.id).map(v => [v.id, v]));
+			const styles = ["cn-changhenge-female", "en-hebang", "cn-yujie", "voice-5cadda94"];
+			const styleLabel = pkg => styles.includes(pkg.id) ? t("market." + pkg.id)
+				: typeof pkg.language === "string" ? pkg.language : "";
+			const match = query.trim().toLowerCase();
+			const voices = (catalog?.voices || []).filter(pkg => (!installedOnly || installed.has(pkg.id))
+				&& [pkg.name, pkg.license, pkg.author, pkg.id, installed.get(pkg.id)?.name, styleLabel(pkg)]
+					.join(" ").toLowerCase().includes(match));
+			const row = pkg => {
+				const preset = installed.get(pkg.id);
+				const selected = !!preset && provider === "gsv" && current === preset.name;
+				const originalKey = "market:" + pkg.id;
+				const testKey = "market:test:" + pkg.id;
+				const playing = player.isActive(originalKey);
+				const testing = player.isActive(testKey);
+				const active = action?.id === pkg.id && action.slot === "market" ? action.kind : null;
+				const consent = active === "install" || active === "sample";
+				const previewFailed = previewError && [originalKey, testKey].includes(previewError.key);
+				const start = kind => {
+					setAction(null);
+					market.setNotice(null);
+					if (kind === "install") return market.install(pkg, !pkg.trusted);
+					return preview(originalKey, [{path:"registry/sample", body:{id:pkg.id, revision:pkg.revision, confirm:!pkg.trusted}}]);
+				};
+				const choose = kind => {
+					if (kind === "sample" && playing) return stopPlayback();
+					if (pkg.trusted && kind !== "remove") return start(kind);
+					market.setNotice(null);
+					setAction(active === kind ? null : { kind, id:pkg.id, slot:"market" });
+				};
+				const use = () => {
+					setAction(null);
+					market.setNotice(null);
+					void changeVoice("gsv", preset.name, message => market.setNotice({id:pkg.id,error:true,message}));
+				};
+				const origin = url => { try { return new URL(url).hostname; } catch { return "—"; } };
+				return jsx.jsxs("section",{className:"_gs_card _gs_entry","data-voice-id":pkg.id,"data-selected":selected,children:[
+					jsx.jsx("span",{className:"_gs_avatar","aria-hidden":true,children:soundIcon("voice",24)}),
+					jsx.jsxs("div",{children:[
+						jsx.jsxs("div",{className:"_gs_row",children:[
+							jsx.jsx("b",{className:"_gs_title",children:pkg.name}),
+							preset && jsx.jsx("span",{className:"_gs_badge",children:t(selected?"market.using":"market.installed")})
+						]}),
+						jsx.jsx("div",{className:"_gs_byline",children:[styleLabel(pkg),pkg.author].filter(Boolean).join(" · ")}),
+						preset && preset.name!==pkg.name && jsx.jsx("div",{className:"_gs_hint",children:t("market.renamed")+" · "+preset.name}),
+						jsx.jsx("p",{className:"_gs_lic",children:t(pkg.trusted?"market.trusted":"market.untrusted")+" · "+pkg.license}),
+						jsx.jsxs("footer",{className:"_gs_row",children:[
+							jsx.jsxs("button",{type:"button",className:"_gs_btn",disabled:!!busy&&!playing,
+								onClick:()=>choose("sample"),children:[soundIcon(playing?"stop":"play",13),t(playing?"stop":"market.sample")]}),
+							preset && jsx.jsxs("button",{type:"button",className:"_gs_btn",disabled:!!busy&&!testing,
+								onClick:()=>{ setAction(null); return preview(testKey,[localRequest(preset)]); },
+								children:[soundIcon(testing?"stop":"voice",13),t(testing?"stop":"market.render")]}),
+							preset && !selected && jsx.jsx("button",{type:"button",className:"_gs_btn _gs_primary",
+								onClick:use,disabled:locked,children:t(provider==="gsv"?"market.use":"market.useLocal")}),
+							jsx.jsx("button",{type:"button",className:preset?"_gs_link":"_gs_btn _gs_primary",style:{marginLeft:"auto"},
+								onClick:()=>choose(preset?"remove":"install"),disabled:locked||loading,
+								children:t(busy?.endsWith(":"+pkg.id)?"market.busy":preset?"market.uninstall":"market.install")})
+						]}),
+						consent && jsx.jsxs("div",{className:"_gs_consent",role:"group","aria-label":t("market.caution"),children:[
+							jsx.jsx("b",{children:t(active==="sample"?"market.confirmSampleTitle":"market.confirmInstallTitle")}),
+							jsx.jsx("div",{className:"_gs_hint",children:t("market.origin")+" · "+[...new Set([...(active==="install"?[pkg.speaker,pkg.prompt]:[pkg.speaker]).map(origin),...(pkg.mirrors||[])])].join(" · ")}),
+							active==="sample" && jsx.jsx("div",{className:"_gs_hint",children:t("market.sampleInfo")}),
+							jsx.jsxs("div",{className:"_gs_row",children:[
+								jsx.jsx("button",{type:"button",className:"_gs_btn _gs_primary",disabled:!!busy||(active==="install"&&locked),onClick:()=>start(active),
+									children:t(active==="install"?"market.confirm":"market.confirmSample")}),
+								jsx.jsx("button",{type:"button",className:"_gs_link",disabled:!!busy,onClick:()=>setAction(null),children:t("market.cancel")})
+							]})
+						]}),
+						marketRemovePrompt(t,market,preset,locked,"market",selected),
+						previewFailed && jsx.jsx("p",{className:"_gs_hint",role:"alert",style:{color:"var(--alert)"},children:previewError.message}),
+						marketNotice(market,pkg.id)
+					]})
+				]},pkg.id);
+			};
+			return jsx.jsxs(react.Fragment,{children:[
+				jsx.jsxs("section",{className:"_gs_card",children:[
+					jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
+						jsx.jsxs("div",{className:"_gs_title",children:[soundIcon("market"),t("market.title")]}),
+						jsx.jsx("a",{className:"_gs_link",href:"https://taoruiliu19.github.io/gsv-market/",target:"_blank",rel:"noopener noreferrer",children:t("market.website")+" ↗"})
+					]}),
+					jsx.jsx("p",{className:"_gs_hint",children:t(provider==="gsv"?"market.caution":"mode.marketGsvOnly")}),
+					provider!=="gsv" && jsx.jsx("button",{className:"_gs_link",type:"button",disabled:!canSwitch||!!busy,onClick:()=>switchProvider("gsv"),children:t("market.local")}),
+					catalog && jsx.jsxs("div",{className:"_gs_row",style:{marginTop:10},children:[
+						jsx.jsx("input",{type:"search",className:"_gs_search",value:query,"aria-label":t("market.search"),placeholder:t("market.search"),
+							onChange:e=>{setQuery(e.target.value);setLimit(12);setAction(null);}}),
+						jsx.jsx("button",{type:"button",className:"_gs_btn","aria-pressed":installedOnly,style:installedOnly?{background:"var(--tint)"}:undefined,
+							onClick:()=>{setInstalledOnly(!installedOnly);setLimit(12);setAction(null);},children:t("market.only")})
+					]}),
+					jsx.jsxs("div",{className:"_gs_row _gs_between",style:{marginTop:5},children:[
+						catalog && jsx.jsx("div",{className:"_gs_hint",children:t(catalog.source==="bundled"?"market.sourceBundled":"market.sourceRemote")+" · v"+catalog.version+" · "+voices.length+" / "+catalog.voices.length}),
+						jsx.jsx("button",{className:"_gs_link",type:"button",disabled:loading||!!busy,
+							onClick:()=>market.load(!catalog),children:t(loading?"market.loading":catalog?"market.refresh":"market.load")})
+					]}),
+					market.loadError && jsx.jsx("p",{role:"alert",className:"_gs_hint",children:(catalog?t("market.unavailable")+" ":"")+market.loadError}),
+					changed && jsx.jsx("p",{className:"_gs_hint",role:"alert",children:t("market.clean")}),
+					market.notice && !voices.slice(0,limit).some(v=>v.id===market.notice.id) && marketNotice(market,market.notice.id)
+				]}),
+				catalog && !voices.length && jsx.jsx("div",{className:"_gs_card",role:"status",children:t("market.empty")}),
+				voices.slice(0,limit).map(row),
+				voices.length>limit && jsx.jsx("button",{className:"_gs_btn",type:"button",style:{marginBottom:12},onClick:()=>setLimit(n=>n+12),children:t("market.more")})
+			]});
+		}
+
 		function TtsSettingsCard({ scope, t, view, setView, children }) {
 			const lifetime = lifecycle?.signal;
 			const settingsFetch = (url, options) => pluginFetch(url, options, lifetime);
@@ -1812,15 +2060,8 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			// 每个音色行内「高级参数」的展开状态与融合输入的草稿
 			const [advancedOpen, setAdvancedOpen] = react.useState(null);
 			const [mixDraft, setMixDraft] = react.useState(null); // { index, text } | null
-			// ─── 音色市场状态：必须在下方提前 return 之前声明（hook 数量跨渲染一致，否则 React #310） ───
-			const [query,setQuery] = react.useState("");
-			const [installedOnly,setInstalledOnly] = react.useState(false);
-			const [market, setMarket] = react.useState(null); // { source, trusted, version, voices }
-			const [marketLoading, setMarketLoading] = react.useState(false);
-			const [marketBusy, setMarketBusy] = react.useState(null); // 'install:<id>' | 'remove:<id>' | null
-			const [marketError, setMarketError] = react.useState(null);
-			const [confirmInstall, setConfirmInstall] = react.useState(null); // { pkg }
-			const [confirmRemove, setConfirmRemove] = react.useState(null); // { id, name }
+			const market = useVoiceMarket(view, lifetime, setDraft, t);
+			const marketBusy = market.busy;
 			// ─── 4.0.0 简单模式状态（同样必须在提前 return 之前声明） ───
 			const [edgeVoices, setEdgeVoices] = react.useState([]);
 			const [providerHealth, setProviderHealth] = react.useState(null); // { available, rateLimited?, message? } | null
@@ -1853,16 +2094,19 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			// Match server migration even while the first settings write is pending.
 			const provider = draft && providerCatalog.some(p => p.id === draft.provider)
 				? draft.provider : draft?.voices?.length ? "gsv" : "edge";
+			const stopPreview = () => {
+				const task = previewTask.current;
+				if (!task) return;
+				previewTask.current = null;
+				task.cancel();
+				// A response can be fully downloaded while its audio is still playing.
+				// Never interrupt an unrelated reply started since the last test.
+				if (player.onInterrupt === task.cancel && player.key === task.key) stopPlayback();
+			};
 			react.useEffect(() => {
 				setPreviewError(null);
-				return () => {
-					const active = previewTask.current;
-					if (active) {
-						active.abort();
-						if (activeSpeak === active) stopPlayback();
-					}
-				};
-			}, [provider]);
+				return stopPreview;
+			}, [provider, view]);
 			// 目录驱动：能力决定显示哪些字段，而不是枚举 provider 名
 			const descriptor = providerCatalog.find((p) => p.id === provider) || DEFAULT_PROVIDER_CATALOG.find((p) => p.id === 'gsv') || DEFAULT_PROVIDER_CATALOG[0];
 			const caps = descriptor.capabilities;
@@ -1907,9 +2151,10 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				if (!resp.ok) throw new Error(selection.message || t("saveRejected"));
 				setDraft(current => ({ ...current, ...selection }));
 			};
-			const changeVoice = async (kind, voice) => {
+			const changeVoice = async (kind, voice, onError = setError) => {
 				if (voiceWrite.current) return;
 				voiceWrite.current = true;
+				stopPreview();
 				setChangingVoice(true);
 				setError(null);
 				try {
@@ -1918,7 +2163,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 						void settingsFetch("api/dsh-gsv-tts/engine/start", { method: "POST" }).catch(() => {});
 					}
 				} catch (error) {
-					setError(String(error?.message || error));
+					onError(String(error?.message || error));
 				} finally {
 					voiceWrite.current = false;
 					setChangingVoice(false);
@@ -1934,12 +2179,13 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 				activeSpeak?.abort();
 				const ac = new AbortController();
 				activeSpeak = ac;
-				previewTask.current = ac;
+				const task = { key, cancel:() => ac.abort() };
+				previewTask.current = task;
 				const signal = ac.signal;
 				setPreviewError(null);
 				player.prepare(key);
 				showPanel(null);
-				player.onInterrupt = () => ac.abort();
+				player.onInterrupt = task.cancel;
 				player.beginStream(key);
 				const failures = [];
 				let started = false;
@@ -1972,14 +2218,18 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							if (failures.length >= 2 && !started) break;
 						}
 					}
-					if (failures.length) setPreviewError([...new Set(failures)].join(" · "));
+					if (failures.length) setPreviewError({ key, message:[...new Set(failures)].join(" · ") });
 				} catch (e) {
-					if (!signal.aborted) setPreviewError(String(e?.message || e));
+					if (!signal.aborted) setPreviewError({ key, message:String(e?.message || e) });
 				} finally {
 					if (activeSpeak === ac) activeSpeak = null;
-					if (previewTask.current === ac) previewTask.current = null;
-					if (player.key === key && (!started || signal.aborted)) player.stop();
-					else player.endStream(key);
+					// An earlier request can finish after stop → replay with the same key.
+					if (previewTask.current === task) {
+						if (player.key === key && (!started || signal.aborted)) {
+							previewTask.current = null;
+							player.stop();
+						} else player.endStream(key);
+					}
 				}
 			};
 			const cloudRequest = id => ({ path:"provider/preview", body:{ voice:id, provider } });
@@ -2055,86 +2305,6 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			const batchProgressText = batchProgress
 				? formatTime(batchProgress.elapsed) + " / " + formatTime(batchProgress.total) + " · " + (batchProgress.index + 1) + "/" + batchProgress.count + " 🔁"
 				: null;
-			// ─── 音色市场（注册表：拉取 / 两阶段安装 / 卸载确认） ───
-			const marketLoad = async () => {
-				setMarketLoading(true);
-				setMarketError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/registry/list", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({})
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok || data.ok === false) throw new Error(data.message || ("HTTP " + resp.status));
-					setMarket(data);
-				} catch (e) {
-					setMarketError(String((e && e.message) || e));
-				} finally {
-					setMarketLoading(false);
-				}
-			};
-			const marketPreview = async (pkg) => {
-				if (player.isActive("market:" + pkg.id)) { player.stop(); return; }
-				setMarketBusy("preview:"+pkg.id);
-				setMarketError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/preview", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ voice: { name: pkg.name, speakerAudioPath: pkg.speaker, promptAudioPath: pkg.prompt, promptText: pkg.promptText } })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok || !data.audioUrl) throw new Error(data.message || "no audio");
-					if (!lifetime?.aborted) player.play("market:" + pkg.id, [{ url: data.audioUrl, duration: data.audioLen || 0 }]);
-				} catch (e) {
-					setMarketError(String((e && e.message) || e));
-				} finally { setMarketBusy(null); }
-			};
-			const marketInstall = async (pkg, confirm) => {
-				setMarketBusy("install:" + pkg.id);
-				setMarketError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/registry/install", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ id: pkg.id, confirm: confirm === true })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok) throw new Error(data.message || ("HTTP " + resp.status));
-					if (data.ok) {
-						setConfirmInstall(null);
-						await marketLoad();
-					} else if (data.needsConfirm) {
-						setConfirmInstall(pkg);
-					} else {
-						throw new Error(data.message || "安装失败");
-					}
-				} catch (e) {
-					setMarketError(String((e && e.message) || e));
-				} finally {
-					setMarketBusy(null);
-				}
-			};
-			const marketRemoveById = async (id, deleteFiles) => {
-				setMarketBusy("remove:" + id);
-				setMarketError(null);
-				try {
-					const resp = await settingsFetch("api/dsh-gsv-tts/registry/remove", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ id, deleteFiles })
-					});
-					const data = await resp.json().catch(() => ({}));
-					if (!resp.ok || !data.ok) throw new Error(data.message || ("HTTP " + resp.status));
-					setConfirmRemove(null);
-					await marketLoad();
-				} catch (e) {
-					setMarketError(String((e && e.message) || e));
-				} finally {
-					setMarketBusy(null);
-				}
-			};
 			const save = async () => {
 				setSaving(true);
 				setError(null);
@@ -2167,35 +2337,15 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 			};
 			const selectedIndex = voiceOptions.findIndex(item => item.id === effectiveVoice);
 			const changedVoices = JSON.stringify(draft.voices || []) !== JSON.stringify(value.voices || []);
-			const listings = (market?.voices || []).filter(pkg => (!installedOnly || pkg.installed)
-				&& [pkg.name,pkg.license,pkg.author,pkg.id].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+			const marketChanged = changedVoices || draft.installDir !== value.installDir;
+			const marketLocked = !writable || !!marketBusy || marketChanged || saving || changingVoice;
 			const inputStyle = {};
 			const labelStyle = { display:"block", color:"var(--muted)", fontSize:12, margin:"10px 0 4px" };
 			const linkBtn = { color:"var(--accent)",fontSize:12,fontWeight:550 };
 			const dangerBtn = { color:"var(--alert)",fontSize:12 };
-			const primaryBtn = { background:"var(--fill)",color:"white",fontSize:12,padding:"6px 10px" };
 			const heading = (icon,title) => jsx.jsxs("div",{className:"_gs_title",children:[soundIcon(icon),t(title)]});
 			return jsx.jsxs("div",{children:[
 				!writable && jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 6 }, children: t("readOnly") }),
-									view === "voice" && confirmInstall !== null && jsx.jsx("div", { style: { border: "1px solid var(--dsw-alias-warning,#f5a524)", borderRadius: 8, padding: 8, marginTop: 8 }, children: [
-						jsx.jsx("div", { style: { fontWeight: 600, fontSize: 13, color: "var(--dsw-alias-label-primary)" }, children: t("market.confirmInstallTitle") }),
-						jsx.jsx("div", { style: { color: "var(--dsw-alias-label-secondary)", fontSize: 12, marginTop: 4 }, children: t("market.confirmInstallBody") }),
-						jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: confirmInstall.name + " · " + (confirmInstall.author || "—") + " · " + confirmInstall.license }),
-						jsx.jsxs("div", { style: { display: "flex", gap: 10, marginTop: 8 }, children: [
-							jsx.jsx("button", { type: "button", disabled: !writable || !!marketBusy || changedVoices, onClick: () => marketInstall(confirmInstall, true), style: primaryBtn, children: t("market.confirm") }),
-							jsx.jsx("button", { type: "button", onClick: () => setConfirmInstall(null), style: linkBtn, children: t("market.cancel") })
-						] })
-					] }),
-					view === "voice" && confirmRemove !== null && jsx.jsx("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: 8, padding: 8, marginTop: 8 }, children: [
-						jsx.jsx("div", { style: { fontWeight: 600, fontSize: 13, color: "var(--dsw-alias-label-primary)" }, children: t("market.confirmRemoveTitle") + " " + confirmRemove.name }),
-						jsx.jsx("div", { style: { color: "var(--dsw-alias-label-secondary)", fontSize: 12, marginTop: 4 }, children: t("market.confirmRemoveBody") }),
-						jsx.jsxs("div", { style: { display: "flex", gap: 10, marginTop: 8 }, children: [
-							jsx.jsx("button", { type: "button", disabled: !writable || !!marketBusy || changedVoices, onClick: () => marketRemoveById(confirmRemove.id, true), style: primaryBtn, children: t("market.removeDelete") }),
-							jsx.jsx("button", { type: "button", disabled: !writable || !!marketBusy || changedVoices, onClick: () => marketRemoveById(confirmRemove.id, false), style: linkBtn, children: t("market.removeKeep") }),
-							jsx.jsx("button", { type: "button", onClick: () => setConfirmRemove(null), style: linkBtn, children: t("market.cancel") })
-						] })
-					] }),
-					view === "voice" && marketError !== null && jsx.jsx("div", { style: { color: "var(--dsw-alias-danger, #e5484d)", fontSize: 12, marginTop: 6 }, children: marketError }),
 				(view === "reading" || view === "voice") && jsx.jsxs("section",{className:"_gs_card",children:[
 					jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
 						heading("voice","currentVoice"),
@@ -2231,8 +2381,8 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 							children:t(selectedIndex<0?"quick.noPreset":"quick.local")}),
 						view==="voice" && cloudVoices.length>1 && jsx.jsx("button",{type:"button",onClick:cloudPreviewAll,style:linkBtn,
 							children:player.isActive("cloud:all")?t("stop"):t("voice.previewAllSeq")}),
-						previewError && jsx.jsxs("div",{role:"alert",style:dangerBtn,children:[
-							previewError,
+						previewError && !previewError.key.startsWith("market:") && jsx.jsxs("div",{role:"alert",style:dangerBtn,children:[
+							previewError.message,
 							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>setView("engine"),children:t("tab.engine")+" →"})
 						]})
 					]}),
@@ -2278,7 +2428,7 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					]})
 				]}),
 				view === "voice" && jsx.jsxs(react.Fragment,{children:[
-					caps.voiceSource === "presets" && jsx.jsxs("section",{className:"_gs_card",children:[
+					caps.voiceSource === "presets" && jsx.jsxs("section",{className:"_gs_card","aria-busy":!!marketBusy,inert:marketBusy ? true : undefined,children:[
 						heading("voice","title.voice"),
 						jsx.jsx("span",{className:"_gs_hint",children:t("field.voices")}),
 					(draft.voices || []).map((v, i) => {
@@ -2298,9 +2448,11 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 								jsx.jsx("button", { type: "button", disabled: !writable, onClick: () => toggleAdvanced(i), style: linkBtn, children: advancedOpen === i ? t("voice.advancedHide") : t("voice.advanced") }),
 								isReg ? jsx.jsxs(react.Fragment, { children: [
 									jsx.jsx("span", { style: { color: "var(--muted)", fontSize: 12 }, children: t("market.registryTag") }),
-									writable && jsx.jsx("button", { type: "button", disabled: !!marketBusy || changedVoices, onClick: () => setConfirmRemove({ id: v.id, name: v.name }), style: dangerBtn, children: marketBusy === "remove:" + v.id ? "…" : t("market.uninstall") })
+									writable && jsx.jsx("button", { type: "button", disabled: marketLocked, onClick: () => market.setAction({kind:"remove",id:v.id,slot:"preset"}), style: dangerBtn, children: marketBusy === "remove:" + v.id ? "…" : t("market.uninstall") })
 								] }) : (writable && jsx.jsx("button", { type: "button", onClick: () => removeVoice(i), style: { cursor: "pointer", border: "none", background: "0 0", color: "var(--muted)", fontSize: 12, padding: 0 }, children: t("voice.remove") }))
 							] }),
+						isReg && marketRemovePrompt(t,market,v,marketLocked,"preset",v.name===effectiveVoice),
+						isReg && market.action?.slot === "preset" && marketNotice(market,v.id),
 						advancedOpen === i && jsx.jsxs("div", { style: { borderTop: "1px dashed var(--dsw-alias-border-l2)", marginTop: 8, paddingTop: 8 }, children: [
 							isReg && jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginBottom: 6 }, children: t("voice.registryEditable") }),
 							jsx.jsx("div", { style: { fontWeight: 600, fontSize: 12, color: "var(--dsw-alias-label-primary)" }, children: t("voice.mixTitle") }),
@@ -2324,50 +2476,9 @@ body[data-ds-dark-theme] ._gsv_panel, [data-theme="dark"] ._gsv_panel, .dark ._g
 					] }),
 						]})
 					]}),
-					provider !== "gsv" && jsx.jsxs("section",{className:"_gs_card",children:[
-						heading("market","market.title"),
-						jsx.jsx("p",{className:"_gs_hint",children:t("mode.marketGsvOnly")}),
-						jsx.jsx("button",{className:"_gs_btn _gs_primary",type:"button",disabled:!writable||saving||changingVoice,onClick:()=>switchProvider("gsv"),children:t("market.local")}),
-						jsx.jsx("a",{className:"_gs_link",style:{marginLeft:10},href:"https://taoruiliu19.github.io/gsv-market/",target:"_blank",rel:"noopener noreferrer",children:t("market.website")+" ↗"})
-					]}),
-					provider==="gsv" && jsx.jsxs(react.Fragment,{children:[
-						jsx.jsxs("section",{className:"_gs_card",children:[
-							jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
-								heading("market","market.title"),
-								jsx.jsx("a",{className:"_gs_link",href:"https://taoruiliu19.github.io/gsv-market/",target:"_blank",rel:"noopener noreferrer",children:t("market.website")+" ↗"})
-							]}),
-							jsx.jsx("p",{className:"_gs_hint",children:market?t("market.caution"):t("market.desc")}),
-							!market && jsx.jsx("button",{className:"_gs_btn _gs_primary",type:"button",disabled:marketLoading,onClick:marketLoad,children:t(marketLoading?"market.loading":"market.load")}),
-							market && jsx.jsxs("div",{className:"_gs_row",children:[
-								jsx.jsx("input",{type:"search",className:"_gs_search",value:query,"aria-label":t("market.search"),placeholder:t("market.search"),onChange:e=>setQuery(e.target.value)}),
-								jsx.jsx("button",{type:"button",className:"_gs_btn","aria-pressed":installedOnly,style:installedOnly?{background:"var(--tint)"}:undefined,onClick:()=>setInstalledOnly(!installedOnly),children:t("market.only")}),
-								jsx.jsx("button",{className:"_gs_link",type:"button",onClick:marketLoad,disabled:!!marketBusy||marketLoading,children:t(marketLoading?"market.loading":"market.refresh")})
-							]}),
-							market && jsx.jsx("div",{className:"_gs_hint",children:t(market.source==="bundled"?"market.sourceBundled":"market.sourceRemote")+"  ·  v"+market.version+"  ·  "+listings.length+" / "+market.voices.length}),
-							changedVoices && jsx.jsx("p",{role:"alert",children:t("market.clean")})
-						]}),
-						market && !listings.length && jsx.jsx("div",{className:"_gs_card",role:"status",children:t("market.empty")}),
-						listings.map(pkg=>jsx.jsxs("section",{className:"_gs_card _gs_entry",children:[
-							jsx.jsx("span",{className:"_gs_avatar","aria-hidden":true,children:soundIcon("voice",24)}),
-							jsx.jsxs("div",{children:[
-								jsx.jsxs("div",{className:"_gs_row",children:[
-									jsx.jsx("b",{className:"_gs_title",children:pkg.name}),
-									jsx.jsx("span",{className:"_gs_badge",children:t(pkg.trusted?"market.trusted":"market.untrusted")}),
-									pkg.installed && jsx.jsx("span",{className:"_gs_badge",children:t("market.installed")})
-								]}),
-								jsx.jsx("p",{className:"_gs_hint",children:pkg.author || "—"}),
-								jsx.jsx("span",{className:"_gs_hint",style:{color:"var(--warn)"},children:pkg.license}),
-								jsx.jsxs("footer",{className:"_gs_row _gs_between",children:[
-									jsx.jsxs("button",{type:"button",className:"_gs_btn",disabled:!!marketBusy,onClick:()=>marketPreview(pkg),
-										children:[soundIcon("play",13),marketBusy==="preview:"+pkg.id?t("voice.previewing"):t(player.isActive("market:"+pkg.id)?"stop":"voice.preview")]}),
-									jsx.jsx("button",{type:"button",className:pkg.installed?"_gs_btn":"_gs_btn _gs_primary",
-										disabled:!writable||!!marketBusy||changedVoices||!!confirmInstall||!!confirmRemove||marketLoading,
-										onClick:()=>pkg.installed?setConfirmRemove({id:pkg.id,name:pkg.name}):marketInstall(pkg,false),
-										children:marketBusy?.endsWith(":"+pkg.id)&&!marketBusy.startsWith("preview:")?"…":t(pkg.installed?"market.uninstall":"market.install")})
-								]})
-							]})
-						]},pkg.id))
-					]}),
+					jsx.jsx(VoiceMarket,{ t, market, presets:draft.voices||[], provider, current:effectiveVoice,
+						locked:marketLocked, changed:marketChanged, canSwitch:writable&&!changingVoice&&!saving,
+						switchProvider, changeVoice, preview, previewError, localRequest }),
 					jsx.jsxs("details",{className:"_gs_card",children:[
 						jsx.jsxs("summary",{children:[soundIcon("book"),t("field.lexicon")]}),
 				jsx.jsx("textarea", { "aria-label":t("field.lexicon"), style: { ...inputStyle, minHeight: 64, fontFamily: "ui-monospace, Consolas, monospace", lineHeight: 1.5 }, disabled: !writable, value: draft.lexicon ?? "", placeholder: t("field.lexiconHint"), onChange: (e) => patchField("lexicon", e.target.value) }),

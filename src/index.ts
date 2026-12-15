@@ -221,6 +221,7 @@ export function apply(ctx: any, config: any) {
 
   // 音色注册表核心（工具与 HTTP 路由共享）：写回走 settings.update → volatile 配置就地热更新
   const voiceRegistry = new VoiceRegistryManager({
+    audio: audioStore,
     getConfig: () => readConfig(),
     writeConfig: async (patch) => {
       await ctx.settings.update(entryId, patch);
