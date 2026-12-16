@@ -4,10 +4,10 @@ Installation, voice settings, the narration studio, advanced options, and troubl
 
 ## Install and upgrade
 
-This branch is the **5.9.0-rc.1 release candidate**. To build from source, run `pnpm install --frozen-lockfile` and `pnpm pack` in the project root. If you already have the archive, go directly to its directory.
+These instructions cover **5.9.0**. To build from source, run `pnpm install --frozen-lockfile` and `pnpm pack` in the project root. If you already have the archive, go directly to its directory.
 
 ```bash
-dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
+dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 ```
 
 For Desktop, launch DSH once, wait for the main window, quit completely and replace `web` with `desktop`. Keep the archive in place. Restart DSH and confirm that the plugin is enabled. Upgrades retain your provider settings. Older profiles with presets and no provider selection use GSV.
@@ -21,6 +21,8 @@ For Desktop, launch DSH once, wait for the main window, quit completely and repl
 | **Follow along or save it for later** | Adjust speed and volume in the floating player. Enable sentence following before the next read to jump between sentences, see highlights, or export SRT subtitles. Generate the full, seekable audio when you want to replay or download it. |
 
 Auto-read is off by default. When enabled, you can choose whether a new reply interrupts current playback. Edge and GSV can highlight the current word or character when alignment data is available.
+
+**Jingyin** appears inside DSH during playback. Click the character or timer for the full player. Use the round button to pause or resume, or × to stop. Drag Jingyin to move, or focus the character with Tab and use the arrow keys. Home resets the position, which is saved only on this device. Turn off **Jingyin companion** under **Voice Settings → Read aloud → Reading preferences** for the standard player. Reduced motion also selects the standard player.
 
 <p align="center"><img src="docs/images/floating-player.png" width="380" alt="Floating player showing word highlight, speed and caption controls"></p>
 

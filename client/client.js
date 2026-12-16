@@ -374,6 +374,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.close": "停止并关闭",
 			"player.less": "收起播放器",
 			"player.more": "展开播放器",
+			"player.pet": "鲸音桌宠",
+			"player.petHint": "点击鲸音展开播放器，拖动可移位。开启减少动态效果时使用普通浮窗。",
+			"player.movePet": "拖动或用方向键移动，Home 复位",
 			"player.progress": "当前片段进度",
 			"player.previous": "播放上一句",
 			"player.next": "播放下一句",
@@ -594,6 +597,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.close": "Stop and close",
 			"player.less": "Collapse player",
 			"player.more": "Expand player",
+			"player.pet": "Jingyin companion",
+			"player.petHint": "Click Jingyin to open the player, or drag to move. Reduced motion uses the standard player.",
+			"player.movePet": "Drag or use arrows to move, Home to reset",
 			"player.progress": "Current clip position",
 			"player.previous": "Previous sentence",
 			"player.next": "Next sentence",
@@ -798,12 +804,17 @@ const DEFAULT_PROVIDER_CATALOG = [
 		// 任意时刻最多一个朗读队列在播；start 新队列即打断旧队列（barge-in）。
 		// 暂停/继续作用于整个队列：记录当前段 + 段内时间，恢复后从原处续播。
 		let activeSpeak = null; // 进行中的流式朗读请求（AbortController）
-		const playbackPrefs = { speed: 1, volume: 1, follow: false };
+		const playbackPrefs = { speed: 1, volume: 1, follow: false, pet: true, petPosition: null };
 		try {
 			const stored = JSON.parse(localStorage.getItem("dsh-gsv-tts:player") || "{}");
 			if ([0.75, 1, 1.25, 1.5, 1.75, 2].includes(stored.speed)) playbackPrefs.speed = stored.speed;
 			if (Number.isFinite(stored.volume) && stored.volume >= 0 && stored.volume <= 1) playbackPrefs.volume = stored.volume;
 			playbackPrefs.follow = stored.follow === true;
+			playbackPrefs.pet = stored.pet !== false;
+			const pos = stored.petPosition;
+			if (pos && [pos.x, pos.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) {
+				playbackPrefs.petPosition = { x:pos.x, y:pos.y };
+			}
 		} catch { /* 浏览器禁止或尚无本地存储 */ }
 		const acceptSpeech = () => playbackPrefs.follow ? "application/x-ndjson" : "audio/wav, application/x-ndjson;q=0.9";
 		function applyPlaybackPrefs(audio) {
@@ -835,7 +846,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 		}
 		function updatePlaybackPref(field, value) {
 			playbackPrefs[field] = value;
-			applyPlaybackPrefs(player.audio);
+			if (field === "speed" || field === "volume") applyPlaybackPrefs(player.audio);
 			try { localStorage.setItem("dsh-gsv-tts:player", JSON.stringify(playbackPrefs)); } catch {}
 		}
 		let firstAudioProbe = null;
@@ -875,10 +886,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 			getSnapshot() {
 				return player._tick;
 			},
-			_emit() {
+			_emit(completed = false) {
 				player._tick += 1;
 				for (const fn of player.listeners) {
-					try { fn(player); } catch { /* 忽略订阅者异常 */ }
+					try { fn(player, completed); } catch { /* 忽略订阅者异常 */ }
 				}
 			},
 			_stopAudio() {
@@ -908,7 +919,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				audio.preload = "auto";
 				player.preloaded = { segment, audio };
 			},
-			stop(failure = null) {
+			stop(failure = null, completed = false) {
 				const interrupt = player.onInterrupt;
 				player.onInterrupt = null;
 				interrupt?.();
@@ -924,7 +935,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 					player.error = failure;
 					player.backlog = [];
 					player.loop = false;
-					player._emit();
+					player._emit(completed);
 				},
 				prepare(key) {
 				player.stop();
@@ -1013,7 +1024,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 						lastCaptions = player.queue.filter(segment => segment.text && segment.duration);
 					player.onInterrupt = null; // natural completion, later sentences are still welcome
 						// Keep the error if the next segment failed while this one was playing.
-						player.stop(player.error === "play-denied" ? null : player.error);
+						player.stop(player.error === "play-denied" ? null : player.error, true);
 					}
 				},
 			_playIndex(i) {
@@ -1073,7 +1084,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 					if (player.audio === audio) player._emit();
 				});
 				audio.addEventListener("pause", () => {
-					if (player.audio === audio && player.state === "playing") {
+					if (player.audio === audio && player.state === "playing" && !audio.ended) {
 						player.buffering = false;
 						player.state = "paused";
 						player._emit();
@@ -1268,7 +1279,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 	--edge:clamp(8px,3vw,20px);
 	--bottom:max(var(--edge),env(safe-area-inset-bottom),var(--composer-gap,0px));
 	display:none; position:fixed; z-index:2147483000;
-	right:max(var(--edge),env(safe-area-inset-right)); bottom:var(--bottom);
+	right:max(var(--edge),env(safe-area-inset-right),var(--pet-right,0px)); bottom:max(var(--bottom),var(--pet-bottom,0px));
 	width:min(372px,calc(100vw - var(--edge)*2 - env(safe-area-inset-left) - env(safe-area-inset-right)));
 	max-height:calc(100dvh - var(--edge) - var(--bottom) - env(safe-area-inset-top)); overflow:auto; overscroll-behavior:contain;
 	background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:19px; padding:10px 15px;
@@ -1311,6 +1322,42 @@ const DEFAULT_PROVIDER_CATALOG = [
 ._gsv_panel:not([data-compact="yes"]) ._gsv_mini, ._gsv_panel[data-compact="yes"] :is(._gsv_wave,._gsv_caption,._gsv_transport,._gsv_secondary) {display:none}
 ._gsv_panel[data-compact="yes"] {width:min(312px,calc(100vw - var(--edge)*2)); border-radius:16px; padding:9px 12px 4px}
 ._gsv_panel ._gsv_mini {width:32px; height:32px; margin-right:5px}
+/* Jingyin is the compact player. Keep its transparent area separate from the controls. */
+._gsv_panel:not([data-pet=yes]) ._gsv_pet,
+._gsv_panel[data-pet=yes] ._gsv_wave {display:none}
+._gsv_panel[data-pet=yes] ._gsv_pet {
+	position:relative; width:44px; height:44px; padding:0; touch-action:none; user-select:none;
+	cursor:grab; background:none; border:0; border-radius:50%; -webkit-app-region:no-drag;
+}
+._gsv_panel[data-pet=yes] button._gsv_pet:hover {background:none}
+._gsv_panel[data-pet=yes] ._gsv_pet:active {cursor:grabbing; transform:none}
+._gsv_pet img {position:absolute; width:128%; max-width:none; height:auto; pointer-events:none; user-select:none; -webkit-user-drag:none}
+._gsv_panel[data-pet=yes][data-compact=yes] {
+	--size:clamp(64px,min(120px,30vw + 16px),max(64px,100dvh - var(--bottom) - 84px - env(safe-area-inset-top)));
+	width:148px; max-width:calc(100vw - 16px); padding:0; overflow:visible;
+	background:transparent; box-shadow:none; border:0; pointer-events:none;
+}
+._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_panel_header {
+	display:grid; grid-template-columns:34px minmax(0,1fr) 32px; grid-template-rows:var(--size) 20px 18px;
+	column-gap:3px; row-gap:0; margin:0; padding:0 6px 6px; position:relative; isolation:isolate;
+}
+._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_panel_header::before {
+	content:""; position:absolute; inset:auto 0 0; height:50px; border-radius:25px;
+	box-sizing:border-box; border:1px solid var(--line); background:var(--card); box-shadow:var(--panel-shadow); z-index:-1;
+}
+._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_pet {
+	grid-area:1/1/2/4; justify-self:center; pointer-events:auto;
+	width:var(--size); height:var(--size); transform:translateY(-6px);
+}
+._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_pet img {filter:drop-shadow(0 3px 4px #0d347529)}
+._gsv_panel[data-pet=yes][data-compact=yes] :is(._gsv_range,._gsv_panel_count,[data-icon=expand] svg) {display:none}
+._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_mini {grid-area:2/1/4/2; width:34px; height:34px; margin:0; pointer-events:auto}
+._gsv_panel[data-pet=yes][data-compact=yes] [data-icon=close] {grid-area:2/3/4/4; border-radius:50%; pointer-events:auto}
+._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_panel_state {grid-area:2/2; font-size:12px; text-align:center; color:var(--ink)}
+._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_panel_time {grid-area:3/2; margin:0; padding:0; font-size:10px; text-align:center; overflow:hidden; text-overflow:ellipsis}
+._gsv_panel[data-pet=yes][data-compact=yes] [data-icon=expand] {
+	position:absolute; bottom:0; left:42px; right:40px; height:50px; pointer-events:auto; cursor:pointer; background:none;
+}
 @media (max-width:375px) {
 	._gsv_panel {padding-inline:10px}
 	._gsv_panel_row {gap:1px}
@@ -1381,29 +1428,128 @@ const DEFAULT_PROVIDER_CATALOG = [
 					composer = target;
 					if (composer) observer?.observe(composer);
 				}
+				const pos = panel.dataset.pet === "yes" && playbackPrefs.petPosition;
+				const width = window.innerWidth;
+				const height = window.innerHeight;
+				const edge = Math.min(20, Math.max(8, width * .03));
+				const top = pos ? Math.max(edge, parseFloat(window.getComputedStyle?.(panel).getPropertyValue("--dsh-frame-overlay-top")) || 0) : edge;
+				const right = pos ? Math.min(width * pos.x, width - panel.offsetWidth - edge) : 0;
+				panel.style.setProperty?.("--pet-right", Math.max(0, right) + "px");
 				let gap = 0;
 				if (composer) {
 					const box = composer.getBoundingClientRect();
 					const frame = panel.getBoundingClientRect();
-					const height = window.innerHeight;
 					if (box.height && box.top >= 100 && box.top < height && box.bottom >= height * .5
 						&& frame.left < box.right + 8 && frame.right > box.left - 8) {
 						gap = Math.ceil(height - box.top + 10);
 					}
 				}
 				panel.style.setProperty?.("--composer-gap", gap + "px");
+				const bottom = pos ? Math.min(height * pos.y, height - panel.offsetHeight - top) : 0;
+				panel.style.setProperty?.("--pet-bottom", Math.max(0, bottom) + "px");
 			};
 			const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
 			observer?.observe(panel);
 			window.addEventListener("resize", place);
 			panel.gsvPosition = next => {
 				if (next === mode) return;
-				mode = next;
+				if (next !== undefined) mode = next;
 				place();
 			};
 			return () => {
 				observer?.disconnect();
 				window.removeEventListener("resize", place);
+			};
+		}
+
+		// One image follows the audio element. No requests while the player is hidden.
+		function attachCompanion(panel, face, image, setCompact) {
+			const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+			let failed = false;
+			let pose = "";
+			let drag = null;
+			let moved = false;
+			let pending;
+			let desired = "";
+			function render(next) {
+				if (next === pose) return;
+				pose = next;
+				if (next) image.src = "/api/dsh-gsv-tts/jingyin/" + next + ".webp";
+				else image.removeAttribute?.("src");
+			}
+			function show(next) {
+				if (desired === next) return;
+				desired = next;
+				clearTimeout(pending);
+				// A short gap between consecutive clauses shouldn't restart the animation.
+				if (pose === "sing" && next === "idle") pending = setTimeout(() => render("idle"), 220);
+				else {
+					render(next === "goodbye" ? "wave" : next);
+					if (next === "goodbye") pending = setTimeout(() => updatePanel(), 1800);
+					if (next === "wave") pending = setTimeout(() => render("idle"), 1800);
+				}
+			}
+			function refresh() {
+				const enabled = playbackPrefs.pet && !reduced?.matches && !failed;
+				panel.dataset.pet = enabled ? "yes" : "no";
+				setCompact(enabled);
+				if (!enabled) show("");
+				updatePanel();
+			}
+			image.addEventListener("error", () => {
+				if (!pose) return;
+				failed = true;
+				refresh();
+			});
+			reduced?.addEventListener("change", refresh);
+			face.addEventListener("click", e => {
+				if (e.detail && moved) { moved = false; return; }
+				setCompact(panel.dataset.compact !== "yes");
+			});
+			function move(right, bottom, save) {
+				const position = {
+					x: Math.max(0, Math.min(1, right / window.innerWidth)),
+					y: Math.max(0, Math.min(1, bottom / window.innerHeight)),
+				};
+				playbackPrefs.petPosition = position;
+				if (save) updatePlaybackPref("petPosition", position);
+				panel.gsvPosition();
+			}
+			face.addEventListener("pointerdown", e => {
+				if (!e.isPrimary || e.button !== 0) return;
+				const bounds = panel.getBoundingClientRect();
+				moved = false;
+				drag = { id:e.pointerId, x:e.clientX, y:e.clientY, right:window.innerWidth - bounds.right, bottom:window.innerHeight - bounds.bottom };
+				face.setPointerCapture(e.pointerId);
+			});
+			face.addEventListener("pointermove", e => {
+				if (drag?.id !== e.pointerId) return;
+				const dx = e.clientX - drag.x;
+				const dy = e.clientY - drag.y;
+				if (!moved && Math.hypot(dx, dy) < 5) return;
+				moved = true;
+				move(drag.right - dx, drag.bottom - dy, false);
+			});
+			face.addEventListener("lostpointercapture", e => {
+				if (drag?.id !== e.pointerId) return;
+				drag = null;
+				if (moved) updatePlaybackPref("petPosition", playbackPrefs.petPosition);
+			});
+			face.addEventListener("keydown", e => {
+				const delta = { ArrowLeft:[16,0], ArrowRight:[-16,0], ArrowUp:[0,16], ArrowDown:[0,-16] }[e.key];
+				if (!delta && e.key !== "Home") return;
+				e.preventDefault();
+				e.stopPropagation();
+				const bounds = panel.getBoundingClientRect();
+				if (delta) move(window.innerWidth - bounds.right + delta[0], window.innerHeight - bounds.bottom + delta[1], true);
+				else move(0, 0, true);
+			});
+			panel.gsvCompanion = { refresh, show };
+			refresh();
+			return () => {
+				reduced?.removeEventListener("change", refresh);
+				clearTimeout(pending);
+				render("");
 			};
 		}
 
@@ -1445,9 +1591,24 @@ const DEFAULT_PROVIDER_CATALOG = [
 			const mini = button("pause", playerText("pause"), playPause);
 			mini.className = "_gsv_toggle _gsv_mini";
 			const close = button("close", playerText("close"), stopPlayback);
-			const compact = button("collapse", playerText("less"), () => setCompact(el.dataset.compact !== "yes"));
+			const face = node("button", "_gsv_pet");
+			face.type = "button";
+			const image = node("img");
+			image.alt = "";
+			image.draggable = false;
+			face.appendChild(image);
+			const compact = button("collapse", playerText("less"), () => {
+				setCompact(el.dataset.compact !== "yes");
+				if (el.dataset.pet === "yes" && el.dataset.compact === "yes") face.focus({ preventScroll:true });
+			});
 			function setCompact(on) {
+				if (on && el.dataset.pet === "yes" && ((player.error && player.state === "idle") || fullMessage)) on = false;
 				el.dataset.compact = on ? "yes" : "no";
+				face.title = playerText("pet") + " · " + playerText(on ? "more" : "less") + " · " + playerText("movePet");
+				face.setAttribute("aria-label", playerText("pet") + " · " + playerText(on ? "more" : "less"));
+				face.setAttribute("aria-description", playerText("movePet"));
+				face.setAttribute("aria-expanded", String(!on));
+				el.gsvPosition?.();
 				compact.setAttribute("aria-expanded", String(!on));
 				playerIcon(compact, on ? "expand" : "collapse", on ? playerText("more") : playerText("less"));
 			}
@@ -1456,10 +1617,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 				if (e.key === "Escape" && el.dataset.compact !== "yes" && e.target !== speed) {
 					e.stopPropagation();
 					setCompact(true);
-					compact.focus();
+					(el.dataset.pet === "yes" ? face : compact).focus({ preventScroll:true });
 				}
 			});
-			header.append(wave, mini, status, count, time, compact, close);
+			header.append(face, wave, mini, status, count, time, compact, close);
 			const caption = node("div", "_gsv_caption");
 			const error = node("div", "_gsv_panel_error");
 			error.setAttribute("role", "alert");
@@ -1532,23 +1693,32 @@ const DEFAULT_PROVIDER_CATALOG = [
 			}, playerText("download"));
 			actions.append(follow, full, subtitles, dl);
 			el.append(header, caption, error, range, transport, actions);
-			el.gsvControls = { status, count, time, caption, error, range, previous, next, toggle, mini, actions, full, subtitles, dl };
+			el.gsvControls = { status, compact, count, time, caption, error, range, previous, next, toggle, mini, actions, full, subtitles, dl };
 			document.body.appendChild(el);
 			gsvPanel = el;
 			const stopTracking = trackComposer(el);
+			el.gsvSetCompact = setCompact;
+			const disposePet = attachCompanion(el, face, image, setCompact);
 			const unsubscribe = player.subscribe(updatePanel);
-			unsubscribePanel = () => { unsubscribe(); stopTracking(); };
-			updatePanel();
+			unsubscribePanel = () => { unsubscribe(); stopTracking(); disposePet(); };
 			return el;
 		}
 
-		function updatePanel() {
+		function updatePanel(_player, completed = false) {
 			if (!gsvPanel) return;
 			const idle = player.state === "idle";
 			const finished = idle && lastCaptions.length > 0 && !player.error;
-			const active = !idle || finished || Boolean(player.error) || fullBusy || Boolean(fullMessage);
+			// Streams without replayable segments get a single goodbye, never a stale replay button.
+			const goodbye = completed && !finished && !player.error && !fullBusy && !fullMessage
+				&& gsvPanel.dataset.pet === "yes" && gsvPanel.dataset.compact === "yes";
+			const active = !idle || finished || goodbye || Boolean(player.error) || fullBusy || Boolean(fullMessage);
 			gsvPanel.style.display = active ? "block" : "none";
-			if (!active) { gsvPanel.gsvPosition(""); globalThis.CSS?.highlights?.delete("dsh-gsv-sentence"); return; }
+			if (!active) {
+				gsvPanel.gsvCompanion.show("");
+				gsvPanel.gsvPosition("");
+				globalThis.CSS?.highlights?.delete("dsh-gsv-sentence");
+				return;
+			}
 			const { status, count, time, caption, error, range, previous, next, toggle, mini, actions, full, subtitles, dl } = gsvPanel.gsvControls;
 			const a = player.audio;
 			const dur = clipDuration(a, player.queue[player.index]);
@@ -1557,12 +1727,20 @@ const DEFAULT_PROVIDER_CATALOG = [
 			const preview = /^(preview|cloud|market):/.test(player.key || "");
 			const preparing = player.key?.startsWith("market:") && !player.key.startsWith("market:test:")
 				? "opening" : /^(market:test:|preview:(?!welcome))/.test(player.key || "") ? "gsv" : "preparing";
-			const message = idle && player.error ? playerText("fail") : fullBusy ? playerText("generating") : finished ? playerText("complete")
+			const message = idle && player.error ? playerText("fail") : fullBusy ? playerText("generating") : finished || goodbye ? playerText("complete")
 				: paused ? (player.error === "play-denied" ? playerText("denied") : playerText("paused"))
 				: player.waitingForSegment ? playerText("wait") : player.buffering ? playerText("buffering")
 				: player.state === "loading" || (!idle && !player.audible) ? playerText(preparing) : preview ? playerText("testing") : idle ? playerText("title") : playerText("reading");
-			if (status.textContent !== message) status.textContent = message;
+			if (status.textContent !== message) {
+				status.textContent = message;
+				if (gsvPanel.dataset.compact === "yes") gsvPanel.gsvControls.compact.title = message + " · " + playerText("more");
+			}
 			const failure = idle && player.error ? ({ "audio-error":playerText("badAudio"), empty:playerText("empty") }[player.error] || player.error) : fullMessage;
+			if (gsvPanel.dataset.pet === "yes") {
+				if (failure && gsvPanel.dataset.compact === "yes") gsvPanel.gsvSetCompact(false);
+				const singing = player.state === "playing" && player.audible && !player.buffering;
+				gsvPanel.gsvCompanion.show(goodbye ? "goodbye" : finished ? "wave" : paused ? "sleep" : singing ? "sing" : "idle");
+			}
 			error.hidden = !failure;
 			if (error.textContent !== failure) error.textContent = failure;
 			const total = finished ? lastCaptions.length : player.queue.length;
@@ -1579,14 +1757,17 @@ const DEFAULT_PROVIDER_CATALOG = [
 			range.style.setProperty?.("--fill", (dur ? 100 * Number(range.value) / dur : finished ? 100 : 0) + "%");
 			const stamp = finished ? formatTime(lastCaptions.reduce((sum, seg) => sum + seg.duration, 0))
 				: formatTime(cur) + " / " + (dur ? formatTime(dur) : "--:--");
-			time.textContent = stamp;
+			if (!goodbye) time.textContent = stamp;
+			time.title = time.textContent;
 			range.setAttribute("aria-valuetext", stamp);
 			for (const b of [toggle, mini]) {
 				b.disabled = !finished && !paused && player.state !== "playing";
+				if (goodbye) { playerIcon(b, "wave", playerText("complete")); continue; }
 				playerIcon(b, finished ? "repeat" : paused ? "play" : "pause", finished ? playerText("again") : paused ? playerText("resume") : playerText("pause"));
 			}
 			actions.hidden = preview;
-			gsvPanel.gsvPosition(preview ? "preview" : "chat");
+			// A preview loses its key on completion. Keep the same anchor while waving.
+			if (!goodbye && !finished) gsvPanel.gsvPosition(preview ? "preview" : "chat");
 			full.disabled = dl.disabled = fullBusy || !fullCtx;
 		}
 
@@ -1679,7 +1860,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			fullUrl = null;
 			fullBusy = false;
 			ensurePanel();
-			if (gsvPanel) gsvPanel.style.display = "block";
+			if (gsvPanel?.dataset.pet === "yes") gsvPanel.gsvSetCompact(true);
 			updatePanel();
 		}
 
@@ -2259,6 +2440,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 		}
 
 		function TtsSettingsCard({ scope, t, view, setView, children }) {
+			const [pet, setPet] = react.useState(playbackPrefs.pet);
 			const lifetime = lifecycle?.signal;
 			const settingsFetch = (url, options) => pluginFetch(url, options, lifetime);
 			// 防御：settings 作用域异常（如服务端命名空间未注册）时显示错误而非整段空白
@@ -2658,6 +2840,16 @@ const DEFAULT_PROVIDER_CATALOG = [
 					t("field.interruptOnNew")
 				] }) }),
 				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: t("field.interruptOnNewHint") }),
+				jsx.jsxs("label", { style:labelStyle, children:[
+					jsx.jsx("input", { type:"checkbox", checked:pet, onChange:e=>{
+						const enabled = e.target.checked;
+						setPet(enabled);
+						updatePlaybackPref("pet", enabled);
+						gsvPanel?.gsvCompanion.refresh();
+					} }),
+					t("player.pet")
+				] }),
+				jsx.jsx("div", { className:"_gs_hint", children:t("player.petHint") }),
 					]}),
 					jsx.jsxs("details",{className:"_gs_card",children:[
 						jsx.jsx("summary",{children:t("field.usage")}),

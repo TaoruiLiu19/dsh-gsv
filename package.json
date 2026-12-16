@@ -1,6 +1,6 @@
 {
   "name": "dsh-gsv-tts",
-  "version": "5.9.0-rc.1",
+  "version": "5.9.0",
   "description": "Read DeepSeek Harness replies aloud as they arrive, preview community voices and clone voices locally with GSV. Includes an optional narration studio for audiobooks.",
   "keywords": [
     "dsh",
@@ -61,6 +61,10 @@
     "docs/images/reading-after.wav",
     "docs/images/welcome-zh-cn.mp3",
     "docs/images/whalesong-ascii.gif",
+    "docs/images/jingyin/idle.webp",
+    "docs/images/jingyin/wave.webp",
+    "docs/images/jingyin/sing.webp",
+    "docs/images/jingyin/sleep.webp",
     "docs/images/novel-three-voices.mp3",
     "docs/PUBLISHING.md",
     "docs/VOICE_MARKET.md",

@@ -20,7 +20,7 @@
 
 ## 安装
 
-本分支为 **5.9.0-rc.1 候选版**。已有 `dsh-gsv-tts-5.9.0-rc.1.tgz` 时，在文件所在目录选择一条命令。只有源码时，先在项目根目录打包。
+**5.9.0 正式版**的安装包是 `dsh-gsv-tts-5.9.0.tgz`。已有安装包时，在文件所在目录运行下方对应的安装命令。只有源码时，先在项目根目录打包。
 
 ```bash
 pnpm install --frozen-lockfile
@@ -30,13 +30,13 @@ pnpm pack
 **Desktop** 首次使用请先打开一次 DSH，等主窗口加载完成。需要时从应用菜单安装 `dsh` 命令，随后完全退出应用再安装插件。
 
 ```bash
-dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
+dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0.tgz"
 ```
 
 **Web** 请先停止对应的 DSH Web 服务。
 
 ```bash
-dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
+dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 ```
 
 重启 DSH，在插件页确认 `dsh-gsv-tts` 已启用。打开一条助手回复，点旁边的扬声器按钮就能听到声音。请保留本地安装包，以便宿主重新解析依赖。
@@ -45,7 +45,7 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
 <summary>兼容范围、npm 版本与卸载</summary>
 
 - 本分支支持 DSH 0.2.2 和 0.3 RC。插件要求 Node.js `^24.9.0 || >=26.13.1`，DSH 0.3 RC 的宿主要求为 `^24.22.3 || >=26.13.1`。Desktop 使用随应用提供的运行时。
-- 想使用 npm 已发布版时，先运行 `pnpm view dsh-gsv-tts dist-tags engines` 核对版本与兼容范围，再运行 `dsh plugin --profile desktop add dsh-gsv-tts`。默认安装的是 `latest`，可能与本页的候选版不同。
+- 想使用 npm 已发布版时，先运行 `pnpm view dsh-gsv-tts dist-tags engines` 核对版本与兼容范围，再运行 `dsh plugin --profile desktop add dsh-gsv-tts`。默认安装的是 `latest`，可能与本页的 5.9.0 不同。
 - 升级时使用新包重新执行安装命令。卸载用 `dsh plugin --profile desktop remove dsh-gsv-tts`。Web 用户将 `desktop` 换成 `web`。
 
 </details>
@@ -53,6 +53,8 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
 ## 日常朗读
 
 打开 **设置 → 声音设置**，默认进入 **日常朗读**。在这里选音色并试听。联网不稳定时，可先点「离线示例 · 晓晓」[播放内置录音](docs/images/welcome-zh-cn.mp3?raw=true)，单独检查扬声器。
+
+朗读时，**鲸音桌宠**会出现在 DSH 窗口内。点鲸音或计时器展开播放器，拖动角色调整位置。在「朗读偏好」中关闭鲸音可恢复普通浮窗。系统开启「减少动态效果」时自动使用普通浮窗。
 
 | 想怎么听 | 操作 |
 | --- | --- |

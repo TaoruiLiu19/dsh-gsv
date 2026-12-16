@@ -15,7 +15,7 @@ New installs use Edge online speech. All you need is an internet connection. For
 
 ## Install
 
-This branch contains **5.9.0-rc.1**, a release candidate. If you already have `dsh-gsv-tts-5.9.0-rc.1.tgz`, run one of the install commands below from its directory. To build the archive from source, run these commands in the project root first.
+To install **5.9.0** from `dsh-gsv-tts-5.9.0.tgz`, run one of the install commands below from its directory. To build the archive from source, run these commands in the project root first.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -25,13 +25,13 @@ pnpm pack
 **Desktop** users should launch DSH once and let the main window load. Install the `dsh` command from the app menu if needed, then quit the app completely.
 
 ```bash
-dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
+dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0.tgz"
 ```
 
 **Web** users should stop the relevant DSH Web instance before installing.
 
 ```bash
-dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
+dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 ```
 
 Restart DSH, check that `dsh-gsv-tts` is enabled on the plugins page and click the speaker button next to an assistant reply. Keep the archive in place in case DSH resolves local dependencies again.
@@ -40,7 +40,7 @@ Restart DSH, check that `dsh-gsv-tts` is enabled on the plugins page and click t
 <summary>Compatibility, npm packages and removal</summary>
 
 - This branch supports DSH 0.2.2 and 0.3 RC. The plugin requires Node.js `^24.9.0 || >=26.13.1`. The DSH 0.3 RC host requires `^24.22.3 || >=26.13.1`. Desktop uses its bundled runtime.
-- To use a published version, check `pnpm view dsh-gsv-tts dist-tags engines` before running `dsh plugin --profile desktop add dsh-gsv-tts`. The npm `latest` tag can differ from this candidate.
+- To use a published version, check `pnpm view dsh-gsv-tts dist-tags engines` before running `dsh plugin --profile desktop add dsh-gsv-tts`. The npm `latest` tag may point to a different version.
 - To upgrade, install the new package. To remove it, run `dsh plugin --profile desktop remove dsh-gsv-tts`. For Web, replace `desktop` with `web`.
 
 </details>
@@ -48,6 +48,8 @@ Restart DSH, check that `dsh-gsv-tts` is enabled on the plugins page and click t
 ## Read aloud
 
 Open **Settings → Voice Settings**. Choose a voice under **Read aloud** and preview it. The [bundled Xiaoxiao sample](docs/images/welcome-zh-cn.mp3?raw=true) checks local playback even when Edge is offline.
+
+**Jingyin** appears inside DSH during playback. Click the character or timer to expand the player. Drag to reposition it. Turn off **Jingyin companion** under **Reading preferences** to restore the standard player. Reduced motion also uses the standard player.
 
 | To listen | What to do |
 | --- | --- |
