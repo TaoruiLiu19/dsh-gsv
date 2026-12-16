@@ -375,7 +375,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.less": "收起播放器",
 			"player.more": "展开播放器",
 			"player.pet": "鲸音桌宠",
-			"player.petHint": "点击鲸音展开播放器，拖动可移位。开启减少动态效果时使用普通浮窗。",
+			"player.petIdle": "鲸音待命",
+			"player.petHint": "开启后鲸音常驻在 DSH 窗口内，点击可展开播放器，拖动可移位。点 × 可暂时隐藏，下次朗读或试听会再次出现；取消勾选或开启减少动态效果时使用普通浮窗。",
 			"player.movePet": "拖动或用方向键移动，Home 复位",
 			"player.progress": "当前片段进度",
 			"player.previous": "播放上一句",
@@ -598,7 +599,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.less": "Collapse player",
 			"player.more": "Expand player",
 			"player.pet": "Jingyin companion",
-			"player.petHint": "Click Jingyin to open the player, or drag to move. Reduced motion uses the standard player.",
+			"player.petIdle": "Jingyin is ready",
+			"player.petHint": "Jingyin stays in the DSH window while enabled. Click to open the player, or drag to move. Use × to hide it temporarily; the next reading or preview brings it back. Turn this off or enable reduced motion for the standard player.",
 			"player.movePet": "Drag or use arrows to move, Home to reset",
 			"player.progress": "Current clip position",
 			"player.previous": "Previous sentence",
@@ -805,6 +807,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 		// 暂停/继续作用于整个队列：记录当前段 + 段内时间，恢复后从原处续播。
 		let activeSpeak = null; // 进行中的流式朗读请求（AbortController）
 		const playbackPrefs = { speed: 1, volume: 1, follow: false, pet: true, petPosition: null };
+		let companionDismissed = false;
 		try {
 			const stored = JSON.parse(localStorage.getItem("dsh-gsv-tts:player") || "{}");
 			if ([0.75, 1, 1.25, 1.5, 1.75, 2].includes(stored.speed)) playbackPrefs.speed = stored.speed;
@@ -937,8 +940,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 					player.loop = false;
 					player._emit(completed);
 				},
-				prepare(key) {
+			prepare(key) {
 				player.stop();
+				companionDismissed = false;
 				player.key = key;
 				player.state = "loading";
 				player._emit();
@@ -997,6 +1001,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 						player._emit();
 						return;
 					}
+					companionDismissed = false;
 					player.key = key;
 					player.queue = list.slice();
 					player.index = 0;
@@ -1351,6 +1356,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 }
 ._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_pet img {filter:drop-shadow(0 3px 4px #0d347529)}
 ._gsv_panel[data-pet=yes][data-compact=yes] :is(._gsv_range,._gsv_panel_count,[data-icon=expand] svg) {display:none}
+._gsv_panel[data-pet=yes][data-compact=yes][data-idle=yes] :is(._gsv_mini,._gsv_panel_time,._gsv_panel_count) {display:none}
 ._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_mini {grid-area:2/1/4/2; width:34px; height:34px; margin:0; pointer-events:auto}
 ._gsv_panel[data-pet=yes][data-compact=yes] [data-icon=close] {grid-area:2/3/4/4; border-radius:50%; pointer-events:auto}
 ._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_panel_state {grid-area:2/2; font-size:12px; text-align:center; color:var(--ink)}
@@ -1462,7 +1468,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			};
 		}
 
-		// One image follows the audio element. No requests while the player is hidden.
+		// One image follows the audio element and stays as a resident companion
+		// while idle. No requests while the player is dismissed or falls back.
 		function attachCompanion(panel, face, image, setCompact) {
 			const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 			let failed = false;
@@ -1491,6 +1498,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			}
 			function refresh() {
 				const enabled = playbackPrefs.pet && !reduced?.matches && !failed;
+				if (enabled) companionDismissed = false;
 				panel.dataset.pet = enabled ? "yes" : "no";
 				setCompact(enabled);
 				if (!enabled) show("");
@@ -1590,7 +1598,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 			};
 			const mini = button("pause", playerText("pause"), playPause);
 			mini.className = "_gsv_toggle _gsv_mini";
-			const close = button("close", playerText("close"), stopPlayback);
+			const close = button("close", playerText("close"), () => {
+				companionDismissed = true;
+				stopPlayback();
+			});
 			const face = node("button", "_gsv_pet");
 			face.type = "button";
 			const image = node("img");
@@ -1711,7 +1722,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 			// Streams without replayable segments get a single goodbye, never a stale replay button.
 			const goodbye = completed && !finished && !player.error && !fullBusy && !fullMessage
 				&& gsvPanel.dataset.pet === "yes" && gsvPanel.dataset.compact === "yes";
-			const active = !idle || finished || goodbye || Boolean(player.error) || fullBusy || Boolean(fullMessage);
+			const resident = gsvPanel.dataset.pet === "yes" && !companionDismissed;
+			const active = !companionDismissed && (!idle || finished || goodbye || Boolean(player.error) || fullBusy || Boolean(fullMessage) || resident);
+			const standby = idle && !finished && !goodbye && !player.error && !fullBusy && !fullMessage && resident;
+			gsvPanel.dataset.idle = standby ? "yes" : "no";
 			gsvPanel.style.display = active ? "block" : "none";
 			if (!active) {
 				gsvPanel.gsvCompanion.show("");
@@ -1730,7 +1744,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			const message = idle && player.error ? playerText("fail") : fullBusy ? playerText("generating") : finished || goodbye ? playerText("complete")
 				: paused ? (player.error === "play-denied" ? playerText("denied") : playerText("paused"))
 				: player.waitingForSegment ? playerText("wait") : player.buffering ? playerText("buffering")
-				: player.state === "loading" || (!idle && !player.audible) ? playerText(preparing) : preview ? playerText("testing") : idle ? playerText("title") : playerText("reading");
+				: player.state === "loading" || (!idle && !player.audible) ? playerText(preparing) : preview ? playerText("testing") : idle ? playerText(standby ? "petIdle" : "title") : playerText("reading");
 			if (status.textContent !== message) {
 				status.textContent = message;
 				if (gsvPanel.dataset.compact === "yes") gsvPanel.gsvControls.compact.title = message + " · " + playerText("more");
@@ -1859,6 +1873,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			fullCtx = ctx ? { ...ctx, followText: playbackPrefs.follow } : null;
 			fullUrl = null;
 			fullBusy = false;
+			companionDismissed = false;
 			ensurePanel();
 			if (gsvPanel?.dataset.pet === "yes") gsvPanel.gsvSetCompact(true);
 			updatePanel();

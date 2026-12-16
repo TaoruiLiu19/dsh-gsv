@@ -22,7 +22,7 @@ For Desktop, launch DSH once, wait for the main window, quit completely and repl
 
 Auto-read is off by default. When enabled, you can choose whether a new reply interrupts current playback. Edge and GSV can highlight the current word or character when alignment data is available.
 
-**Jingyin** appears inside DSH during playback. Click the character or timer for the full player. Use the round button to pause or resume, or × to stop. Drag Jingyin to move, or focus the character with Tab and use the arrow keys. Home resets the position, which is saved only on this device. Turn off **Jingyin companion** under **Voice Settings → Read aloud → Reading preferences** for the standard player. Reduced motion also selects the standard player.
+While enabled, **Jingyin** stays inside DSH with a ready pose between readings, then switches poses for loading, audible playback, pause and completion. Click the character or timer for the full player. Use the round button to pause or resume, or × to stop playback and hide Jingyin temporarily; the next reading or preview brings it back. Drag Jingyin to move, or focus the character with Tab and use the arrow keys. Home resets the position, which is saved only on this device. Turn off **Jingyin companion** under **Voice Settings → Read aloud → Reading preferences** for the standard player. Reduced motion also selects the standard player.
 
 <p align="center"><img src="docs/images/floating-player.png" width="380" alt="Floating player showing word highlight, speed and caption controls"></p>
 

@@ -129,12 +129,19 @@ async function mountCompanion(t, prefs = {}) {
   });
   const panel = document.body.children[0];
   const face = panel.children[0].children.find(el => el.className === '_gsv_pet');
-  return { panel, face, image: face.children[0], media };
+  const close = panel.children[0].children.find(el => el.dataset.icon === 'close');
+  const status = panel.children[0].children.find(el => el.className === '_gsv_panel_state');
+  return { panel, face, image: face.children[0], close, status, media };
 }
 
-test('鲸音跟随实际出声，暂停、结束和立即打断不会残留旧动画', async t => {
-  const { panel, face, image } = await mountCompanion(t);
-  assert.equal(image.src, undefined);
+test('鲸音默认可常驻，跟随实际出声、暂停和结束，关闭后下次朗读恢复', async t => {
+  const { panel, face, image, close, status } = await mountCompanion(t);
+  assert.equal(panel.style.display, 'block');
+  assert.equal(panel.dataset.pet, 'yes');
+  assert.equal(panel.dataset.compact, 'yes');
+  assert.equal(panel.dataset.idle, 'yes');
+  assert.equal(status.textContent, '鲸音待命');
+  assert.match(image.src, /idle\.webp$/);
   player.prepare('hello');
   assert.equal(panel.dataset.compact, 'yes');
   assert.match(image.src, /idle\.webp$/);
@@ -155,8 +162,33 @@ test('鲸音跟随实际出声，暂停、结束和立即打断不会残留旧�
   player.prepare('next');
   assert.match(image.src, /idle\.webp$/);
   player.stop();
+  assert.equal(panel.style.display, 'block');
+  assert.equal(panel.dataset.idle, 'yes');
+  assert.equal(status.textContent, '鲸音待命');
+  assert.match(image.src, /idle\.webp$/);
+  close.dispatchEvent(new Event('click'));
   assert.equal(panel.style.display, 'none');
   assert.equal(image.src, undefined);
+  player.prepare('return');
+  assert.equal(panel.style.display, 'block');
+  assert.match(image.src, /idle\.webp$/);
+});
+
+test('朗读中点 × 会停止并隐藏鲸音，下一次播放重新显示', async t => {
+  const { panel, image, close } = await mountCompanion(t);
+  player.play('first', [{ url: 'first.wav' }]);
+  const audio = FakeAudio.instances.at(-1);
+  assert.equal(audio.paused, false);
+  close.dispatchEvent(new Event('click'));
+  assert.equal(player.state, 'idle');
+  assert.equal(audio.paused, true);
+  assert.equal(audio.src, '');
+  assert.equal(panel.style.display, 'none');
+  assert.equal(image.src, undefined);
+  player.play('second', [{ url: 'second.wav' }]);
+  assert.equal(panel.style.display, 'block');
+  assert.equal(panel.dataset.pet, 'yes');
+  assert.match(image.src, /idle\.webp$/);
 });
 
 test('减少动态效果或图片加载失败时保留普通播放器，不打断音频', async t => {
@@ -180,6 +212,7 @@ test('减少动态效果或图片加载失败时保留普通播放器，不打�
 
 test('关闭鲸音后不加载动画', async t => {
   const { panel, image } = await mountCompanion(t, { pet: false });
+  assert.equal(panel.style.display, 'none');
   player.prepare('silent');
   assert.equal(panel.dataset.pet, 'no');
   assert.equal(panel.dataset.compact, 'no');
@@ -256,6 +289,7 @@ test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂
   const panel = document.body.children[0];
   panel.getBoundingClientRect = () => ({ left: 880, right: 1260 });
   panel.style.setProperty = (name, value) => { panel.style[name] = value; };
+  panel.gsvPosition('');
   player.play('test:reply', [{ url: 'playing.wav' }]);
   assert.equal(panel.style['--composer-gap'], '150px');
   assert.ok(targets.has(composer));
