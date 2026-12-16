@@ -4,10 +4,10 @@
 
 ## 安装与升级
 
-本分支为 **5.9.0-rc.1 候选版**。如果从源码构建，先在项目根目录运行 `pnpm install --frozen-lockfile` 和 `pnpm pack`。已有安装包可直接进入所在目录。
+**5.9.0 正式版**。如果从源码构建，先在项目根目录运行 `pnpm install --frozen-lockfile` 和 `pnpm pack`。已有安装包可直接进入所在目录。
 
 ```bash
-dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
+dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 ```
 
 桌面版将 `web` 换成 `desktop`。先启动一次桌面应用，等主窗口加载完成后完全退出。安装后保留 TGZ，重启 DSH，在插件页确认已启用 `dsh-gsv-tts`。升级保留原来的引擎设置。没有指定引擎且已有本地预设的旧配置会使用 GSV。
@@ -21,6 +21,8 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0-rc.1.tgz"
 | **跟读、回听或带走** | 用浮动播放器调倍速和音量。开启「逐句跟读」后，从下一次朗读开始可跳句、看高亮、导出 SRT。点击「整段」可获得可拖动进度的音频，也能直接下载。 |
 
 自动朗读默认关闭。开启后，可以在声音设置选择新回复是否打断当前播放。Edge 和 GSV 提供对齐数据时，跟读还会在播放器内标记当前词或字。
+
+**鲸音桌宠**会在 DSH 窗口内随朗读出现。点角色或时间展开播放器，点下方圆形按钮暂停或继续，点 × 停止。拖动角色可以换位置，也可以用 Tab 选中角色后按方向键移动、Home 复位。位置只保存在当前设备。想恢复原浮窗，在「声音设置 → 日常朗读 → 朗读偏好」关闭「鲸音桌宠」即可。系统开启「减少动态效果」时会自动使用原浮窗。
 
 <p align="center"><img src="docs/images/floating-player.png" width="380" alt="逐句跟读浮动播放器，可暂停、跳句、调节倍速或下载字幕"></p>
 

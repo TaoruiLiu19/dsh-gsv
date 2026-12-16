@@ -68,11 +68,9 @@ pnpm test:release
 npm pack --dry-run
 ```
 
-候选版保留本地 TGZ 安装路径。发布前按源码中的 `tests/desktop-smoke.md` 在独立配置上验收 Desktop 朗读与工作台，记录实测包的版本与 SHA-256。
+发布前按 `tests/desktop-smoke.md` 在独立配置上验收 Desktop 朗读与工作台，记录实测包的版本与 SHA-256。核对鲸音四种动作、拖动位置、关闭桌宠和减少动态效果。保留本地 TGZ 安装说明，直到 npm 上的目标版本可用。
 
-确认要发布候选版时，使用 `npm publish ./dsh-gsv-tts-5.9.0-rc.1.tgz --tag next`，将文件名换成已经验收的版本。用 `npm view dsh-gsv-tts dist-tags` 核对 `next`，确认 `latest` 没有变化。此后才能在 README 中推荐安装对应的预发布版本。
-
-正式发布时去掉预发布后缀，重新打包并运行全部检查。确认后使用 `--tag latest` 发布已验收的正式包，再核对标签和 README 中的安装方式。
+由维护者核对版本和校验和后，使用 `npm publish ./dsh-gsv-tts-5.9.0.tgz --tag latest` 发布已验收的正式包。运行 `npm view dsh-gsv-tts dist-tags` 确认 `latest` 指向 5.9.0。后续候选版使用对应的预发布文件名和 `--tag next`，不移动 `latest`。
 
 ## 长书与运行时回归
 

@@ -2,6 +2,12 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0] - 2026-12-16
+
+- Show Jingyin inside DSH by default during playback. Click the character or timer to expand the player. Drag to move it and save the position locally. Reading preferences let you switch back to the standard player.
+- Match the animation to loading, audible playback, pause and completion. Use the standard player when reduced motion is enabled or artwork fails to load.
+- Include post-RC fixes for multiline Markdown, streamed clauses, voice revisions, recording integrity and unsaved studio edits.
+
 ## [5.9.0-rc.1] - 2026-12-15
 
 - Use a shared blue palette for voice settings, the Voice Market, floating controls and studio. The bundled Whalesong animation appears on the studio shortcut and sample player and respects reduced motion.

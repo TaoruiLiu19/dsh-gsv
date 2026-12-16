@@ -87,7 +87,7 @@ test('桌面 dsh-app 协议下，播放器把插件绝对音频地址改为同�
   assert.equal(FakeAudio.instances[3].url, 'relative.wav');
 });
 
-test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂载', async t => {
+function playerDocument() {
   class Node extends EventTarget {
     children = [];
     dataset = {};
@@ -96,15 +96,101 @@ test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂
     appendChild(child) { child.parent = this; this.children.push(child); }
     remove() { this.parent.children = this.parent.children.filter(child => child !== this); }
     setAttribute() {}
+    removeAttribute(attr) { delete this[attr]; }
+    getBoundingClientRect() { return { left: 880, right: 1260, top: 600, bottom: 800 }; }
     closest() { return null; }
   }
   const document = new Node();
-  let top = 680, left = 400;
-  const composer = { getBoundingClientRect: () => ({ left, right: left + 700, top, bottom: 780, height: 780 - top }) };
   document.createElement = () => new Node();
-  document.querySelector = selector => selector === '[data-composer-card]' ? composer : null;
   document.head = new Node();
   document.body = new Node();
+  document.querySelector = () => null;
+  return document;
+}
+
+async function mountCompanion(t, prefs = {}) {
+  const plugin = await loadPlayer(prefs);
+  const browser = new EventTarget();
+  const media = new EventTarget();
+  Object.assign(globalThis.window, {
+    innerHeight: 820, innerWidth: 1280, matchMedia: () => media,
+    addEventListener: browser.addEventListener.bind(browser),
+    removeEventListener: browser.removeEventListener.bind(browser),
+  });
+  const effects = [];
+  globalThis.document = playerDocument();
+  t.after(() => {
+    effects.reverse().forEach(dispose => dispose());
+    delete globalThis.document;
+  });
+  plugin.apply({
+    locale: { bind: () => key => key, register() {} }, slots: { inject() {} },
+    effect(fn) { const dispose = fn(); if (dispose) effects.push(dispose); },
+  });
+  const panel = document.body.children[0];
+  const face = panel.children[0].children.find(el => el.className === '_gsv_pet');
+  return { panel, face, image: face.children[0], media };
+}
+
+test('鲸音跟随实际出声，暂停、结束和立即打断不会残留旧动画', async t => {
+  const { panel, face, image } = await mountCompanion(t);
+  assert.equal(image.src, undefined);
+  player.prepare('hello');
+  assert.equal(panel.dataset.compact, 'yes');
+  assert.match(image.src, /idle\.webp$/);
+  player.play('hello', [{ url: 'hello.wav' }]);
+  await delay(0);
+  assert.match(image.src, /idle\.webp$/);
+  player.audio.emit('playing');
+  assert.match(image.src, /sing\.webp$/);
+  face.dispatchEvent(new Event('click'));
+  assert.equal(panel.dataset.compact, 'no');
+  player.pause();
+  assert.match(image.src, /sleep\.webp$/);
+  face.dispatchEvent(new Event('click'));
+  player.resume();
+  await delay(0);
+  player.audio.emit('ended');
+  assert.match(image.src, /wave\.webp$/);
+  player.prepare('next');
+  assert.match(image.src, /idle\.webp$/);
+  player.stop();
+  assert.equal(panel.style.display, 'none');
+  assert.equal(image.src, undefined);
+});
+
+test('减少动态效果或图片加载失败时保留普通播放器，不打断音频', async t => {
+  const { panel, image, media } = await mountCompanion(t);
+  player.play('hello', [{ url: 'hello.wav' }]);
+  const audio = player.audio;
+  media.matches = true;
+  media.dispatchEvent(new Event('change'));
+  assert.equal(panel.dataset.pet, 'no');
+  assert.equal(panel.dataset.compact, 'no');
+  assert.equal(image.src, undefined);
+  media.matches = false;
+  media.dispatchEvent(new Event('change'));
+  assert.equal(panel.dataset.pet, 'yes');
+  image.dispatchEvent(new Event('error'));
+  assert.equal(panel.dataset.pet, 'no');
+  assert.equal(panel.dataset.compact, 'no');
+  assert.equal(audio, player.audio);
+  assert.equal(audio.paused, false);
+});
+
+test('关闭鲸音后不加载动画', async t => {
+  const { panel, image } = await mountCompanion(t, { pet: false });
+  player.prepare('silent');
+  assert.equal(panel.dataset.pet, 'no');
+  assert.equal(panel.dataset.compact, 'no');
+  assert.equal(image.src, undefined);
+});
+
+test('卸载取消在途请求和播放，并释放 DOM 和订阅，可再次挂载', async t => {
+  const document = playerDocument();
+  let top = 680, left = 400;
+  const composer = { getBoundingClientRect: () => ({ left, right: left + 700, top, bottom: 780, height: 780 - top }) };
+  document.querySelector = selector => selector === '[data-composer-card]' ? composer : null;
   const reactEffects = [];
   const plugin = await loadPlayer({}, { useEffect: effect => reactEffects.push(effect) });
   const browser = new EventTarget();
