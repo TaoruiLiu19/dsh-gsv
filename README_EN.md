@@ -49,7 +49,7 @@ Restart DSH, check that `dsh-gsv-tts` is enabled on the plugins page and click t
 
 Open **Settings → Voice Settings**. Choose a voice under **Read aloud** and preview it. The [bundled Xiaoxiao sample](docs/images/welcome-zh-cn.mp3?raw=true) checks local playback even when Edge is offline.
 
-While **Jingyin companion** is enabled, Jingyin stays inside the DSH window with a ready pose between readings and animates with playback. Click the character or timer to expand the player. Drag to reposition it. Use × to stop playback and hide it temporarily; the next reading or preview brings it back. Turn off **Jingyin companion** under **Reading preferences** to restore the standard player. Reduced motion also uses the standard player.
+While **Xijing companion** is enabled, Xijing stays inside the DSH window with a ready pose between readings and animates with playback. Click the character or timer to expand the player. Drag to reposition it. Use × to stop playback and hide it temporarily; the next reading or preview brings it back. Turn off **Xijing companion** under **Reading preferences** to restore the standard player. Reduced motion also uses the standard player.
 
 | To listen | What to do |
 | --- | --- |

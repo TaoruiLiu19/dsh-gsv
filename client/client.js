@@ -374,9 +374,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.close": "停止并关闭",
 			"player.less": "收起播放器",
 			"player.more": "展开播放器",
-			"player.pet": "鲸音桌宠",
-			"player.petIdle": "鲸音待命",
-			"player.petHint": "开启后鲸音常驻在 DSH 窗口内，点击可展开播放器，拖动可移位。点 × 可暂时隐藏，下次朗读或试听会再次出现；取消勾选或开启减少动态效果时使用普通浮窗。",
+			"player.pet": "汐鲸桌宠",
+			"player.petIdle": "汐鲸待命",
+			"player.petHint": "开启后汐鲸常驻在 DSH 窗口内，点击可展开播放器，拖动可移位。点 × 可暂时隐藏，下次朗读或试听会再次出现；取消勾选或开启减少动态效果时使用普通浮窗。",
 			"player.movePet": "拖动或用方向键移动，Home 复位",
 			"player.progress": "当前片段进度",
 			"player.previous": "播放上一句",
@@ -598,9 +598,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.close": "Stop and close",
 			"player.less": "Collapse player",
 			"player.more": "Expand player",
-			"player.pet": "Jingyin companion",
-			"player.petIdle": "Jingyin is ready",
-			"player.petHint": "Jingyin stays in the DSH window while enabled. Click to open the player, or drag to move. Use × to hide it temporarily; the next reading or preview brings it back. Turn this off or enable reduced motion for the standard player.",
+			"player.pet": "Xijing companion",
+			"player.petIdle": "Xijing is ready",
+			"player.petHint": "Xijing stays in the DSH window while enabled. Click to open the player, or drag to move. Use × to hide it temporarily; the next reading or preview brings it back. Turn this off or enable reduced motion for the standard player.",
 			"player.movePet": "Drag or use arrows to move, Home to reset",
 			"player.progress": "Current clip position",
 			"player.previous": "Previous sentence",
@@ -1327,7 +1327,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 ._gsv_panel:not([data-compact="yes"]) ._gsv_mini, ._gsv_panel[data-compact="yes"] :is(._gsv_wave,._gsv_caption,._gsv_transport,._gsv_secondary) {display:none}
 ._gsv_panel[data-compact="yes"] {width:min(312px,calc(100vw - var(--edge)*2)); border-radius:16px; padding:9px 12px 4px}
 ._gsv_panel ._gsv_mini {width:32px; height:32px; margin-right:5px}
-/* Jingyin is the compact player. Keep its transparent area separate from the controls. */
+/* Xijing is the compact player. Keep its transparent area separate from the controls. */
 ._gsv_panel:not([data-pet=yes]) ._gsv_pet,
 ._gsv_panel[data-pet=yes] ._gsv_wave {display:none}
 ._gsv_panel[data-pet=yes] ._gsv_pet {
@@ -1481,7 +1481,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			function render(next) {
 				if (next === pose) return;
 				pose = next;
-				if (next) image.src = "/api/dsh-gsv-tts/jingyin/" + next + ".webp";
+				if (next) image.src = "/api/dsh-gsv-tts/xijing/" + next + ".webp";
 				else image.removeAttribute?.("src");
 			}
 			function show(next) {

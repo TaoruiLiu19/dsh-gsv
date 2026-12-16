@@ -12,8 +12,8 @@ export function releaseFiles(root) {
     // Bundled audio and documentation assets.
     'docs/images/novel-three-voices.mp3', 'docs/images/welcome-zh-cn.mp3',
     'docs/images/whalesong-ascii.gif',
-    'docs/images/jingyin/idle.webp', 'docs/images/jingyin/wave.webp',
-    'docs/images/jingyin/sing.webp', 'docs/images/jingyin/sleep.webp',
+    'docs/images/xijing/idle.webp', 'docs/images/xijing/wave.webp',
+    'docs/images/xijing/sing.webp', 'docs/images/xijing/sleep.webp',
     'docs/images/read-button.png',
     'docs/images/floating-player.png',
     'docs/images/reading-before.wav', 'docs/images/reading-after.wav',

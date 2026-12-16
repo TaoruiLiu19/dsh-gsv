@@ -108,10 +108,10 @@ test('工作台与设置共用随包 GIF，支持 HEAD、私有缓存和系统�
   }
 });
 
-test('鲸音仅注册四种本地 WebP 动作，HEAD 和 GET 长度一致', async t => {
+test('汐鲸仅注册四种本地 WebP 动作，HEAD 和 GET 长度一致', async t => {
   const request = await workbench(t);
   for (const pose of ['idle', 'sing', 'wave', 'sleep']) {
-    const file = 'jingyin/' + pose + '.webp';
+    const file = 'xijing/' + pose + '.webp';
     const original = await readFile(new URL('../docs/images/' + file, import.meta.url));
     const head = await request('../' + file, undefined, { method: 'HEAD' });
     assert.equal(head.body, null);

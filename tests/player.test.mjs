@@ -134,13 +134,13 @@ async function mountCompanion(t, prefs = {}) {
   return { panel, face, image: face.children[0], close, status, media };
 }
 
-test('鲸音默认可常驻，跟随实际出声、暂停和结束，关闭后下次朗读恢复', async t => {
+test('汐鲸默认可常驻，跟随实际出声、暂停和结束，关闭后下次朗读恢复', async t => {
   const { panel, face, image, close, status } = await mountCompanion(t);
   assert.equal(panel.style.display, 'block');
   assert.equal(panel.dataset.pet, 'yes');
   assert.equal(panel.dataset.compact, 'yes');
   assert.equal(panel.dataset.idle, 'yes');
-  assert.equal(status.textContent, '鲸音待命');
+  assert.equal(status.textContent, '汐鲸待命');
   assert.match(image.src, /idle\.webp$/);
   player.prepare('hello');
   assert.equal(panel.dataset.compact, 'yes');
@@ -164,7 +164,7 @@ test('鲸音默认可常驻，跟随实际出声、暂停和结束，关闭后�
   player.stop();
   assert.equal(panel.style.display, 'block');
   assert.equal(panel.dataset.idle, 'yes');
-  assert.equal(status.textContent, '鲸音待命');
+  assert.equal(status.textContent, '汐鲸待命');
   assert.match(image.src, /idle\.webp$/);
   close.dispatchEvent(new Event('click'));
   assert.equal(panel.style.display, 'none');
@@ -174,7 +174,7 @@ test('鲸音默认可常驻，跟随实际出声、暂停和结束，关闭后�
   assert.match(image.src, /idle\.webp$/);
 });
 
-test('朗读中点 × 会停止并隐藏鲸音，下一次播放重新显示', async t => {
+test('朗读中点 × 会停止并隐藏汐鲸，下一次播放重新显示', async t => {
   const { panel, image, close } = await mountCompanion(t);
   player.play('first', [{ url: 'first.wav' }]);
   const audio = FakeAudio.instances.at(-1);
@@ -210,7 +210,7 @@ test('减少动态效果或图片加载失败时保留普通播放器，不打�
   assert.equal(audio.paused, false);
 });
 
-test('关闭鲸音后不加载动画', async t => {
+test('关闭汐鲸后不加载动画', async t => {
   const { panel, image } = await mountCompanion(t, { pet: false });
   assert.equal(panel.style.display, 'none');
   player.prepare('silent');

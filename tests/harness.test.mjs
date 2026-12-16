@@ -264,8 +264,8 @@ test('真实 DSH Web 验证小说工具调用、续章、认证音频路由与�
     assert.match(welcome.headers.get('content-range'), /^bytes 0-127\/\d+$/);
     assert.equal((await welcome.arrayBuffer()).byteLength, 128);
     assert.equal((await fetchRoute(api + '/whalesong-ascii.gif')).status, 401);
-    assert.equal((await fetchRoute(api + '/jingyin/sing.webp')).status, 401);
-    const pet = await fetchRoute(api + '/jingyin/sing.webp', { headers: { cookie } });
+    assert.equal((await fetchRoute(api + '/xijing/sing.webp')).status, 401);
+    const pet = await fetchRoute(api + '/xijing/sing.webp', { headers: { cookie } });
     assert.equal(pet.status, 200);
     assert.equal(pet.headers.get('content-type'), 'image/webp');
     assert.equal(Buffer.from(await pet.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');

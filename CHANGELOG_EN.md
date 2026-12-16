@@ -4,7 +4,7 @@ All notable changes to dsh-gsv-tts are documented in this file. Format based on 
 
 ## [5.9.0] - 2026-12-16
 
-- Jingyin is now resident inside DSH whenever enabled, showing a ready pose between readings. Click the character or timer to expand the player. Drag to move it and save the position locally. Use × to hide it temporarily until the next reading or preview; Reading preferences let you switch back to the standard player.
+- Xijing is now resident inside DSH whenever enabled, showing a ready pose between readings. Click the character or timer to expand the player. Drag to move it and save the position locally. Use × to hide it temporarily until the next reading or preview; Reading preferences let you switch back to the standard player.
 - Match the animation to loading, audible playback, pause and completion. Use the standard player when reduced motion is enabled or artwork fails to load.
 - Include post-RC fixes for multiline Markdown, streamed clauses, voice revisions, recording integrity and unsaved studio edits.
 

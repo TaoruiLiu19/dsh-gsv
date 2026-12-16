@@ -248,7 +248,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     });
   };
   artwork('whalesong-ascii.gif', 'image/gif');
-  for (const pose of ['idle', 'wave', 'sing', 'sleep']) artwork('jingyin/' + pose + '.webp', 'image/webp');
+  for (const pose of ['idle', 'wave', 'sing', 'sleep']) artwork('xijing/' + pose + '.webp', 'image/webp');
   const sample = (file: string) => async (request: Request) => {
     const clip = await readFile(new URL('../docs/images/' + file, import.meta.url));
     const response = serveAudioBytes(request, clip.length, 'audio/mpeg', (start, end) =>
