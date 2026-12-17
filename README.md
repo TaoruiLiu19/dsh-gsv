@@ -18,6 +18,11 @@
 
 [快速安装](#安装) · [边生成边听](#日常朗读) · [在线试听](https://taoruiliu19.github.io/gsv-market/) · [使用指南](GUIDE.md) · [English](README_EN.md)
 
+<p align="center">
+  <img src="docs/images/readme-xijing.png" alt="DeepSeek Harness 对话中的真实界面：回复正文与常驻右下角待命的汐鲸桌宠" width="900">
+</p>
+<p align="center"><sub>真实界面 · 没有播放时，汐鲸也常驻在 DSH 窗口内待命</sub></p>
+
 ## 安装
 
 **5.9.0 正式版**的安装包是 `dsh-gsv-tts-5.9.0.tgz`。已有安装包时，在文件所在目录运行下方对应的安装命令。只有源码时，先在项目根目录打包。
@@ -66,6 +71,11 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 
 自动朗读默认关闭。开启后，Edge 和 GSV 可以在长句的自然停顿处开始朗读，播放时最多提前准备一段。回复生成完毕后，Edge 可以合并相邻的短句，减少网络请求。按停止会跳过这次回复的剩余内容。模型重试或取消时，插件会撤销对应的待播语音。
 
+<p align="center">
+  <img src="docs/images/floating-player.png" alt="展开后的朗读播放器：逐句高亮、播放进度、语速、音量、字幕与下载" width="420">
+</p>
+<p align="center"><sub>展开后的播放器 · 逐句高亮、进度、语速、音量和字幕</sub></p>
+
 ## 声音中心
 
 - **我的音色**　使用本地 GSV 时，添加有权使用的参考录音和对应逐字稿，试听后保存。
@@ -91,6 +101,11 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 想把对话或整本小说做成有声书？打开 **声音设置 → 附加功能 → 配音工作台**。粘贴对白或导入 TXT、Markdown、EPUB，为角色分配音色，逐句试听和校对，也能从作品库接着听。
 
 [试听《渡口》三人配音，约 9 秒](docs/images/novel-three-voices.mp3?raw=true) · [查看工作台指南](GUIDE.md#studio)
+
+<p align="center">
+  <img src="docs/images/narration-studio.png" alt="DSH 配音工作台的真实界面：试听样片、正文编辑和配音设置" width="820">
+</p>
+<p align="center"><sub>配音工作台 · 试听样片、正文编辑与配音设置</sub></p>
 
 导出 M4B 有声书需要 FFmpeg 和 ffprobe。日常朗读和导出 SRT 字幕无需安装它们。
 

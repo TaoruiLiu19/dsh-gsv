@@ -13,6 +13,11 @@ New installs use Edge online speech. All you need is an internet connection. For
 
 [Install](#install) · [Read aloud](#read-aloud) · [Preview voices](https://taoruiliu19.github.io/gsv-market/) · [Guide](GUIDE_EN.md) · [中文](README.md)
 
+<p align="center">
+  <img src="docs/images/readme-xijing.png" alt="Real DeepSeek Harness conversation with the resident Xijing companion waiting at the lower right" width="900">
+</p>
+<p align="center"><sub>Real interface · Xijing stays inside DSH, ready between readings</sub></p>
+
 ## Install
 
 To install **5.9.0** from `dsh-gsv-tts-5.9.0.tgz`, run one of the install commands below from its directory. To build the archive from source, run these commands in the project root first.
@@ -61,6 +66,11 @@ While **Xijing companion** is enabled, Xijing stays inside the DSH window with a
 
 Automatic reading is off by default. Edge and GSV can start at a natural pause in a long opening sentence and prepare one audio clip ahead. Once a reply is complete, Edge can combine adjacent short sentences to reduce network requests. Stop silences the rest of that reply. When DSH retries or cancels a response, the plugin removes its pending speech from the queue.
 
+<p align="center">
+  <img src="docs/images/floating-player.png" alt="Expanded speech player with sentence highlighting, progress, speed, volume, subtitles and downloads" width="420">
+</p>
+<p align="center"><sub>Expanded player · highlighting, progress, speed, volume and subtitles</sub></p>
+
 ## Voices
 
 - **My voices** lets you add a recording you have permission to use and its exact transcript for local GSV. Preview before saving.
@@ -86,6 +96,11 @@ Choose a provider in **Settings → Voice Settings → Engines**. DSH remembers 
 Open **Voice Settings → Extras → Narration studio** to paste dialogue or import TXT, Markdown or EPUB. Assign voices, review individual lines and resume playback from your library.
 
 [Listen to a nine-second scene from The Ferry](docs/images/novel-three-voices.mp3?raw=true) · [Studio guide](GUIDE_EN.md#studio)
+
+<p align="center">
+  <img src="docs/images/narration-studio.png" alt="Real DSH narration studio interface with the sample player, script editor and voice settings" width="820">
+</p>
+<p align="center"><sub>Narration studio · sample player, script editor and voice settings</sub></p>
 
 M4B export requires FFmpeg and ffprobe. Reading messages and exporting SRT subtitles work without them.
 
