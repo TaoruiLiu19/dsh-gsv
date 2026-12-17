@@ -54,6 +54,11 @@ Restart DSH, check that `dsh-gsv-tts` is enabled on the plugins page and click t
 
 Open **Settings → Voice Settings**. Choose a voice under **Read aloud** and preview it. The [bundled Xiaoxiao sample](docs/images/welcome-zh-cn.mp3?raw=true) checks local playback even when Edge is offline.
 
+<p align="center">
+  <img src="docs/images/settings-voice.png" alt="Real Voice Settings screen with Read aloud, the current voice, reading preferences and the resident Xijing companion enabled" width="820">
+</p>
+<p align="center"><sub>Voice Settings · Read aloud: select and preview a voice, and keep the Xijing companion resident</sub></p>
+
 While **Xijing companion** is enabled, Xijing stays inside the DSH window with a ready pose between readings and animates with playback. Click the character or timer to expand the player. Drag to reposition it. Use × to stop playback and hide it temporarily; the next reading or preview brings it back. Turn off **Xijing companion** under **Reading preferences** to restore the standard player. Reduced motion also uses the standard player.
 
 | To listen | What to do |
@@ -79,6 +84,11 @@ Automatic reading is off by default. Edge and GSV can start at a natural pause i
 - **Pronunciation lexicon** accepts one rule per line, such as `DSH=DeepSeek`. Set provider-specific readings for names and abbreviations.
 
 Downloading a recording for the first time requires internet access. Try English reference voices in English first. Short interjections, dialects and proper names still benefit from a listening check.
+
+<p align="center">
+  <img src="docs/images/voice-center.png" alt="Real Voices screen with the current voice, GSV test line, Voice Market and local presets" width="820">
+</p>
+<p align="center"><sub>Voices · current voice, GSV test line, Voice Market and local presets</sub></p>
 
 ## Engines
 

@@ -59,6 +59,11 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 
 打开 **设置 → 声音设置**，默认进入 **日常朗读**。在这里选音色并试听。联网不稳定时，可先点「离线示例 · 晓晓」[播放内置录音](docs/images/welcome-zh-cn.mp3?raw=true)，单独检查扬声器。
 
+<p align="center">
+  <img src="docs/images/settings-voice.png" alt="真实的声音设置界面：日常朗读、当前音色、朗读偏好与已开启的汐鲸桌宠" width="820">
+</p>
+<p align="center"><sub>声音设置 · 日常朗读：选音色、试听，并开启常驻的汐鲸桌宠</sub></p>
+
 启用 **汐鲸桌宠** 后，汐鲸会常驻在 DSH 窗口内：没有播放时显示「汐鲸待命」，朗读或试听时随声音切换动作。点汐鲸或计时器展开播放器，拖动角色调整位置；点 × 可停止当前朗读并暂时隐藏，下次朗读或试听会恢复。在「朗读偏好」中取消勾选可切回普通浮窗；系统开启「减少动态效果」时自动使用普通浮窗。
 
 | 想怎么听 | 操作 |
@@ -84,6 +89,11 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 - **发音词典**　为人名、地名和缩写指定读法。每行写一条，例如 `DSH=DeepSeek`。可分别为不同引擎配置。
 
 首次获取市场录音需要联网。使用英文参考音色时，建议先用英文试音。人名、方言和单字短答仍可能出现偏音，重要内容请先试听。
+
+<p align="center">
+  <img src="docs/images/voice-center.png" alt="真实的声音中心界面：当前音色、GSV 试听文本、音色市场与本地预设" width="820">
+</p>
+<p align="center"><sub>声音中心 · 当前音色、GSV 试听文本、音色市场与本地预设</sub></p>
 
 ## 引擎管理
 
