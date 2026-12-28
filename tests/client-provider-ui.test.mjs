@@ -130,7 +130,7 @@ function renderSection({ provider, deepseekApiKey = '', voices = [], ...settings
   runEffects();        // 跑 effect：draft 同步为快照值
   const initial = render();
   const tabs = initial.filter(n => n.props['data-view']);
-  assert.deepEqual(tabs.map(n => n.props['data-view']), ['reading', 'voice', 'engine']);
+  assert.deepEqual(tabs.map(n => n.props['data-view']), ['reading', 'pets', 'voice', 'engine', 'extras']);
   assert.equal(tabs[0].props['aria-pressed'], true);
   tabs.find(n => n.props['data-view'] === view).props.onClick();
   const out = render();
@@ -189,14 +189,21 @@ test('自定义模式使用自己的地址、音色和凭据引用', () => {
   assert.equal(passwordInput(list), undefined);
 });
 
-test('日常朗读优先，创作入口在朗读设置之后，浏览声音中心不需要切换引擎', () => {
+test('桌宠和附加功能有独立入口，浏览声音中心不需要切换引擎', () => {
   for (const provider of ['edge', 'gsv', 'deepseek', 'custom']) {
     const reading = renderSection({ provider });
     const voice = reading.findIndex(n => n.props.id === '_gs_default');
     const playback = reading.findIndex(n => n.props.className === '_gs_save' || n.props.children === 'field.interruptOnNewHint');
-    const studio = reading.findIndex(n => n.props.className === '_gs_studio_link');
-    assert.ok(voice >= 0 && playback > voice && studio > playback);
-    assert.equal(reading.filter(n => n.props.className === '_gs_studio_link').length, 1);
+    assert.ok(voice >= 0 && playback > voice);
+    assert.ok(!reading.some(n => n.props.className === '_gs_studio_link'));
+    const extras = renderSection({ provider }, 'extras');
+    assert.equal(extras.filter(n => n.props.className === '_gs_studio_link').length, 1);
+    const pets = renderSection({ provider }, 'pets');
+    const cards = pets.filter(n => n.props.className === '_gs_char');
+    assert.deepEqual(cards.map(n => n.props['data-id']), ['xijing','dafeiyu','dragon','claude','gemini']);
+    assert.equal(cards.filter(n => n.props['aria-pressed']).length, 1);
+    assert.equal(pets.filter(n => n.type === 'canvas').length, 1);
+    assert.equal(pets.filter(n => n.type === 'img' && n.props.src.includes('/thumbs/')).length, 5);
     assert.ok(!reading.some(n => n.type === 'iframe' || n.props.className === '_gs_banner'));
     assert.equal(lexiconBox(reading), undefined);
     assert.equal(passwordInput(reading), undefined);

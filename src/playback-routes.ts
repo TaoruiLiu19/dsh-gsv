@@ -169,6 +169,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     tickets.set(token, { job, expires: now + TICKET_TTL, attempt });
     return json({
       streamUrl: `${TTS_API_PATH}/speak/stream?token=${token}`,
+      bubbleText: job.text,
       voiceUsed: typeof job.voice === 'string' ? job.voice : job.voice.name,
     });
   }
@@ -220,7 +221,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
         stats?.checkAutomaticBudget(job.text, job.config.deepseekAutoCharsPerDay ?? null);
       }
       response = cached
-        ? json({ segments: [{ url: cached.audioUrl, duration: cached.duration }], voiceUsed })
+        ? json({ segments: [{ url: cached.audioUrl, duration: cached.duration, bubbleText: job.text }], voiceUsed })
         : queueWav(job, attempt);
     } else if (accept.includes('application/x-ndjson')) {
       response = segments(request, { ...job, followText: job.followText || !accept.includes('audio/wav') });
@@ -258,6 +259,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   };
   artwork('whalesong-ascii.gif', 'image/gif');
   for (const file of characterFiles) artwork('xijing/' + file, characterMime(file));
+  for (const name of ['xijing', 'dafeiyu', 'dragon', 'claude', 'gemini']) artwork('xijing/thumbs/' + name + '.png', 'image/png');
   const sample = (file: string) => async (request: Request) => {
     const clip = await readFile(new URL('../docs/images/' + file, import.meta.url));
     const response = serveAudioBytes(request, clip.length, 'audio/mpeg', (start, end) =>
@@ -376,7 +378,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
   });
   route('/speak/full', ['POST'], async request => {
     const job = await readSpeech(request);
-    return json({ ...await tts.complete(job, request.signal), voiceUsed: typeof job.voice === 'string' ? job.voice : job.voice.name });
+    return json({ ...await tts.complete(job, request.signal), bubbleText: job.text, voiceUsed: typeof job.voice === 'string' ? job.voice : job.voice.name });
   });
 
   route('/engine/status', ['GET'], async request => json(await engine.status(config(), request.signal)));
@@ -449,7 +451,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     const current = config().provider;
     const kind = provider(body.provider, current === 'gsv' ? 'edge' : current);
     const audio = await tts.synthesize(previewText, voice, request.signal, kind);
-    return json({ audioUrl: audio.audioUrl, audioLen: audio.audioLen, voiceUsed: voice });
+    return json({ audioUrl: audio.audioUrl, audioLen: audio.audioLen, voiceUsed: voice, bubbleText: previewText });
   });
   route('/lexicon/preview', ['POST'], async request => {
     const body = await readJson(request);
@@ -483,7 +485,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
       name, speakerAudioPath, promptAudioPath, promptText: string(voice?.promptText) ?? '',
       speakerMix: mix as Record<string, number> | undefined, noiseScale: noise,
     }, request.signal, 'gsv');
-    return json({ audioUrl: audio.audioUrl, audioLen: audio.audioLen, voiceUsed: name });
+    return json({ audioUrl: audio.audioUrl, audioLen: audio.audioLen, voiceUsed: name, bubbleText: sample });
   });
   route('/registry/list', ['POST'], async request => {
     const body = await readJson(request);

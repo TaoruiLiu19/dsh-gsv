@@ -16,6 +16,7 @@ export function releaseFiles(root) {
     'docs/images/xijing/sing.webp', 'docs/images/xijing/sleep.webp',
     'docs/images/xijing/dafeiyu/LICENSE', 'docs/images/xijing/dafeiyu/ASSET_LICENSE.md',
     'docs/images/xijing/dragon/LICENSE', 'docs/images/xijing/dragon/spritesheet.webp',
+    ...['xijing','dafeiyu','dragon','claude','gemini'].map(name => 'docs/images/xijing/thumbs/' + name + '.png'),
     'docs/images/xijing/gemini/LICENSE', 'docs/images/xijing/gemini/NOTICE.md', 'docs/images/xijing/gemini/spritesheet.webp',
     'docs/images/xijing/claude/LICENSE', 'docs/images/xijing/claude/NOTICE.txt',
     ...['head_tilt_cute', 'wave_hi', 'sleepy', 'reading_book', 'happy', 'ojou_laugh',
