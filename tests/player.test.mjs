@@ -174,6 +174,87 @@ test('汐鲸默认可常驻，跟随实际出声、暂停和结束，关闭后�
   assert.match(image.src, /idle\.webp$/);
 });
 
+test('朗读气泡只在出声后显示，按时间戳换页，暂停保留，跳句和停止不留旧字', async t => {
+  const { panel, close } = await mountCompanion(t);
+  const bubble = panel.children.find(el => el.className === '_gsv_bubble');
+  bubble.style.setProperty = (name,value) => { bubble.style[name]=value; };
+  window.getComputedStyle = () => ({font:'15px sans-serif',getPropertyValue:()=>''});
+  document.createElement = () => ({getContext:()=>({measureText:s=>({width:[...s].length*15})})});
+  const first = '你好，欢迎使用语音朗读插件。';
+  const second = '点一下朗读按钮，就能听到助手的回复。';
+  const segments = [
+    {url:'a.wav',bubbleText:first+second,cues:[{text:first,start:0},{text:second,start:7}]},
+    {url:'b.wav',bubbleText:'第二段。'},
+  ];
+  player.play('two',segments);
+  await delay(0);
+  const a = player.audio;
+  assert.equal(bubble.hidden,true);
+  a.emit('playing');
+  assert.equal(bubble.hidden,false);
+  assert.equal(bubble.textContent.replaceAll('\n',''),first);
+  a.currentTime=6.5;
+  a.emit('timeupdate');
+  assert.equal(bubble.textContent.replaceAll('\n',''),first);
+  a.currentTime=7;
+  a.emit('timeupdate');
+  player.pause();
+  assert.equal(bubble.textContent.replaceAll('\n',''),second);
+  assert.equal(bubble.hidden,false);
+  player.resume();
+  await delay(0);
+  a.emit('ended');
+  assert.equal(bubble.hidden,true);
+  player.audio.emit('playing');
+  assert.equal(bubble.textContent,'第二段。');
+  close.dispatchEvent(new Event('click'));
+  assert.equal(bubble.hidden,true);
+});
+
+test('中英混排、长链接和表情逐页完整展示，每行满足宽度且每页不超过两行', async t => {
+  const { panel } = await mountCompanion(t,{petFont:16});
+  const bubble = panel.children.find(el => el.className === '_gsv_bubble');
+  bubble.style.setProperty = () => {};
+  window.innerWidth=198;
+  window.getComputedStyle = () => ({font:'16px sans-serif',getPropertyValue:()=>''});
+  const width = s => [...s].reduce((sum,c)=>sum+(c.codePointAt(0)>127 ? 16 : 9),0);
+  document.createElement = () => ({getContext:()=>({measureText:s=>({width:width(s)})})});
+  const text = '气泡测试，今天用 TypeScript 和 Python 处理 https://example.com/verylongpath/1234567890123456789 ，完成啦！🌟👩‍💻';
+  player.play('long',[{url:'long.wav',bubbleText:text}]);
+  await delay(0);
+  const a=player.audio;
+  a.emit('playing');
+  const frames=[];
+  for (let i=0;i<100;i++) {
+    a.currentTime=i/10;
+    a.emit('timeupdate');
+    if (bubble.textContent !== frames.at(-1)) frames.push(bubble.textContent);
+  }
+  assert.ok(frames.length>=3);
+  for (const page of frames) {
+    assert.ok(page.split('\n').length<=2);
+    for (const line of page.split('\n')) assert.ok(width(line)<=window.innerWidth-54,line);
+  }
+  assert.equal(frames.join('').replace(/\s/g,''),text.replace(/\s/g,''));
+  assert.ok(frames.some(f=>f.includes('👩‍💻')));
+  a.emit('ended');
+  assert.equal(bubble.hidden,false);
+  await delay(1050);
+  assert.equal(bubble.hidden,true);
+});
+
+test('常驻和气泡可以独立关闭，朗读时仍显示角色', async t => {
+  const {panel} = await mountCompanion(t,{petResident:false,bubbles:false});
+  assert.equal(panel.style.display,'none');
+  player.play('quiet',[{url:'a.wav',bubbleText:'这句不显示。'}]);
+  await delay(0);
+  player.audio.emit('playing');
+  assert.equal(panel.style.display,'block');
+  assert.equal(panel.children.find(el=>el.className==='_gsv_bubble').hidden,true);
+  player.stop();
+  assert.equal(panel.style.display,'none');
+});
+
 test('朗读中点 × 会停止并隐藏汐鲸，下一次播放重新显示', async t => {
   const { panel, image, close } = await mountCompanion(t);
   player.play('first', [{ url: 'first.wav' }]);

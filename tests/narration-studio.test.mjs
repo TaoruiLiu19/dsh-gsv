@@ -109,6 +109,18 @@ test('工作台与设置共用随包 GIF，支持 HEAD、私有缓存和系统�
   }
 });
 
+test('形象卡片可独立加载五张静态 PNG，无需请求动作图集', async t => {
+  const request = await workbench(t);
+  for (const id of ['xijing','dafeiyu','dragon','claude','gemini']) {
+    const result = await request('../xijing/thumbs/' + id + '.png');
+    assert.equal(result.headers.get('content-type'),'image/png');
+    const png = Buffer.from(await result.arrayBuffer());
+    assert.equal(png.readUInt32BE(16),400);
+    assert.equal(png.readUInt32BE(20),400);
+    assert.ok(!png.includes('acTL'));
+  }
+});
+
 test('五套桌宠的本地 PNG 和 WebP 素材，HEAD 和 GET 类型和长度一致', async t => {
   const request = await workbench(t);
   assert.equal(new Set(characterFiles).size, 25);

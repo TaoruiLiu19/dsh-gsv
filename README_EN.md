@@ -57,9 +57,8 @@ Restart DSH, check that `dsh-gsv-tts` is enabled on the plugins page and click t
 Open **Settings → Voice Settings**. Choose a voice under **Read aloud** and preview it. The [bundled Xiaoxiao sample](docs/images/welcome-zh-cn.mp3?raw=true) checks local playback even when Edge is offline.
 
 <p align="center">
-  <img src="docs/images/settings-voice.png" alt="Real Voice Settings screen with Read aloud, the current voice, reading preferences and the resident Xijing companion enabled" width="820">
+  <img src="docs/images/settings-voice.png" alt="DSH Voice Settings showing Read aloud, the selected voice and reading preferences" width="820">
 </p>
-<p align="center"><sub>Voice Settings · Read aloud: select and preview a voice, and keep the Xijing companion resident</sub></p>
 
 The default character is Xijing. You can [choose from five characters](#characters) and keep your preferred voice.
 
@@ -80,7 +79,14 @@ Automatic reading is off by default. Edge and GSV can start at a natural pause i
 
 ## Characters
 
-Go to **Settings → Voice Settings → Read aloud → Reading preferences** and choose a **Character**. If the menu is hidden, check **Xijing companion** or the name of the last character you chose. Preview a voice to see the character in action.
+Open **Settings → Voice Settings → Companions**. Hover over a card to preview the character, then click to save your choice. You can try the poses even when the companion is off.
+
+<p align="center">
+  <img src="docs/images/pet-settings.png" alt="Five character cards, Xijing's pose preview and the offline sample in DSH" width="530">
+  <img src="docs/images/pet-bubble.png" alt="Gemini Star Cat with a two-line speech bubble during playback" width="262">
+</p>
+
+Click **Listen offline** to see the character speak and the bubble turn the page. Each page fits up to two lines and 24 characters, measured in the selected font. Pausing holds the current page. Stopping clears it immediately. Page timing is approximate when the voice provides no timestamps.
 
 | Character | What to look for |
 | --- | --- |
@@ -92,7 +98,7 @@ Go to **Settings → Voice Settings → Read aloud → Reading preferences** and
 
 Your choice and position stay on this device. Switching characters keeps the current voice and makes no requests to the AI services associated with the characters.
 
-Click the character or timer to expand the player. Drag to reposition it. Click × to stop and hide it until the next reading or preview. Uncheck the character in **Reading preferences** to use the standard player. Reduced motion also uses the standard player.
+Click the character or timer to expand the player. Drag to reposition it. Near the top edge, the bubble moves below the character. Adjust the character size, bubble colors and text size in the same tab, or turn bubbles off. Click × to stop and hide the character until the next reading or preview. Disable the companion to use the standard player.
 
 **Lady Claude and Gemini Star Cat artwork is for non-commercial use only.** The cover reinterprets the [five characters credited here](README.md#桌宠形象) and is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The MIT license applies to the plugin code.
 
@@ -106,9 +112,8 @@ Click the character or timer to expand the player. Drag to reposition it. Click 
 Downloading a recording for the first time requires internet access. Try English reference voices in English first. Short interjections, dialects and proper names still benefit from a listening check.
 
 <p align="center">
-  <img src="docs/images/voice-center.png" alt="Real Voices screen with the current voice, GSV test line, Voice Market and local presets" width="820">
+  <img src="docs/images/voice-center.png" alt="Voices showing Xiaoxiao, preview controls and Voice Market search" width="820">
 </p>
-<p align="center"><sub>Voices · current voice, GSV test line, Voice Market and local presets</sub></p>
 
 ## Engines
 

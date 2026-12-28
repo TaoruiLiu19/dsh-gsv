@@ -22,9 +22,12 @@ For Desktop, launch DSH once, wait for the main window, quit completely and repl
 
 Auto-read is off by default. When enabled, you can choose whether a new reply interrupts current playback. Edge and GSV can highlight the current word or character when alignment data is available.
 
-Enable the companion under **Voice Settings → Read aloud → Reading preferences** and [choose a character](README_EN.md#characters). Xijing is the default. Switching characters keeps the current voice. Play **Offline sample · Xiaoxiao** to see how the character reacts to playback, pause and completion.
+Open **Voice Settings → Companions**. Hover to preview a character and click a card to [select one](README_EN.md#characters), even when the companion is disabled. Xijing is the default. **Listen offline** plays the bundled Xiaoxiao sample without changing your voice.
 
-Click the character or timer for the full player. Use the round button to pause or resume. Use × to stop and hide the character until the next reading or preview. Drag to move, or focus the character with Tab and use the arrow keys. Home resets the position. Your selection and position stay on this device. Uncheck the current character or enable reduced motion to use the standard player.
+Click the character or timer for the full player. Use the round button to pause or resume. Use × to stop and hide the character until the next reading or preview. Drag to move, or focus the character with Tab and use the arrow keys. Home resets the position. Your preferences stay on this device.
+
+- **Display & interaction** lets you adjust the size from 60% to 160% and choose whether to stay visible when idle. Turn off the companion to restore the standard player. System motion settings use the standard player when reduced motion is on. Select **Still** to keep the character visible without animation.
+- **Speech bubbles** show up to two lines at a time. Pause to keep your place or stop to clear the text. Page changes follow word timestamps when available, otherwise they use the clip duration. For streams with unknown duration the timing is approximate. Clips without a transcript have no bubble.
 
 <p align="center"><img src="docs/images/floating-player.png" width="380" alt="Floating player showing word highlight, speed and caption controls"></p>
 

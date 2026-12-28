@@ -117,6 +117,26 @@ dialog._gs_studio_overlay{position:fixed;box-sizing:border-box;pointer-events:au
   --alert:#b23e32;--warn:#92501c;--ocean:#135d94;--mist:#dff2ff;--indigo:#464a9c;--iris:#ebeaff;
   --panel-shadow:0 12px 44px #112d5626,0 2px 6px #112d5612
 }
+._gsv_bubble,._gs_pet_example{
+  --paper:#f1f8ff;--rim:#85b9ff;--type:#133b70;--tip:50%;
+  background:var(--paper);color:var(--type);border:1.5px solid var(--rim);border-radius:17px;
+  box-shadow:0 5px 15px #152c5814;box-sizing:border-box;padding:9px 13px;
+  font:600 15px/1.5 "Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;letter-spacing:normal;
+  text-align:center;white-space:pre;word-break:normal;pointer-events:none;
+}
+._gsv_bubble{position:fixed;z-index:2147483001;width:max-content;max-width:calc(100vw - 16px);user-select:none}
+._gsv_bubble[hidden]{display:none!important}
+:is(._gsv_bubble,._gs_pet_example)[data-theme=dafeiyu]{--paper:#edf3ff;--rim:#91a4d2;--type:#243961}
+:is(._gsv_bubble,._gs_pet_example)[data-theme=dragon]{--paper:#faf7ff;--rim:#c7b6ed;--type:#503677}
+:is(._gsv_bubble,._gs_pet_example)[data-theme=claude]{--paper:#fff7ea;--rim:#eba967;--type:#743413}
+:is(._gsv_bubble,._gs_pet_example)[data-theme=gemini]{--paper:#f4f1ff;--rim:#aa99ff;--type:#3e3287}
+:is(._gsv_bubble,._gs_pet_example)[data-theme=plain]{--paper:#fff;--rim:#bbc5d3;--type:#15243b}
+:is(._gsv_bubble,._gs_pet_example)::after{content:"";position:absolute;width:11px;height:11px;left:var(--tip);bottom:-7px;background:var(--paper);border:inherit;border-top:0;border-left:0;transform:translateX(-50%) rotate(45deg)}
+._gsv_bubble[data-below=true]::after{top:-7px;bottom:auto;transform:translateX(-50%) rotate(225deg)}
+@media(prefers-reduced-motion:no-preference){
+  ._gsv_bubble:not([hidden]){animation:_gsv_arrive .14s ease-out}
+  @keyframes _gsv_arrive{from{opacity:0;transform:translateY(3px)}}
+}
 :is(body[data-ds-dark-theme],[data-theme="dark"],.dark) :is(._gsv_console,._gsv_panel,._gsv_action,._gsv_selection,._gs_studio_overlay:not([data-studio-theme=light])),
 ._gs_studio_overlay[data-studio-theme=dark]{
   color-scheme:dark;--ink:#edf4ff;--muted:#a9bdd5;--accent:#9cd6ff;--on-accent:#0e2744;--tint:#1a3656;--card:#182334;--soft:#101926;--line:#34465f;
@@ -164,7 +184,36 @@ dialog._gs_studio_overlay{position:fixed;box-sizing:border-box;pointer-events:au
     ._gs_studio_link b{font-size:15px}
   }
 }
-._gsv_console ._gs_tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line);gap:6px;margin-bottom:14px}
+._gsv_console ._gs_tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-bottom:1px solid var(--line);gap:4px;margin-bottom:14px}
+._gsv_console ._gs_pets{--pet-hue:#4381ee}
+._gs_pets ._gs_pet_header{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}
+._gs_pets ._gs_pet_header strong{font-size:15px}
+._gs_pets ._gs_roster{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+._gsv_console button._gs_char{display:flex;flex-direction:column;align-items:center;gap:1px;position:relative;border:1px solid var(--line);border-radius:14px;padding:8px 2px 10px;color:var(--ink);background:linear-gradient(color-mix(in srgb,var(--pet-hue) 11%,var(--card)),var(--card))}
+._gsv_console ._gs_char[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+._gsv_console ._gs_char:hover:not(:disabled){background:color-mix(in srgb,var(--pet-hue) 13%,var(--card));border-color:var(--pet-hue)}
+._gs_char img{display:block;width:100%;height:clamp(74px,15cqw,108px);object-fit:contain;pointer-events:none}
+._gs_char b{font-size:13px;line-height:1.5}
+._gs_char small{font-size:11px;color:var(--muted)}
+._gs_char ._gs_check{position:absolute;right:6px;top:6px;color:var(--on-accent);background:var(--accent);border-radius:50%;width:17px;height:17px;display:grid;place-items:center}
+._gs_pets ._gs_scene{margin:14px 0 8px;position:relative;isolation:isolate;overflow:hidden;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:end;min-height:222px;padding:13px 8px 9px;background:radial-gradient(ellipse at bottom,color-mix(in srgb,var(--pet-hue) 18%,var(--card)),transparent 75%),var(--soft);border:1px solid var(--line)}
+._gs_scene::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(circle,color-mix(in srgb,var(--pet-hue) 26%,transparent) 1px,transparent 1.3px) 50% 50%/17px 17px;mask-image:linear-gradient(90deg,#000,transparent 45% 55%,#000)}
+._gs_scene::after{content:"";position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:156px;height:17px;z-index:-1;border-radius:50%;background:color-mix(in srgb,var(--pet-hue) 13%,transparent)}
+._gs_scene ._gs_pet_example{position:relative;z-index:1;margin-bottom:4px;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+._gs_scene canvas{width:min(var(--preview-size),100%);aspect-ratio:1;display:block;filter:drop-shadow(0 3px 3px #28315a17)}
+._gs_pets ._gs_poses{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px}
+._gs_pets button._gs_pose{color:var(--muted);border-radius:10px;padding:5px 10px;font-size:12px}
+._gs_pets button._gs_pose[aria-pressed=true]{background:var(--tint);color:var(--accent);font-weight:600}
+._gs_pets ._gs_pet_options{display:grid;grid-template-columns:1fr 1fr;column-gap:22px}
+._gs_pet_options label{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;padding:8px 0;font-size:13px}
+._gsv_console ._gs_pet_options label select{width:auto;max-width:60%;font-size:12px;min-height:32px;padding:4px 6px}
+._gsv_console ._gs_pet_options label input[type=range]{width:clamp(68px,16cqw,112px);min-width:0;min-height:24px;padding:0;background:transparent;border:none}
+._gsv_console ._gs_pets label:has(>input[type=checkbox]){flex-direction:row}
+._gs_pets ._gs_switch{display:inline-flex;align-items:center;gap:7px;font-size:12px;cursor:pointer}
+._gs_pets ._gs_pet_options label>span{display:flex;flex-wrap:nowrap;align-items:center;gap:7px;font-variant-numeric:tabular-nums}
+@container(max-width:555px){._gsv_console ._gs_tabs svg{display:none}._gs_pets ._gs_pet_options{grid-template-columns:1fr}._gs_pets ._gs_roster{gap:5px}}
+@container(max-width:445px){._gs_pets ._gs_roster{grid-template-columns:repeat(3,minmax(0,1fr))}._gsv_console ._gs_tabs button{font-size:12px}}
+@container(max-width:345px){._gsv_console ._gs_tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 ._gsv_console button,._gsv_console input,._gsv_console textarea,._gsv_console select{color:inherit;font-size:inherit;font-family:inherit}
 ._gsv_console button,._gsv_console summary{cursor:pointer}
 ._gsv_console :is(button,summary,a,input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -373,6 +422,60 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"stop": "停止",
 			"cardTitle": "声音设置",
 			"tab.reading": "日常朗读",
+			"tab.pets": "桌宠设置",
+			"tab.extras": "附加功能",
+			"pet.14": "小 · 14 px",
+			"pet.15": "标准 · 15 px",
+			"pet.16": "大 · 16 px",
+			"pet.enable": "启用桌宠",
+			"pet.listen": "离线试听",
+			"pet.default": "默认",
+			"pet.display": "显示与互动",
+			"pet.reset": "恢复默认位置",
+			"pet.petScale": "桌宠大小",
+			"pet.petResident": "常驻待机",
+			"pet.bubbles": "朗读气泡",
+			"pet.petPointer": "鼠标互动",
+			"pet.petFont": "气泡字号",
+			"pet.petTheme": "气泡主题",
+			"pet.petMotion": "动画效果",
+			"pet.auto": "跟随角色",
+			"pet.plain": "简约白",
+			"pet.system": "跟随系统",
+			"pet.full": "完整动画",
+			"pet.reduce": "静态形象",
+			"pet.failed": "动画加载失败，当前显示静态预览。",
+			"pet.still": "当前为静态预览，可在下方调整动画效果。",
+			"pet.xijing": "汐鲸",
+			"pet.dafeiyu": "大肥鱼",
+			"pet.dragon": "白龙娘",
+			"pet.claude": "大小姐",
+			"pet.gemini": "星猫娘",
+			"pet.say.xijing": "今天，想听点什么？",
+			"pet.say.dafeiyu": "我来读，你慢慢听。",
+			"pet.say.dragon": "下一页，交给我吧！",
+			"pet.say.claude": "故事翻到哪一页了？",
+			"pet.say.gemini": "一起听听星星的故事吧！",
+			"pet.hint.xijing": "点击卡片切换形象。换角色不会改变音色，选择会自动保存在本机。",
+			"pet.hint.dafeiyu": "播放时轻声哼唱，暂停时打盹。素材来自 YunYueSama。",
+			"pet.hint.dragon": "待机时跟着鼠标转头，左右拖动会跑步，朗读时打字。",
+			"pet.hint.claude": "用静态表情切换动作。Claude大小姐的日记本 · ZipZipPipe · lmy414，CC BY-NC-SA 4.0，仅限非商业使用。",
+			"pet.hint.gemini": "悬停时思考，左右拖动会跑步。fywdy · CC BY-NC 4.0，仅限非商业使用。",
+			"pet.idle": "待机",
+			"pet.wave": "挥手",
+			"pet.sing": "朗读",
+			"pet.sleep": "打盹",
+			"pet.read": "捧书",
+			"pet.tea": "喝茶",
+			"pet.heart": "比心",
+			"pet.curtsy": "提裙礼",
+			"pet.tilt": "歪头",
+			"pet.jump": "轻跳",
+			"pet.think": "思考",
+			"pet.greet": "招手",
+			"pet.review": "点赞",
+			"pet.left": "左跑",
+			"pet.right": "右跑",
 			"player.title": "朗读播放器",
 			"player.pause": "暂停",
 			"player.close": "停止并关闭",
@@ -387,13 +490,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.dragonIdle": "白龙娘待命",
 			"player.gemini": "Gemini 星猫娘 · 经典 Q 版",
 			"player.geminiIdle": "星猫娘待命",
-			"player.geminiHint": "悬停时思考，左右拖动可跑步。图集来自 fywdy，仅限非商业使用，CC BY-NC 4.0。",
 			"player.claude": "Claude 大小姐 · 豪华礼裙",
 			"player.claudeIdle": "大小姐待命",
-			"player.claudeHint": "朗读时捧书，暂停时打盹，读完挥手。静态表情图仅限非商业使用。Claude大小姐的日记本 · ZipZipPipe · lmy414 · CC BY-NC-SA 4.0",
-			"player.dragonHint": "移到白龙娘身上可看到她转头，拖动时会跟着跑。朗读时打字，暂停时歪头等待。直播陪伴可单独选择形象。",
-			"player.dafeiyuHint": "大肥鱼使用原版分帧动作。点击展开播放器，拖动调整位置。直播陪伴中的形象可单独选择。",
-			"player.petHint": "开启后汐鲸常驻在 DSH 窗口内，点击可展开播放器，拖动可移位。点 × 可暂时隐藏，下次朗读或试听会再次出现；取消勾选或开启减少动态效果时使用普通浮窗。",
 			"player.movePet": "拖动或用方向键移动，Home 复位",
 			"player.progress": "当前片段进度",
 			"player.previous": "播放上一句",
@@ -612,6 +710,60 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"stop": "Stop",
 			"cardTitle": "Voice Settings",
 			"tab.reading": "Read aloud",
+			"tab.pets": "Companions",
+			"tab.extras": "Extras",
+			"pet.14": "Small · 14 px",
+			"pet.15": "Medium · 15 px",
+			"pet.16": "Large · 16 px",
+			"pet.enable": "Enable companion",
+			"pet.listen": "Listen offline",
+			"pet.default": "Default",
+			"pet.display": "Display & interaction",
+			"pet.reset": "Reset position",
+			"pet.petScale": "Size",
+			"pet.petResident": "Stay visible when idle",
+			"pet.bubbles": "Speech bubbles",
+			"pet.petPointer": "Pointer reactions",
+			"pet.petFont": "Text size",
+			"pet.petTheme": "Bubble style",
+			"pet.petMotion": "Motion",
+			"pet.auto": "Match character",
+			"pet.plain": "White",
+			"pet.system": "System",
+			"pet.full": "Full",
+			"pet.reduce": "Still",
+			"pet.failed": "Animation unavailable. Showing a still preview.",
+			"pet.still": "Still preview. Change motion below to see actions.",
+			"pet.xijing": "Xijing",
+			"pet.dafeiyu": "Dafeiyu",
+			"pet.dragon": "White Dragon",
+			"pet.claude": "Lady Claude",
+			"pet.gemini": "Star Cat",
+			"pet.say.xijing": "What shall we read?",
+			"pet.say.dafeiyu": "I’ll read to you.",
+			"pet.say.dragon": "I’ve got the next page!",
+			"pet.say.claude": "Where were we?",
+			"pet.say.gemini": "A story about stars?",
+			"pet.hint.xijing": "Select a character to save it on this device. Your voice stays the same.",
+			"pet.hint.dafeiyu": "Hums during playback and naps on pause. Art by YunYueSama.",
+			"pet.hint.dragon": "Looks toward the pointer, runs when dragged and types during playback.",
+			"pet.hint.claude": "Still poses. Claude大小姐的日记本 · ZipZipPipe · lmy414. CC BY-NC-SA 4.0, non-commercial only.",
+			"pet.hint.gemini": "Hover to think or drag to run. fywdy · CC BY-NC 4.0, non-commercial only.",
+			"pet.idle": "Idle",
+			"pet.wave": "Wave",
+			"pet.sing": "Read",
+			"pet.sleep": "Nap",
+			"pet.read": "Book",
+			"pet.tea": "Tea",
+			"pet.heart": "Heart",
+			"pet.curtsy": "Curtsy",
+			"pet.tilt": "Tilt",
+			"pet.jump": "Jump",
+			"pet.think": "Think",
+			"pet.greet": "Greet",
+			"pet.review": "Like",
+			"pet.left": "Run left",
+			"pet.right": "Run right",
 			"player.title": "Speech player",
 			"player.pause": "Pause",
 			"player.close": "Stop and close",
@@ -626,13 +778,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.dragonIdle": "White Dragon is ready",
 			"player.gemini": "Gemini Star Cat · Chibi",
 			"player.geminiIdle": "Star Cat is ready",
-			"player.geminiHint": "Hover to think or drag sideways to run. Art by fywdy, CC BY-NC 4.0. Non-commercial use only.",
 			"player.claude": "Lady Claude · Formal dress",
 			"player.claudeIdle": "Lady Claude is ready",
-			"player.claudeHint": "Still portraits for reading, pausing and waving. Non-commercial use only. Claude大小姐的日记本 · ZipZipPipe · lmy414 · CC BY-NC-SA 4.0",
-			"player.dragonHint": "Hover to change her gaze or drag to run. She types during playback and waits when paused. Live Companion has a separate character setting.",
-			"player.dafeiyuHint": "Dafeiyu uses the original sprite sequences. Click to expand, drag to move. Live Companion has a separate character setting.",
-			"player.petHint": "Xijing stays in the DSH window while enabled. Click to open the player, or drag to move. Use × to hide it temporarily; the next reading or preview brings it back. Turn this off or enable reduced motion for the standard player.",
 			"player.movePet": "Drag or use arrows to move, Home to reset",
 			"player.progress": "Current clip position",
 			"player.previous": "Previous sentence",
@@ -840,7 +987,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 		// 任意时刻最多一个朗读队列在播；start 新队列即打断旧队列（barge-in）。
 		// 暂停/继续作用于整个队列：记录当前段 + 段内时间，恢复后从原处续播。
 		let activeSpeak = null; // 进行中的流式朗读请求（AbortController）
-		const playbackPrefs = { speed: 1, volume: 1, follow: false, pet: true, petPosition: null, character: "xijing" };
+		const petIds = ["xijing","dafeiyu","dragon","claude","gemini"];
+		const playbackPrefs = { speed:1, volume:1, follow:false, pet:true, petPosition:null, character:"xijing",
+			petScale:100, petResident:true, petPointer:true, petMotion:"system", bubbles:true, petFont:15, petTheme:"auto" };
 		let companionDismissed = false;
 		try {
 			const stored = JSON.parse(localStorage.getItem("dsh-gsv-tts:player") || "{}");
@@ -848,7 +997,12 @@ const DEFAULT_PROVIDER_CATALOG = [
 			if (Number.isFinite(stored.volume) && stored.volume >= 0 && stored.volume <= 1) playbackPrefs.volume = stored.volume;
 			playbackPrefs.follow = stored.follow === true;
 			playbackPrefs.pet = stored.pet !== false;
-			if (["dafeiyu","dragon","claude","gemini"].includes(stored.character)) playbackPrefs.character = stored.character;
+			if (petIds.includes(stored.character)) playbackPrefs.character = stored.character;
+			for (const key of ["petResident","petPointer","bubbles"]) playbackPrefs[key] = stored[key] !== false;
+			if (Number.isFinite(stored.petScale)) playbackPrefs.petScale = Math.max(60,Math.min(160,stored.petScale));
+			if ([14,15,16].includes(stored.petFont)) playbackPrefs.petFont = stored.petFont;
+			if (stored.petTheme === "plain") playbackPrefs.petTheme = "plain";
+			if (["full","reduce"].includes(stored.petMotion)) playbackPrefs.petMotion = stored.petMotion;
 			const pos = stored.petPosition;
 			if (pos && [pos.x, pos.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) {
 				playbackPrefs.petPosition = { x:pos.x, y:pos.y };
@@ -1373,8 +1527,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 ._gsv_panel[data-pet=yes] ._gsv_pet:active {cursor:grabbing; transform:none}
 ._gsv_pet :is(img,canvas) {position:absolute; width:128%; max-width:none; height:auto; pointer-events:none; user-select:none; -webkit-user-drag:none}
 ._gsv_panel[data-pet=yes][data-compact=yes] {
-	--size:clamp(64px,min(120px,30vw + 16px),max(64px,100dvh - var(--bottom) - 84px - env(safe-area-inset-top)));
-	width:148px; max-width:calc(100vw - 16px); padding:0; overflow:visible;
+	--size:clamp(64px,min(var(--pet-size,120px),50vw),max(64px,100dvh - var(--bottom) - 84px - env(safe-area-inset-top)));
+	width:max(148px,var(--size)); max-width:calc(100vw - 16px); padding:0; overflow:visible;
 	background:transparent; box-shadow:none; border:0; pointer-events:none;
 }
 ._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_panel_header {
@@ -1392,6 +1546,11 @@ const DEFAULT_PROVIDER_CATALOG = [
 ._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_pet :is(img,canvas) {filter:drop-shadow(0 3px 4px #0d347529)}
 ._gsv_panel[data-pet=yes][data-compact=yes] :is(._gsv_range,._gsv_panel_count,[data-icon=expand] svg) {display:none}
 ._gsv_panel[data-pet=yes][data-compact=yes][data-idle=yes] :is(._gsv_mini,._gsv_panel_time,._gsv_panel_count) {display:none}
+/* Leave the card grid unobstructed when the dialog fills the DSH window.
+   The in-tab preview stays visible. Playback still gets its own controls. */
+@media(max-width:1280px) {
+  body:has(._gs_pets) ._gsv_panel[data-pet=yes][data-compact=yes][data-idle=yes] {display:none!important}
+}
 ._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_mini {grid-area:2/1/4/2; width:34px; height:34px; margin:0; pointer-events:auto}
 ._gsv_panel[data-pet=yes][data-compact=yes] [data-icon=close] {grid-area:2/3/4/4; border-radius:50%; pointer-events:auto}
 ._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_panel_state {grid-area:2/2; font-size:12px; text-align:center; color:var(--ink)}
@@ -1488,6 +1647,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				panel.style.setProperty?.("--composer-gap", gap + "px");
 				const bottom = pos ? Math.min(height * pos.y, height - panel.offsetHeight - top) : 0;
 				panel.style.setProperty?.("--pet-bottom", Math.max(0, bottom) + "px");
+				panel.gsvBubble?.place();
 			};
 			const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
 			observer?.observe(panel);
@@ -1501,6 +1661,154 @@ const DEFAULT_PROVIDER_CATALOG = [
 				observer?.disconnect();
 				window.removeEventListener("resize", place);
 			};
+		}
+
+		// Page boundaries are independent of the audio queue. A line is measured
+		// in the actual bubble font and a grapheme never straddles two pages.
+		function petPages(segment, width, measure) {
+			const original = segment.bubbleText || segment.text || "";
+			const text = original.replace(/\s+/gu, " ").trim();
+			if (!text) return [];
+			const letters = typeof Intl.Segmenter === "function"
+				? Array.from(new Intl.Segmenter(undefined, {granularity:"grapheme"}).segment(text), x=>x.segment)
+				: Array.from(text);
+			const end = /[，。！？、；：,.!?:;…]/u;
+			const close = /[，。！？、；：,.!?:;…’”）】》)\]]/u;
+			const word = /[\p{Script=Latin}\d_-]/u;
+			const pages = [];
+			let offset = 0, weight = 0, i = 0;
+			while (i < letters.length) {
+				const page = { lines:[], offset, weight };
+				let remaining = 24;
+				while (i < letters.length && remaining && page.lines.length < 2) {
+					const limit = Math.min(i + remaining, letters.length);
+					let j = i, cut = i, row = "", sentence = false;
+					while (j < limit && measure(row + letters[j]) <= width) {
+						row += letters[j++];
+						if (end.test(letters[j-1]) || letters[j-1] === " ") cut = j;
+						if (/[。！？!?]/u.test(letters[j-1]) && !close.test(letters[j] || "")) {
+							sentence = true;
+							break;
+						}
+					}
+					if (!sentence && j < letters.length) {
+						if (cut > i && cut-i >= (j-i)*.55) j = cut;
+						else if (word.test(letters[j]) && word.test(letters[j-1] || "")) {
+							let k = j;
+							while (k > i && word.test(letters[k-1])) k--;
+							if (k > i) j = k;
+						}
+						while (j > i+1 && close.test(letters[j])) j--;
+					}
+					j = Math.max(i+1,j);
+					const line = letters.slice(i,j).join("").trim();
+					if (line) page.lines.push(line);
+					remaining -= j-i;
+					for (; i < j; i++) {
+						offset += letters[i].length;
+						weight += word.test(letters[i]) ? .45 : letters[i] === " " ? .16 : 1;
+					}
+					if (sentence) break;
+				}
+				if (page.lines.length) pages.push(page);
+			}
+			// Locate the first spoken token on each page. Never treat a word
+			// timestamp as a separate subtitle or discard unaligned punctuation.
+			let cursor = 0, index = 1;
+			for (const cue of segment.cues || []) {
+				if (index >= pages.length) break;
+				if (!cue.text || !Number.isFinite(cue.start)) continue;
+				const at = text.indexOf(cue.text,cursor);
+				if (at < 0) continue;
+				cursor = at + cue.text.length;
+				while (index < pages.length && pages[index].offset <= at) {
+					if (at - pages[index].offset <= 2) pages[index].time = cue.start;
+					index++;
+				}
+			}
+			for (const page of pages) page.fraction = page.weight / weight;
+			return pages;
+		}
+
+		function petPageAt(pages, duration, time) {
+			let index = 0;
+			for (let i=1; i<pages.length; i++) {
+				const p = pages[i];
+				// Streaming WAV has no final length until the last PCM chunk.
+				const start = p.time ?? (duration ? duration*p.fraction : p.weight/4.4);
+				if (time < start) break;
+				index = i;
+			}
+			return pages[index];
+		}
+
+		function attachPetBubble(panel, face) {
+			const bubble = document.createElement("div");
+			bubble.className = "_gsv_bubble";
+			bubble.hidden = true;
+			bubble.setAttribute("aria-hidden","true");
+			panel.appendChild(bubble);
+			let segment, pages, signature, visible, lastTime, lastDuration, timer, measure;
+			function hide() {
+				clearTimeout(timer);
+				timer = segment = visible = pages = undefined;
+				bubble.hidden = true;
+			}
+			function position() {
+				if (bubble.hidden) return;
+				const box = face.getBoundingClientRect();
+				const center = box.left + box.width/2;
+				const w = bubble.offsetWidth, h = bubble.offsetHeight;
+				const x = Math.max(8,Math.min(window.innerWidth-w-8,center-w/2));
+				const top = Math.max(8,parseFloat(window.getComputedStyle?.(panel).getPropertyValue("--dsh-frame-overlay-top")) || 0);
+				let y = box.top-h-12;
+				const below = y < top;
+				if (below) y = panel.getBoundingClientRect().bottom + 10;
+				bubble.dataset.below = String(below);
+				bubble.style.left = x + "px";
+				bubble.style.top = Math.max(top,Math.min(y, window.innerHeight-h-8)) + "px";
+				bubble.style.setProperty("--tip",Math.max(15,Math.min(w-15,center-x)) + "px");
+			}
+			function render() {
+				if (!segment) return;
+				const size = playbackPrefs.petFont;
+				const width = Math.min(252,window.innerWidth-20);
+				const key = [size,width,playbackPrefs.character,playbackPrefs.petTheme].join("/");
+				if (signature !== key || !pages) {
+					signature = key;
+					bubble.dataset.theme = playbackPrefs.petTheme === "auto" ? playbackPrefs.character : "plain";
+					bubble.style.fontSize = size + "px";
+					measure ??= document.createElement("canvas").getContext?.("2d");
+					if (!measure) return;
+					measure.font = window.getComputedStyle(bubble).font || '600 '+size+'px "Microsoft YaHei", sans-serif';
+					pages = petPages(segment, Math.max(size*2,width-34), str=>measure.measureText(str).width);
+				}
+				const next = petPageAt(pages,lastDuration,lastTime);
+				if (!next || visible === next) return;
+				visible = next;
+				bubble.textContent = next.lines.join("\n");
+				bubble.hidden = false;
+				position();
+			}
+			function update(clip, time, duration, completed) {
+				if (!playbackPrefs.bubbles || panel.dataset.pet !== "yes" || companionDismissed || player.error) return hide();
+				if (completed && visible) {
+					clearTimeout(timer);
+					timer = setTimeout(hide,1000);
+					return;
+				}
+				if (player.state === "idle" && timer) return;
+				if (!player.audible || (!clip?.text && !clip?.bubbleText)) return hide();
+				if (player.buffering || player.waitingForSegment) return hide();
+				clearTimeout(timer);
+				timer = undefined;
+				if (segment !== clip) { segment = clip; pages = undefined; }
+				lastTime = time;
+				lastDuration = duration;
+				render();
+			}
+			panel.gsvBubble = { update, hide, place() { render(); position(); } };
+			return () => { hide(); bubble.remove(); };
 		}
 
 		// Load only the drawing module. Daily playback has no live session or OBS connection.
@@ -1534,6 +1842,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 						slot = characterSlot(canvas, "/api/dsh-gsv-tts/xijing/", (next, character) => {
 							if (!puppet) image.replaceWith(canvas);
 							puppet = next;
+							puppet.reduce?.(playbackPrefs.petMotion === "reduce");
 							panel.dataset.character = character;
 							display();
 						});
@@ -1556,7 +1865,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 				}
 			}
 			function refresh() {
-				const enabled = playbackPrefs.pet && !reduced?.matches && !failed;
+				const enabled = playbackPrefs.pet && (playbackPrefs.petMotion !== "system" || !reduced?.matches) && !failed;
+				panel.style.setProperty?.("--pet-size",playbackPrefs.petScale * 1.2 + "px");
+				if (!playbackPrefs.petPointer) { puppet?.point?.(0,0); puppet?.drag?.(""); }
+				puppet?.reduce?.(playbackPrefs.petMotion === "reduce");
 				if (enabled) companionDismissed = false;
 				panel.dataset.pet = enabled ? "yes" : "no";
 				if (enabled) void slot?.select(playbackPrefs.character);
@@ -1591,7 +1903,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				face.setPointerCapture(e.pointerId);
 			});
 			face.addEventListener("pointermove", e => {
-				if (!drag && puppet?.point && pose === "idle") {
+				if (playbackPrefs.petPointer && !drag && puppet?.point && pose === "idle") {
 					const rect = face.getBoundingClientRect();
 					puppet.point(e.clientX - rect.left - rect.width / 2, e.clientY - rect.top - rect.height / 2);
 					return;
@@ -1601,7 +1913,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				const dy = e.clientY - drag.y;
 				if (!moved && Math.hypot(dx, dy) < 5) return;
 				moved = true;
-				if (Math.abs(e.clientX - drag.lastX) >= 4) {
+				if (playbackPrefs.petPointer && Math.abs(e.clientX - drag.lastX) >= 4) {
 					puppet?.drag?.(e.clientX > drag.lastX ? "right" : "left");
 					drag.lastX = e.clientX;
 				}
@@ -1784,9 +2096,10 @@ const DEFAULT_PROVIDER_CATALOG = [
 			gsvPanel = el;
 			const stopTracking = trackComposer(el);
 			el.gsvSetCompact = setCompact;
+			const disposeBubble = attachPetBubble(el,face);
 			const disposePet = attachCompanion(el, face, image, setCompact);
 			const unsubscribe = player.subscribe(updatePanel);
-			unsubscribePanel = () => { unsubscribe(); stopTracking(); disposePet(); };
+			unsubscribePanel = () => { unsubscribe(); stopTracking(); disposePet(); disposeBubble(); };
 			return el;
 		}
 
@@ -1797,13 +2110,14 @@ const DEFAULT_PROVIDER_CATALOG = [
 			// Streams without replayable segments get a single goodbye, never a stale replay button.
 			const goodbye = completed && !finished && !player.error && !fullBusy && !fullMessage
 				&& gsvPanel.dataset.pet === "yes" && gsvPanel.dataset.compact === "yes";
-			const resident = gsvPanel.dataset.pet === "yes" && !companionDismissed;
+			const resident = playbackPrefs.petResident && gsvPanel.dataset.pet === "yes" && !companionDismissed;
 			const active = !companionDismissed && (!idle || finished || goodbye || Boolean(player.error) || fullBusy || Boolean(fullMessage) || resident);
 			const standby = idle && !finished && !goodbye && !player.error && !fullBusy && !fullMessage && resident;
 			gsvPanel.dataset.idle = standby ? "yes" : "no";
 			gsvPanel.style.display = active ? "block" : "none";
 			if (!active) {
 				gsvPanel.gsvCompanion.show("");
+				gsvPanel.gsvBubble.hide();
 				gsvPanel.gsvPosition("");
 				globalThis.CSS?.highlights?.delete("dsh-gsv-sentence");
 				return;
@@ -1812,6 +2126,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			const a = player.audio;
 			const dur = clipDuration(a, player.queue[player.index]);
 			const cur = a ? (a.currentTime || 0) : 0;
+			gsvPanel.gsvBubble.update(player.queue[player.index], cur, dur, completed);
 			const paused = player.state === "paused";
 			const preview = /^(preview|cloud|market):/.test(player.key || "");
 			const preparing = player.key?.startsWith("market:") && !player.key.startsWith("market:test:")
@@ -1962,7 +2277,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				// a copy leaves the original stream and playback untouched.
 				activeSpeak?.abort();
 				activeSpeak = null;
-				player.play("full:" + Date.now(), [{ url: fullUrl, duration }]);
+				player.play("full:" + Date.now(), [{ url: fullUrl, duration, bubbleText:fullCtx?.bubbleText }]);
 			};
 			if (fullUrl && play) {
 				startFull(0);
@@ -1984,6 +2299,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				if (ac.signal.aborted || fullCtx !== context) return;
 				if (!resp.ok || !data.audioUrl) throw new Error(data.message || ("HTTP " + resp.status));
 				fullUrl = localAudioUrl(data.audioUrl);
+				context.bubbleText = data.bubbleText;
 				if (play) startFull(data.duration || 0);
 			} catch (e) {
 				if (!(e && e.name === "AbortError")) {
@@ -2033,7 +2349,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			signal?.throwIfAborted();
 			if (data.streamUrl) {
 				// 流式 WAV：<audio> 边下边播，首音≈引擎首块
-				player.play(key, [{ url: data.streamUrl, duration: 0, live: true, provider }]);
+				player.play(key, [{ url: data.streamUrl, duration: 0, bubbleText:data.bubbleText, live: true, provider }]);
 				onStart?.();
 				return;
 			}
@@ -2290,6 +2606,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 
 		function soundIcon(kind, size = 17) {
 			const paths = {
+				pets: 'M7 14c1-2 2-3 5-3s4 1 5 3l2 3c1 3-2 5-5 4l-2-1-2 1c-3 1-6-1-5-4zM6 9a2 2 0 11-4 0 2 2 0 014 0M11 5a2 2 0 11-4 0 2 2 0 014 0M17 5a2 2 0 11-4 0 2 2 0 014 0M22 9a2 2 0 11-4 0 2 2 0 014 0',
+				extras: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7m-3.5-3.5v7',
+				check: 'M5 12l4 4 10-10',
 				voice: 'M3 10v4M7.5 5v14M12 2v20M16.5 6v12M21 9v6',
 				engine: 'M7 4h10a3 3 0 013 3v10a3 3 0 01-3 3H7a3 3 0 01-3-3V7a3 3 0 013-3M9 9h6v6H9zM9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2M20 9h2m-2 6h2',
 				market: 'M3 10l2-6h14l2 6M3 10a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0M5 13v7h14v-7M10 20v-4h4v4',
@@ -2529,9 +2848,151 @@ const DEFAULT_PROVIDER_CATALOG = [
 			]});
 		}
 
+		const welcomeLines = [
+			{start:0, text:"你好，欢迎使用 DSH 语音朗读插件。"},
+			{start:4.16, text:"点一下朗读按钮，就能听到助手的回复。"}
+		];
+		const welcomeClip = {url:"/api/dsh-gsv-tts/welcome.mp3", bubbleText:welcomeLines.map(l=>l.text).join(""), cues:welcomeLines};
+		const petColors = { xijing:"#4488f7", dafeiyu:"#607ed2", dragon:"#af8de2", claude:"#ed9146", gemini:"#8a6bec" };
+		function PetSettings({t, listen}) {
+			const [prefs,setPrefs] = react.useState(()=>({...playbackPrefs}));
+			const [hover,setHover] = react.useState(null);
+			const [action,setAction] = react.useState({pose:"idle"});
+			const [error,setError] = react.useState(false);
+			const canvas = react.useRef(null);
+			const renderer = react.useRef(null);
+			const [osReduced,setOsReduced] = react.useState(()=>!!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+			const selected = prefs.character;
+			const activePreview = player.isActive("preview:welcome");
+			const name = activePreview ? selected : hover || selected;
+			const still = prefs.petMotion === "reduce" || (prefs.petMotion === "system" && osReduced);
+			const playing = activePreview && player.audible;
+			const pose = playing ? player.state === "paused" ? "sleep" : "sing"
+				: hover ? (name === "claude" ? "curtsy" : name === "gemini" ? "review" : "wave") : action.pose;
+			function change(field,value) {
+				updatePlaybackPref(field,value);
+				setPrefs({...playbackPrefs});
+				gsvPanel?.gsvCompanion.refresh();
+			}
+			function choose(id) {
+				setHover(null);
+				change("character",id);
+				setAction({pose:id === "claude" ? "curtsy" : id === "gemini" ? "review" : "wave"});
+			}
+			react.useEffect(()=>{
+				const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+				const sync = () => setOsReduced(!!media.matches);
+				media?.addEventListener("change",sync);
+				let disposed = false, slot, puppet;
+				function apply() {
+					if (!puppet || disposed) return;
+					puppet.reduce?.(renderer.current.still);
+					puppet.pose(renderer.current.pose);
+				}
+				const state = renderer.current = { name, pose, still, update() {
+					if (!slot) return;
+					if (state.current === state.name) apply();
+					void slot.select(state.name);
+				} };
+				import("/api/dsh-gsv-tts/companion/rig.js").then(({characterSlot})=>{
+					if (disposed || !canvas.current) return;
+					slot = characterSlot(canvas.current,"/api/dsh-gsv-tts/xijing/",(next,id)=>{
+						if (disposed) return;
+						puppet = next;
+						state.current = id;
+						canvas.current.dataset.character = id;
+						setError(false);
+						apply();
+					},()=>{if (!disposed) setError(true);});
+					state.update();
+				}).catch(()=>{if (!disposed) setError(true);});
+				return ()=>{
+					disposed = true;
+					media?.removeEventListener("change",sync);
+					slot?.dispose();
+					renderer.current = null;
+				};
+			},[]);
+			react.useEffect(()=>{
+				const state = renderer.current;
+				if (!state) return;
+				Object.assign(state,{name,pose,still});
+				if (!hover) { state.update(); return; }
+				// Moving across the whole row shouldn't decode every sheet.
+				const id = setTimeout(()=>state.update(),130);
+				return ()=>clearTimeout(id);
+			},[name,pose,still,hover]);
+			react.useEffect(()=>{
+				if (action.pose === "idle") return;
+				const id = setTimeout(()=>setAction({pose:"idle"}),action.pose === "sing" ? 3600 : 1750);
+				return ()=>clearTimeout(id);
+			},[action]);
+			const checkbox = key => jsx.jsx("input",{type:"checkbox",checked:prefs[key],onChange:e=>change(key,e.target.checked)});
+			const row = (key,control) => jsx.jsxs("label",{children:[t("pet."+key),control || checkbox(key)]},key);
+			const options = (key,values) => row(key,jsx.jsx("select",{value:prefs[key],
+				onChange:e=>change(key,key==="petFont" ? Number(e.target.value) : e.target.value),
+				children:values.map(v=>jsx.jsx("option",{value:v,children:t("pet."+v)},v))}));
+			const actions = ["idle","wave","sing","sleep"];
+			if (name === "claude") actions.push("tea","heart","curtsy");
+			if (name === "dragon" || name === "gemini") actions.push("greet","review","left","right");
+			const label = p => {
+				if (p==="sing" && name==="claude") return "read";
+				if (p==="sleep" && (name==="dragon" || name==="gemini")) return "tilt";
+				if (name==="gemini" && p==="greet") return "jump";
+				if (name==="gemini" && p==="review") return "think";
+				return p;
+			};
+			const greeting = playing ? welcomeLines[player.audio?.currentTime >= welcomeLines[1].start ? 1 : 0].text : t("pet.say."+name);
+			return jsx.jsxs("div",{className:"_gs_pets",style:{"--pet-hue":petColors[name]},children:[
+				jsx.jsxs("section",{className:"_gs_card",children:[
+					jsx.jsxs("div",{className:"_gs_pet_header",children:[
+						jsx.jsx("strong",{children:t("player.character")}),
+						jsx.jsxs("label",{className:"_gs_switch",children:[t("pet.enable"),checkbox("pet")]})
+					]}),
+					jsx.jsx("div",{className:"_gs_roster",role:"group","aria-label":t("player.character"),
+						onPointerLeave:()=>setHover(null),children:petIds.map((id,i)=>jsx.jsxs("button",{
+							type:"button",className:"_gs_char","data-id":id,"aria-pressed":selected===id,
+							style:{"--pet-hue":petColors[id]},
+							onPointerEnter:e=>{if(e.pointerType==="mouse" && !still && prefs.petPointer)setHover(id);},
+							onClick:()=>choose(id),children:[
+								jsx.jsx("img",{src:"/api/dsh-gsv-tts/xijing/thumbs/"+id+".png",alt:"",draggable:false}),
+								jsx.jsx("b",{children:t("pet."+id)}),
+								jsx.jsx("small",{children:[t("pet.default"),"DeepSeek","GPT","Claude","Gemini"][i]}),
+								selected===id && jsx.jsx("span",{className:"_gs_check","aria-hidden":true,children:soundIcon("check",13)})
+							]
+						},id))}),
+					jsx.jsxs("div",{className:"_gs_scene",children:[
+						prefs.bubbles && jsx.jsx("div",{className:"_gs_pet_example","data-theme":prefs.petTheme==="auto"?name:"plain",
+							style:{fontSize:prefs.petFont},children:greeting}),
+						error && jsx.jsx("img",{src:"/api/dsh-gsv-tts/xijing/thumbs/"+name+".png",alt:t("pet."+name),width:155}),
+						jsx.jsx("canvas",{width:400,height:400,hidden:error,ref:canvas,style:{"--preview-size":(1.56*prefs.petScale)+"px"},"aria-label":t("pet."+name)})
+					]}),
+					jsx.jsxs("div",{className:"_gs_poses",children:[
+						...actions.map(p=>jsx.jsx("button",{type:"button",className:"_gs_pose",disabled:still || activePreview || error,
+							"aria-pressed":pose===p,"data-pose":p,onClick:()=>setAction({pose:p}),children:t("pet."+label(p))},p)),
+						jsx.jsxs("button",{type:"button",className:"_gs_btn",onClick:listen,children:[
+							soundIcon(activePreview?"stop":"play",14),activePreview?t("stop"):t("pet.listen")
+						]})
+					]}),
+					jsx.jsx("div",{className:"_gs_hint",children:error?t("pet.failed"):still?t("pet.still"):t("pet.hint."+name)})
+				]}),
+				jsx.jsxs("section",{className:"_gs_card",children:[
+					jsx.jsxs("div",{className:"_gs_row _gs_between",children:[
+						jsx.jsx("div",{className:"_gs_title",children:t("pet.display")}),
+						jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>change("petPosition",null),children:t("pet.reset")})
+					]}),
+					jsx.jsxs("div",{className:"_gs_pet_options",children:[
+						row("petScale",jsx.jsxs("span",{className:"_gs_row",children:[
+							jsx.jsx("input",{type:"range",min:60,max:160,step:5,value:prefs.petScale,onChange:e=>change("petScale",Number(e.target.value))}),
+							prefs.petScale+"%"]})),
+						row("petResident"),row("bubbles"),row("petPointer"),
+						options("petFont",[14,15,16]),options("petTheme",["auto","plain"]),options("petMotion",["system","full","reduce"])
+					]})
+				]})
+			]});
+		}
+
 		function TtsSettingsCard({ scope, t, view, setView, children }) {
-			const [pet, setPet] = react.useState(playbackPrefs.pet);
-			const [character, setCharacter] = react.useState(playbackPrefs.character);
 			const lifetime = lifecycle?.signal;
 			const settingsFetch = (url, options) => pluginFetch(url, options, lifetime);
 			// 防御：settings 作用域异常（如服务端命名空间未注册）时显示错误而非整段空白
@@ -2702,7 +3163,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 						signal.throwIfAborted();
 						if (player.key !== key) return;
 						try {
-							let url = req.url, duration = 0;
+							let url = req.url, duration = 0, bubbleText = req.bubbleText;
 							if (!url) {
 								const resp = await settingsFetch("api/dsh-gsv-tts/" + req.path, {
 									method:"POST", headers:{ "Content-Type":"application/json" },
@@ -2711,12 +3172,13 @@ const DEFAULT_PROVIDER_CATALOG = [
 								const data = await resp.json().catch(() => ({}));
 								if (!resp.ok || !data.audioUrl) throw new Error(data.message || "HTTP " + resp.status);
 								url = data.audioUrl;
+								bubbleText = data.bubbleText;
 								duration = data.audioLen || 0;
 							}
 							signal.throwIfAborted();
 							if (player.key !== key || microphoneActive()) return;
-							if (started) player.push(key, [{ url, duration }]);
-							else player._start(key, [{ url, duration }], { loop });
+							if (started) player.push(key, [{ url, duration, bubbleText, cues:req.cues }]);
+							else player._start(key, [{ url, duration, bubbleText, cues:req.cues }], { loop });
 							started = true;
 						} catch (e) {
 							signal.throwIfAborted();
@@ -2884,7 +3346,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 						]}),
 						provider === "edge" && view === "reading" && jsx.jsxs("div",{className:"_gs_row _gs_between",style:{marginTop:8},children:[
 							jsx.jsx("span",{className:"_gs_hint",children:t("quick.listen")}),
-							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>preview("preview:welcome",[{url:"/api/dsh-gsv-tts/welcome.mp3"}]),children:t(player.isActive("preview:welcome")?"stop":"quick.sample")})
+							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>preview("preview:welcome",[welcomeClip]),children:t(player.isActive("preview:welcome")?"stop":"quick.sample")})
 						]}),
 						provider === "gsv" && player.state==="loading" && player.key?.startsWith("preview:")
 							? jsx.jsx(PreviewWait,{},player.key)
@@ -2910,6 +3372,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 							jsx.jsx("button",{type:"button",className:"_gs_link",onClick:()=>setView("engine"),children:t("tab.engine")+" →"})
 						]})
 					]}),
+				view === "pets" && jsx.jsx(PetSettings,{t,listen:()=>preview("preview:welcome",[welcomeClip])}),
 				view === "reading" && jsx.jsxs(react.Fragment,{children:[
 					jsx.jsxs("section",{className:"_gs_card",children:[
 						heading("auto","title.play"),
@@ -2931,31 +3394,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 					t("field.interruptOnNew")
 				] }) }),
 				jsx.jsx("div", { style: { color: "var(--muted)", fontSize: 12, marginTop: 2 }, children: t("field.interruptOnNewHint") }),
-				jsx.jsxs("label", { style:labelStyle, children:[
-					jsx.jsx("input", { type:"checkbox", checked:pet, onChange:e=>{
-						const enabled = e.target.checked;
-						setPet(enabled);
-						updatePlaybackPref("pet", enabled);
-						gsvPanel?.gsvCompanion.refresh();
-					} }),
-					t(character === "xijing" ? "player.pet" : "player." + character)
-				] }),
-				pet && jsx.jsxs("label", { style:labelStyle, children:[
-					t("player.character"),
-					jsx.jsxs("select", { value:character, onChange:e=>{
-						const name = ["dragon","dafeiyu","claude","gemini"].includes(e.target.value) ? e.target.value : "xijing";
-						setCharacter(name);
-						updatePlaybackPref("character", name);
-						gsvPanel?.gsvCompanion.refresh();
-					}, children:[
-						jsx.jsx("option", {value:"xijing", children:t("player.pet")}),
-						jsx.jsx("option", {value:"dafeiyu", children:t("player.dafeiyu")}),
-						jsx.jsx("option", {value:"dragon", children:t("player.dragon")}),
-						jsx.jsx("option", {value:"claude", children:t("player.claude")}),
-						jsx.jsx("option", {value:"gemini", children:t("player.gemini")})
-					] })
-				] }),
-				jsx.jsx("div", { className:"_gs_hint", children:t(character === "xijing" ? "player.petHint" : "player." + character + "Hint") }),
+				jsx.jsx("button",{type:"button",className:"_gs_link",style:{marginTop:10},onClick:()=>setView("pets"),children:t("tab.pets")+" →"}),
 					]}),
 					jsx.jsxs("details",{className:"_gs_card",children:[
 						jsx.jsx("summary",{children:t("field.usage")}),
@@ -3481,7 +3920,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			};
 			return jsx.jsx(GsvErrorBoundary, { children: jsx.jsxs("div", { className:"_gsv_console", children: [
 				jsx.jsx("div", { className:"_gs_tabs", role:"group", "aria-label":t("cardTitle"), children:
-					["reading","voice","engine"].map(key => jsx.jsxs("button",{ type:"button","data-view":key,
+					["reading","pets","voice","engine","extras"].map(key => jsx.jsxs("button",{ type:"button","data-view":key,
 						"aria-pressed":view === key, onClick:()=>setView(key), children:[soundIcon(key === "reading" ? "auto" : key),t("tab."+key)] },key))
 				}),
 				jsx.jsxs(TtsSettingsCard, { scope, t, view, setView, children:[
@@ -3490,7 +3929,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 					}),
 					view === "engine" && modeError && jsx.jsx("div",{role:"alert",children:modeError})
 				]}),
-				jsx.jsxs("section",{className:"_gs_extras","aria-label":t("extras"),children:[
+				view === "extras" && jsx.jsxs("section",{className:"_gs_extras","aria-label":t("extras"),children:[
 					jsx.jsx("div",{className:"_gs_hint",children:t("extras")}),
 					jsx.jsxs("button",{type:"button",className:"_gs_studio_link",onClick:()=>{
 						if (studioSlot && canEmbedStudio()) setStudio(true);
@@ -3511,7 +3950,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 						]})
 					]})
 				]}),
-				jsx.jsxs("details", { className:"_gs_card", children:[
+				view !== "pets" && jsx.jsxs("details", { className:"_gs_card", children:[
 					jsx.jsxs("summary",{children:[soundIcon("book"),t("guide")]}),
 					["guide.voice","guide.engine","guide.book"].map(key=>jsx.jsx("p",{className:"_gs_hint",children:t(key)},key))
 				]})
@@ -3620,7 +4059,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 										signal.throwIfAborted();
 										if (player.key !== key || microphoneActive()) throw new DOMException("Interrupted", "AbortError");
 										const clips = data.streamUrl
-											? [{ url:data.streamUrl, duration:0, live:true, provider:"gsv", preloadLive:true }]
+											? [{ url:data.streamUrl, duration:0, bubbleText:data.bubbleText, live:true, provider:"gsv", preloadLive:true }]
 											: data.segments;
 										if (!clips?.length) throw new Error("no audio");
 										player.push(key, clips);
