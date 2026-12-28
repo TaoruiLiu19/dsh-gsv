@@ -19,8 +19,45 @@ import { characterFiles } from '../lib/companion/atlas.js';
 import { createMotion, micSockets } from '../lib/companion/motion.js';
 import { greetingAt } from '../lib/companion/greeting.js';
 
+// These clocks run in the VM alongside the exact standalone browser module.
+function joints() {
+  return {
+    angles:[], scales:[],
+    save() {}, restore() {}, clip() {}, translate() {}, rotate(v) { this.angles.push(v); },
+    scale(x,y) { this.scales.push([x,y]); },
+    beginPath() {}, ellipse() {}, fill() {}, fillRect() {}, stroke() {},
+    moveTo() {}, quadraticCurveTo() {},
+  };
+}
+
+function motionClock() {
+  let time = 0;
+  const timers = new Map();
+  const env = {
+    Path2D:class {},
+    performance:{now:()=>time},
+    window:{
+      setTimeout(cb,ms) {
+        assert.equal(timers.size,0);
+        timers.set(cb,ms);
+        return cb;
+      },
+      clearTimeout(cb) { timers.delete(cb); },
+    },
+  };
+  function step(delta) {
+    assert.equal(timers.size,1);
+    const [[fn,ms]] = timers;
+    timers.delete(fn);
+    time += delta ?? ms;
+    fn();
+  }
+  return {env,timers,step};
+}
+
 test('大小姐按需取图，闭麦、隐藏、换图和释放后忽略迟到的表情', async () => {
   let puppet;
+  const {env,timers,step} = motionClock();
   const loads = [], painted = [], listeners = new Set();
   const document = {
     hidden:false,
@@ -28,7 +65,7 @@ test('大小姐按需取图，闭麦、隐藏、换图和释放后忽略迟到�
     removeEventListener(_,fn) { listeners.delete(fn); },
   };
   const factory = runInNewContext(characterSource + '\ncharacterSlot', {
-    document,
+    document,...env,
     Image:class {
       naturalWidth = 425;
       naturalHeight = 480;
@@ -40,12 +77,13 @@ test('大小姐按需取图，闭麦、隐藏、换图和释放后忽略迟到�
     },
   });
   const ctx = {
+    ...joints(),
     setTransform(...v) { assert.deepEqual(v,[1,0,0,1,0,0]); },
     clearRect() {},
     drawImage(image,x,y,w,h) {
       assert.ok(Math.abs(w/h - image.naturalWidth/image.naturalHeight) < 1e-8);
-      assert.equal(y+h,540);
-      assert.ok(x>0 && y>0 && x+w<=600 && y+h<=600);
+      assert.deepEqual([x,y],[0,0]);
+      assert.equal(w,image.naturalWidth);
       painted.push(image.src);
     },
   };
@@ -56,11 +94,17 @@ test('大小姐按需取图，闭麦、隐藏、换图和释放后忽略迟到�
   assert.deepEqual(loads.map(l=>l.src),[idle]);
   loads[0].resolve();
   assert.equal(await ready,true);
+  step(260);
+  assert.ok(ctx.angles.some(n=>n!==0));
+  puppet.reduce(true);
+  assert.equal(timers.size,0);
+  puppet.reduce(false);
+  assert.equal(timers.size,1);
   puppet.speak('amused');
   puppet.stop();
   loads[1].resolve();
   await delay(0);
-  assert.deepEqual(painted,[idle]);
+  assert.ok(painted.every(src=>src===idle));
   puppet.pose('tea');
   puppet.pose('whale');
   loads[3].resolve();
@@ -85,12 +129,14 @@ test('大小姐按需取图，闭麦、隐藏、换图和释放后忽略迟到�
   await delay(0);
   assert.equal(painted.at(-1),idle);
   assert.equal(listeners.size,0);
+  assert.equal(timers.size,0);
 });
 
 for (const skin of ['dragon','gemini']) test(skin + ' 按需解码一次，V2 动作不读空格，拖动、静止和隐藏正确释放计时器', async () => {
   const cat = skin === 'gemini';
   let decoded = 0, puppet;
-  const timers = new Map(), listeners = new Set(), cells = new Set();
+  const {env,timers,step} = motionClock();
+  const listeners = new Set(), cells = new Set();
   const document = {
     hidden:false,
     addEventListener(_,cb) { listeners.add(cb); },
@@ -98,6 +144,7 @@ for (const skin of ['dragon','gemini']) test(skin + ' 按需解码一次，V2 �
   };
   let last;
   const ctx = {
+    ...joints(),
     setTransform(...matrix) { assert.deepEqual(matrix, [1,0,0,1,0,0]); },
     clearRect() {},
     drawImage(sheet,x,y,w,h,left,top,dw,dh) {
@@ -114,11 +161,7 @@ for (const skin of ['dragon','gemini']) test(skin + ' 按需解码一次，V2 �
     },
   };
   const factory = runInNewContext(characterSource + '\ncharacterSlot', {
-    document,
-    window: {
-      setTimeout(cb,ms) { assert.equal(timers.size,0); timers.set(cb,ms); return cb; },
-      clearTimeout(cb) { timers.delete(cb); },
-    },
+    document, ...env,
     Image:class {
       naturalWidth = 1536;
       naturalHeight = 2288;
@@ -128,18 +171,31 @@ for (const skin of ['dragon','gemini']) test(skin + ' 按需解码一次，V2 �
   const slot = factory({ width:600,height:600,getContext:()=>ctx },'/',p=>{puppet=p;});
   assert.equal(decoded,0);
   await slot.select(skin);
-  assert.equal(last,0);
-  assert.deepEqual([...timers.values()],[cat ? 2300 : 1680]);
+  assert.equal(last,cat ? 48 : 0);
+  assert.equal([...timers.values()][0],83);
+  step(1000);
+  assert.ok(ctx.angles.some(n=>n!==0));
+  const idleScale = ctx.scales.at(-1);
+  if (cat) assert.ok(idleScale[0] > idleScale[1]);
+  for (let k=0;k<49;k++) step(50);
   for (const pose of ['idle','wave','greet','retry','wait','sing','review','left','right']) {
     puppet.pose(pose);
-    for (let i=0; i<9; i++) {
-      const [tick] = timers.keys();
-      timers.delete(tick);
-      tick();
+    for (let i=0;i<38;i++) step(33);
+    if (pose==='right' && cat) {
+      const [x,y] = ctx.scales.at(-1);
+      assert.ok(x<y);
     }
   }
   puppet.pose('idle');
-  assert.equal(cells.size,57);
+  // Do not jump to the opposite arm in the final dragon wave cel.
+  assert.ok(!cells.has(27) && !cells.has(26));
+  for (const [row,count] of [0,8,8,2,5,8,6,6,6].entries()) {
+    if (cat && row===7) {
+      for (let col=0;col<count;col++) assert.ok(!cells.has(56+col),'avoid damaged step strip');
+    } else {
+      for (let col=0;col<count;col++) assert.ok(cells.has(row*8+col),skin+' missing '+row+','+col);
+    }
+  }
   if (cat) {
     puppet.point(35,-10);
     assert.equal(last,64);
@@ -147,31 +203,31 @@ for (const skin of ['dragon','gemini']) test(skin + ' 按需解码一次，V2 �
     puppet.point(-4,20);
     assert.ok(timers.has(timer));
     puppet.point(0,0);
-    assert.equal(last,0);
+    assert.equal(last,cat ? 48 : 0);
   } else {
     for (let i=0; i<16; i++) {
       puppet.point(30*Math.sin(i*Math.PI/8), -30*Math.cos(i*Math.PI/8));
       assert.equal(last,72+i);
       assert.equal(timers.size,0);
     }
-    assert.equal(cells.size,73);
+    for (let i=72;i<88;i++) assert.ok(cells.has(i));
   }
   puppet.drag('left');
   assert.equal(last,16);
   puppet.drag('right');
   assert.equal(last,8);
   puppet.drag('');
-  assert.equal(last,0);
+  assert.equal(last,cat ? 48 : 0);
   const moods = cat ? {happy:4,amused:3,neutral:7,puzzled:6} : {happy:8,amused:3,neutral:4,puzzled:6};
   for (const [mood,row] of Object.entries(moods)) {
     puppet.speak(mood);
-    assert.equal(last,row*8);
+    assert.equal(last,cat && row===7 ? 48 : row*8);
     puppet.stop();
-    assert.equal(last,0);
+    assert.equal(last,cat ? 48 : 0);
   }
   puppet.reduce(true);
   puppet.speak('happy');
-  assert.equal(last,0);
+  assert.equal(last,cat ? 48 : 0);
   assert.equal(timers.size,0);
   puppet.reduce(false);
   puppet.pause(true);
@@ -190,8 +246,10 @@ for (const skin of ['dragon','gemini']) test(skin + ' 按需解码一次，V2 �
 });
 
 test('大肥鱼切换清除旧画布缩放，迟到的动作不会覆盖待机，隐藏后停止计时', async () => {
-  const timers = new Map(), listeners = new Map(), loads = [], frames = [];
+  const {env,timers,step} = motionClock();
+  const listeners = new Map(), loads = [], frames = [];
   const ctx = {
+    ...joints(),
     setTransform(...values) { this.matrix = values; },
     clearRect() {},
     drawImage(image,...rect) { frames.push([image.src, ...rect]); },
@@ -203,11 +261,7 @@ test('大肥鱼切换清除旧画布缩放，迟到的动作不会覆盖待机�
     removeEventListener(key,cb) { if (listeners.get(key) === cb) listeners.delete(key); },
   };
   const slotFactory = runInNewContext(characterSource + '\ncharacterSlot', {
-    document, performance,
-    window: {
-      setTimeout(cb,ms) { timers.set(cb,ms); return cb; },
-      clearTimeout(cb) { timers.delete(cb); },
-    },
+    document, ...env,
     Image:class {
       decode() {
         const task = Promise.withResolvers();
@@ -223,7 +277,10 @@ test('大肥鱼切换清除旧画布缩放，迟到的动作不会覆盖待机�
   loads[0].resolve();
   assert.equal(await ready,true);
   assert.deepEqual(ctx.matrix,[1,0,0,1,0,0]);
-  assert.deepEqual(frames.at(-1).slice(1),[0,0,256,256,0,0,600,600]);
+  assert.deepEqual(frames.at(-1).slice(1),[0,0,256,256,0,0,256,256]);
+  assert.deepEqual(ctx.scales[0],[600/256,600/256]);
+  step(550);
+  assert.ok(ctx.angles.some(n=>n!==0));
   assert.equal(timers.size,1);
   puppet.pose('wave');
   assert.equal(loads[1].src,'/dafeiyu/dense-wave.webp');

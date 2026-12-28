@@ -459,7 +459,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"pet.hint.xijing": "点击卡片切换形象。换角色不会改变音色，选择会自动保存在本机。",
 			"pet.hint.dafeiyu": "播放时轻声哼唱，暂停时打盹。素材来自 YunYueSama。",
 			"pet.hint.dragon": "待机时跟着鼠标转头，左右拖动会跑步，朗读时打字。",
-			"pet.hint.claude": "用静态表情切换动作。Claude大小姐的日记本 · ZipZipPipe · lmy414，CC BY-NC-SA 4.0，仅限非商业使用。",
+			"pet.hint.claude": "捧书点头、挥手和提裙礼。Claude大小姐的日记本 · ZipZipPipe · lmy414，CC BY-NC-SA 4.0，仅限非商业使用。",
 			"pet.hint.gemini": "悬停时思考，左右拖动会跑步。fywdy · CC BY-NC 4.0，仅限非商业使用。",
 			"pet.idle": "待机",
 			"pet.wave": "挥手",
@@ -747,7 +747,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"pet.hint.xijing": "Select a character to save it on this device. Your voice stays the same.",
 			"pet.hint.dafeiyu": "Hums during playback and naps on pause. Art by YunYueSama.",
 			"pet.hint.dragon": "Looks toward the pointer, runs when dragged and types during playback.",
-			"pet.hint.claude": "Still poses. Claude大小姐的日记本 · ZipZipPipe · lmy414. CC BY-NC-SA 4.0, non-commercial only.",
+			"pet.hint.claude": "Nods, waves and curtsies. Claude大小姐的日记本 · ZipZipPipe · lmy414. CC BY-NC-SA 4.0, non-commercial only.",
 			"pet.hint.gemini": "Hover to think or drag to run. fywdy · CC BY-NC 4.0, non-commercial only.",
 			"pet.idle": "Idle",
 			"pet.wave": "Wave",
@@ -1812,6 +1812,18 @@ const DEFAULT_PROVIDER_CATALOG = [
 		}
 
 		// Load only the drawing module. Daily playback has no live session or OBS connection.
+		function watchPetVisibility(element, current) {
+			let visible = true;
+			const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries=>{
+				visible = entries[entries.length-1].isIntersecting;
+				current()?.pause?.(!visible);
+			});
+			observer?.observe(element);
+			return {
+				sync() { if (!visible) current()?.pause?.(true); },
+				dispose() { observer?.disconnect(); }
+			};
+		}
 		function attachCompanion(panel, face, image, setCompact) {
 			const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 			let failed = false;
@@ -1821,6 +1833,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			let pending;
 			let desired = "";
 			let puppet, canvas, slot, loading = false, attempted = false, disposed = false;
+			const visibility = watchPetVisibility(face,()=>puppet);
 			function display() {
 				if (disposed) return;
 				if (puppet) {
@@ -1842,6 +1855,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 						slot = characterSlot(canvas, "/api/dsh-gsv-tts/xijing/", (next, character) => {
 							if (!puppet) image.replaceWith(canvas);
 							puppet = next;
+							visibility.sync();
 							puppet.reduce?.(playbackPrefs.petMotion === "reduce");
 							panel.dataset.character = character;
 							display();
@@ -1943,6 +1957,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				clearTimeout(pending);
 				render("");
 				disposed = true;
+				visibility.dispose();
 				slot?.dispose();
 			};
 		}
@@ -2884,6 +2899,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				const sync = () => setOsReduced(!!media.matches);
 				media?.addEventListener("change",sync);
 				let disposed = false, slot, puppet;
+				const visibility = watchPetVisibility(canvas.current,()=>puppet);
 				function apply() {
 					if (!puppet || disposed) return;
 					puppet.reduce?.(renderer.current.still);
@@ -2899,6 +2915,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 					slot = characterSlot(canvas.current,"/api/dsh-gsv-tts/xijing/",(next,id)=>{
 						if (disposed) return;
 						puppet = next;
+						visibility.sync();
 						state.current = id;
 						canvas.current.dataset.character = id;
 						setError(false);
@@ -2909,6 +2926,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				return ()=>{
 					disposed = true;
 					media?.removeEventListener("change",sync);
+					visibility.dispose();
 					slot?.dispose();
 					renderer.current = null;
 				};

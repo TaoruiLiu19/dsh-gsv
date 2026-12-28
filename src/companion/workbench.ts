@@ -7,9 +7,9 @@ export const workbenchPage = `<!doctype html>
 <div class="workspace">
 <section class="card"><div class="row"><h2>画面预览</h2><span id="connection" class="status">OBS 未连接</span></div>
 <label>桌宠形象<select id="character"><option value="xijing">汐鲸 · 经典微像素</option><option value="dafeiyu">大肥鱼 · 经典 Q 版</option><option value="dragon">GPT 白龙娘 · 经典 Q 版</option><option value="claude">Claude 大小姐 · 豪华礼裙</option><option value="gemini">Gemini 星猫娘 · 经典 Q 版</option></select></label>
-<p id="gemini-note" hidden>原版分帧动作，无独立口型。仅限非商业使用，商用请另行取得授权。<br>fywdy/chatgpt-chibi-pets · CC BY-NC 4.0</p>
-<p id="claude-note" hidden>使用静态表情图，无独立口型。仅限非商业使用，商用请另行取得授权。<br>Claude大小姐的日记本 · ZipZipPipe · lmy414 · CC BY-NC-SA 4.0</p>
-<p id="character-note" hidden>使用原版分帧动作，没有独立口型。说话时切换将在气泡消失后生效。</p>
+<p id="gemini-note" hidden>分帧动作配合分层挥手，无独立口型。仅限非商业使用，商用请另行取得授权。<br>fywdy/chatgpt-chibi-pets · CC BY-NC 4.0</p>
+<p id="claude-note" hidden>捧书朗读时会点头、眨眼和开口。仅限非商业使用，商用请另行取得授权。<br>Claude大小姐的日记本 · ZipZipPipe · lmy414 · CC BY-NC-SA 4.0</p>
+<p id="character-note" hidden>分帧动作配合头部和身体运动，没有独立口型。说话时切换将在气泡消失后生效。</p>
 <div class="preview"><div id="preview" data-guide="on" aria-label="静音画面预览"></div></div>
 <p id="character-error" role="status" hidden>形象加载失败，已保留原形象。请检查插件资源后重新选择。</p>
 <div class="row poses"><span>静音动作预览</span><button data-pose="idle">待机</button><button data-pose="wave">挥手</button>

@@ -93,7 +93,7 @@ Click **Listen offline** to see the character speak and the bubble turn the page
 | Xijing (default) | A blue whale hoodie, headphones and a microphone, with the original pixel-art outlines |
 | Dafeiyu | A navy maid dress and distinct animations for reading, pausing and waving |
 | GPT White Dragon | Types during playback, tilts her head on pause and follows the pointer when idle |
-| Lady Claude | Reads a book, naps on pause and waves at the end using still portraits |
+| Lady Claude | Nods, blinks and moves her mouth as she reads, naps on pause and waves at the end. Try her curtsy in the preview |
 | Gemini Star Cat | Steps in place during playback, thinks on hover and runs when dragged sideways |
 
 Your choice and position stay on this device. Switching characters keeps the current voice and makes no requests to the AI services associated with the characters.
