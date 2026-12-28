@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { access, glob, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, glob, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -156,7 +156,11 @@ test('真实 DSH Web 验证小说工具调用、续章、认证音频路由与�
     voices: ['test-gsv-a', 'test-gsv-b'].map(name => ({ name, speakerAudioPath: name + '.wav',
       promptAudioPath: name + '.wav', promptText: name })) };
   const events = { id: 'speech-events', name: eventFixture.replaceAll('\\', '/') };
-  const narrationAgent = { id: 'narration-fixture', name: resolve(import.meta.dirname, 'fixtures/narration-agent.mjs').replaceAll('\\', '/') };
+  // Keep all fixture plugins outside the project package. DSH 0.2.2 can
+  // otherwise resolve this agent as a second copy of the installed client.
+  const agentFixture = join(root, 'narration-agent.mjs');
+  await copyFile(new URL('./fixtures/narration-agent.mjs', import.meta.url), agentFixture);
+  const narrationAgent = { id: 'narration-fixture', name: agentFixture.replaceAll('\\', '/') };
   const fixtures = [events, narrationAgent];
   if (accountAuthEntry) {
     const accountFixture = join(root, 'account-fixture.mjs');
