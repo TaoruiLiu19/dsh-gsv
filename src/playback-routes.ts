@@ -13,6 +13,8 @@ import { readNovelStream } from './narration-import.js';
 import { resolveNarrationInput, resolveUploadInBatches } from './narration-plan.js';
 import { narrationPage, narrationScript, narrationStyle, studioMark } from './narration-page.js';
 import type { NarrationTasks } from './narration-tasks.js';
+import { companionAssets, type CompanionServer } from './companion/server.js';
+import { characterFiles, characterMime } from './companion/atlas.js';
 import { verifyModelManifest } from './model-manifest.js';
 import type { SpeechStats } from './speech-stats.js';
 import { parseLexicon, previewLexicon } from './lexicon.js';
@@ -63,6 +65,7 @@ interface Services {
   engine: EngineManager;
   registry: VoiceRegistryManager;
   narration: NarrationTasks;
+  companion?: CompanionServer;
   previewText: string;
   startDefaultEngine(config: Config, signal: AbortSignal): Promise<EngineActionResult>;
   stats?: SpeechStats;
@@ -129,6 +132,12 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     const session = typeof id === 'string' ? ctx.sessions.get(id) : undefined;
     if (!session) throw new HttpError(404, '会话不存在');
     return session;
+  }
+
+  if (services.companion) {
+    const companion = services.companion;
+    for (const asset of companionAssets()) route('/companion' + asset.path, ['GET'], asset.response);
+    route('/companion/control', ['GET', 'POST'], request => companion.control(request));
   }
 
   async function readSpeech(request: Request): Promise<SpeechJob> {
@@ -248,7 +257,7 @@ export function registerPlaybackRoutes(ctx: RoutesContext, services: Services): 
     });
   };
   artwork('whalesong-ascii.gif', 'image/gif');
-  for (const pose of ['idle', 'wave', 'sing', 'sleep']) artwork('xijing/' + pose + '.webp', 'image/webp');
+  for (const file of characterFiles) artwork('xijing/' + file, characterMime(file));
   const sample = (file: string) => async (request: Request) => {
     const clip = await readFile(new URL('../docs/images/' + file, import.meta.url));
     const response = serveAudioBytes(request, clip.length, 'audio/mpeg', (start, end) =>

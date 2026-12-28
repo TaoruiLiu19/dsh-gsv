@@ -159,6 +159,20 @@ export class TTSService {
     return this.gsv.warmup(preset);
   }
 
+  async warmupCompanion(voice: string, config: Config, signal: AbortSignal): Promise<boolean> {
+    const job = this.prepareJob('汐鲸准备好啦。', voice || undefined, 'gsv', 32, config);
+    if (typeof job.voice === 'string') return false;
+    if (!await this.gsv.warmup(job.voice, { config: job.config, signal, timeoutMs: 60_000, startEngine: true })) return false;
+    // Reference features alone leave the first decode inside the live reply's
+    // eight-second deadline. Exercise it once without touching playback or the WAV cache.
+    const active = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+    let received = false;
+    for await (const chunk of this.pcm(job, active)) {
+      if (chunk.data.length > 0) received = true;
+    }
+    return received;
+  }
+
   async warmupNarrationVoices(voices: readonly VoicePreset[], config: Config, signal: AbortSignal) {
     const results: { voice: string; ok: boolean; elapsedMs: number }[] = [];
     for (const voice of voices) {
@@ -221,6 +235,27 @@ export class TTSService {
       this.report(error, signal);
       throw error;
     }
+  }
+
+  async synthesizeCompanion(text: string, voice: string, config: Config, validateReading: (text: string) => void,
+    signal: AbortSignal) {
+    const job = this.prepareJob(text, voice || undefined, 'gsv', MAX_TEXT_LENGTH, config);
+    validateReading(gsvReading(job.text, job.config.lexicon));
+    // The overlay owns a single short-lived clip. Avoid blocking its heartbeat
+    // with a synchronous file publish, then reading the same WAV back.
+    const pieces: Buffer[] = [];
+    let size = 0, rate = 0;
+    for await (const chunk of this.pcm(job, signal)) {
+      rate = chunk.sampleRate;
+      size += chunk.data.length;
+      if (!Number.isInteger(rate) || rate < 8000 || rate > 192000 || size + 44 > 8 * 1024 * 1024 || size > rate * 2 * 30) {
+        throw new Error('直播短句音频格式或长度无效');
+      }
+      pieces.push(chunk.data);
+    }
+    signal.throwIfAborted();
+    if (!size) throw new Error('未收到任何音频数据');
+    return { bytes: buildWav16(Buffer.concat(pieces, size), rate), duration: size / (2 * rate) };
   }
 
   async synthesizeNarrationPart(text: string, voice: string, config: Config, signal: AbortSignal,

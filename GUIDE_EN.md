@@ -4,10 +4,10 @@ Installation, voice settings, the narration studio, advanced options, and troubl
 
 ## Install and upgrade
 
-These instructions cover **5.9.0**. To build from source, run `pnpm install --frozen-lockfile` and `pnpm pack` in the project root. If you already have the archive, go directly to its directory.
+These instructions cover **5.10.0**. To build from source, run `pnpm install --frozen-lockfile` and `pnpm pack` in the project root. If you already have the archive, go directly to its directory.
 
 ```bash
-dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
+dsh plugin --profile web add "./dsh-gsv-tts-5.10.0.tgz"
 ```
 
 For Desktop, launch DSH once, wait for the main window, quit completely and replace `web` with `desktop`. Keep the archive in place. Restart DSH and confirm that the plugin is enabled. Upgrades retain your provider settings. Older profiles with presets and no provider selection use GSV.
@@ -22,7 +22,9 @@ For Desktop, launch DSH once, wait for the main window, quit completely and repl
 
 Auto-read is off by default. When enabled, you can choose whether a new reply interrupts current playback. Edge and GSV can highlight the current word or character when alignment data is available.
 
-While enabled, **Xijing** stays inside DSH with a ready pose between readings, then switches poses for loading, audible playback, pause and completion. Click the character or timer for the full player. Use the round button to pause or resume, or × to stop playback and hide Xijing temporarily; the next reading or preview brings it back. Drag Xijing to move, or focus the character with Tab and use the arrow keys. Home resets the position, which is saved only on this device. Turn off **Xijing companion** under **Voice Settings → Read aloud → Reading preferences** for the standard player. Reduced motion also selects the standard player.
+Enable the companion under **Voice Settings → Read aloud → Reading preferences** and [choose a character](README_EN.md#characters). Xijing is the default. Switching characters keeps the current voice. Play **Offline sample · Xiaoxiao** to see how the character reacts to playback, pause and completion.
+
+Click the character or timer for the full player. Use the round button to pause or resume. Use × to stop and hide the character until the next reading or preview. Drag to move, or focus the character with Tab and use the arrow keys. Home resets the position. Your selection and position stay on this device. Uncheck the current character or enable reduced motion to use the standard player.
 
 <p align="center"><img src="docs/images/floating-player.png" width="380" alt="Floating player showing word highlight, speed and caption controls"></p>
 

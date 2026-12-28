@@ -1,8 +1,5 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-zh-dark.png">
-    <img src="docs/images/readme-zh-light.png" alt="dsh-gsv-tts — 让 DeepSeek 的回答，有自己的声音。语音朗读 · 声音克隆 · 有声书制作" width="900">
-  </picture>
+  <img src="docs/images/readme-five.png" alt="dsh-gsv-tts — 让 DeepSeek 的回答，有自己的声音。白龙娘、大肥鱼、汐鲸、大小姐和星猫娘围坐在一本展开的书上" width="900">
 </h1>
 
 **在 DeepSeek Harness（DSH）里，点一下就能听回复。** 选中一段文字可以只听重点，也可以让助手边回答边朗读。浮动播放器支持暂停、跳句、调速和下载。
@@ -16,7 +13,7 @@
   <a href="LICENSE"><img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
-[快速安装](#安装) · [边生成边听](#日常朗读) · [在线试听](https://taoruiliu19.github.io/gsv-market/) · [使用指南](GUIDE.md) · [English](README_EN.md)
+[快速安装](#安装) · [边生成边听](#日常朗读) · [五款桌宠](#桌宠形象) · [配音工作台](#narration-studio) · [在线试听](https://taoruiliu19.github.io/gsv-market/) · [使用指南](GUIDE.md) · [English](README_EN.md)
 
 <p align="center">
   <img src="docs/images/readme-xijing.png" alt="DeepSeek Harness 对话中的真实界面：回复正文与常驻右下角待命的汐鲸桌宠" width="900">
@@ -25,7 +22,7 @@
 
 ## 安装
 
-**5.9.0 正式版**的安装包是 `dsh-gsv-tts-5.9.0.tgz`。已有安装包时，在文件所在目录运行下方对应的安装命令。只有源码时，先在项目根目录打包。
+**想体验五款桌宠，请使用本分支源码打包。** 当前构建生成 `dsh-gsv-tts-5.10.0.tgz`。已有本分支打出的安装包时，直接在文件所在目录执行对应的安装命令。
 
 ```bash
 pnpm install --frozen-lockfile
@@ -35,13 +32,13 @@ pnpm pack
 **Desktop** 首次使用请先打开一次 DSH，等主窗口加载完成。需要时从应用菜单安装 `dsh` 命令，随后完全退出应用再安装插件。
 
 ```bash
-dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0.tgz"
+dsh plugin --profile desktop add "./dsh-gsv-tts-5.10.0.tgz"
 ```
 
 **Web** 请先停止对应的 DSH Web 服务。
 
 ```bash
-dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
+dsh plugin --profile web add "./dsh-gsv-tts-5.10.0.tgz"
 ```
 
 重启 DSH，在插件页确认 `dsh-gsv-tts` 已启用。打开一条助手回复，点旁边的扬声器按钮就能听到声音。请保留本地安装包，以便宿主重新解析依赖。
@@ -50,7 +47,7 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 <summary>兼容范围、npm 版本与卸载</summary>
 
 - 本分支支持 DSH 0.2.2 和 0.3 RC。插件要求 Node.js `^24.9.0 || >=26.13.1`，DSH 0.3 RC 的宿主要求为 `^24.22.3 || >=26.13.1`。Desktop 使用随应用提供的运行时。
-- 想使用 npm 已发布版时，先运行 `pnpm view dsh-gsv-tts dist-tags engines` 核对版本与兼容范围，再运行 `dsh plugin --profile desktop add dsh-gsv-tts`。默认安装的是 `latest`，可能与本页的 5.9.0 不同。
+- 想使用 npm 已发布版时，先运行 `pnpm view dsh-gsv-tts dist-tags engines` 核对版本与兼容范围，再运行 `dsh plugin --profile desktop add dsh-gsv-tts`。默认安装的是 `latest`，可能与本页的 5.10.0 不同。
 - 升级时使用新包重新执行安装命令。卸载用 `dsh plugin --profile desktop remove dsh-gsv-tts`。Web 用户将 `desktop` 换成 `web`。
 
 </details>
@@ -64,7 +61,7 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 </p>
 <p align="center"><sub>声音设置 · 日常朗读：选音色、试听，并开启常驻的汐鲸桌宠</sub></p>
 
-启用 **汐鲸桌宠** 后，汐鲸会常驻在 DSH 窗口内：没有播放时显示「汐鲸待命」，朗读或试听时随声音切换动作。点汐鲸或计时器展开播放器，拖动角色调整位置；点 × 可停止当前朗读并暂时隐藏，下次朗读或试听会恢复。在「朗读偏好」中取消勾选可切回普通浮窗；系统开启「减少动态效果」时自动使用普通浮窗。
+默认由汐鲸陪你听回复。想试试白龙娘、星猫娘或其他角色，可以在[五款桌宠](#桌宠形象)中查看动作和切换方法。
 
 | 想怎么听 | 操作 |
 | --- | --- |
@@ -80,6 +77,38 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
   <img src="docs/images/floating-player.png" alt="展开后的朗读播放器：逐句高亮、播放进度、语速、音量、字幕与下载" width="420">
 </p>
 <p align="center"><sub>展开后的播放器 · 逐句高亮、进度、语速、音量和字幕</sub></p>
+
+## 桌宠形象
+
+打开 **设置 → 声音设置 → 日常朗读 → 朗读偏好**，在 **桌宠形象** 中任选一位。如果看不到下拉菜单，先勾选「汐鲸桌宠」或上次选择的角色名。选好后点「试听」，就能看见她的朗读动作。
+
+| 形象 | 朗读时的陪伴 |
+| --- | --- |
+| 汐鲸（默认） | 戴着耳机，抱着麦克风随声音起伏，保留经典微像素描边 |
+| 大肥鱼 | 穿着深蓝女仆裙，朗读、暂停和挥手各有一套动作 |
+| GPT 白龙娘 | 朗读时打字，暂停时歪头。待机时视线跟着鼠标转动 |
+| Claude 大小姐 | 穿着礼裙捧书听读，暂停时打盹，结束时挥手。使用静态表情图 |
+| Gemini 星猫娘 | 朗读时踏步，鼠标悬停时思考，左右拖动时跑步 |
+
+**换形象不会切换音色或调用对应品牌的 AI 服务。** 形象和位置保存在本机。想换声音，请在「日常朗读」中另选音色。
+
+- **展开播放器**　点角色或计时器。拖动角色可调整位置。
+- **暂时隐藏**　点 × 停止朗读并收起桌宠。下次朗读或试听时她会回来。
+- **使用普通浮窗**　在「朗读偏好」中取消勾选桌宠。系统开启「减少动态效果」时也会使用普通浮窗。
+
+Claude 大小姐和 Gemini 星猫娘的素材**仅限非商业使用**。五人封面参考下列形象重新绘制，采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)。插件代码的 MIT 许可不涵盖封面和第三方角色素材。
+
+<details>
+<summary>角色来源、署名与许可</summary>
+
+以下形象为社区作品，与相应品牌官方无关。
+
+- **大肥鱼**　作者 YunYueSama，仓库 [YunYueSama/codex-deepseek-pet](https://github.com/YunYueSama/codex-deepseek-pet)。保留 [V2.0.6](https://github.com/YunYueSama/codex-deepseek-pet/tree/V2.0.6) 原图集，将选用动作的帧编号转换为格子索引。见[署名许可](docs/images/xijing/dafeiyu/LICENSE)和[第三方素材说明](docs/images/xijing/dafeiyu/ASSET_LICENSE.md)。
+- **GPT 白龙娘**　图集和播放时序来自 [weit0529/gpt-pet](https://github.com/weit0529/gpt-pet/tree/125c3da9a5dc040518e791fc3d75282aa993755f)，上游注明参考了 ZipZipPipe 和「这个刀子真甜」的作品。保留原始 WebP 和 [MIT 许可](docs/images/xijing/dragon/LICENSE)。
+- **Claude 大小姐**　原图来自 [Claude大小姐的日记本](https://github.com/opsCar/claude-daxiaojie-assets)，角色设定为 [ZipZipPipe（胖次狐）](https://space.bilibili.com/4168597)，设定图由 [lmy414/ai-chan-sheets](https://github.com/lmy414/ai-chan-sheets) 提供。见[素材署名](docs/images/xijing/claude/NOTICE.txt)和 [CC BY-NC-SA 4.0](docs/images/xijing/claude/LICENSE)。
+- **Gemini 星猫娘**　原图集来自 [fywdy/chatgpt-chibi-pets](https://github.com/fywdy/chatgpt-chibi-pets/tree/d5bbb27c79e5c08e8b8ab44d4023cd35a67418e2/gemini-star-cat-chibi-v1)。见[非官方同人声明](docs/images/xijing/gemini/NOTICE.md)和 [CC BY-NC 4.0](docs/images/xijing/gemini/LICENSE)。
+
+</details>
 
 ## 声音中心
 
@@ -105,6 +134,8 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
 | 本地 GSV-TTS-Lite | 点击「开始检测」，按向导准备引擎和模型，再到声音中心添加音色。准备完成后可离线合成 |
 | DeepSeek | 可复用 DSH 的凭据，按服务用量计费。开启自动朗读前可设置每日字符上限 |
 | 自定义 TTS | 配置兼容 OpenAI 语音接口的服务地址、模型和音色 |
+
+<a id="narration-studio"></a>
 
 ## 附加功能 · 配音工作台
 
