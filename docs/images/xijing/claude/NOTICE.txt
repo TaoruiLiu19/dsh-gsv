@@ -1,0 +1,12 @@
+Claude 大小姐 · 豪华礼裙（社区同人，非 Anthropic 官方作品）
+
+素材：Claude大小姐的日记本 https://github.com/opsCar/claude-daxiaojie-assets
+角色设定：ZipZipPipe（胖次狐） https://space.bilibili.com/4168597
+设定图：lmy414/ai-chan-sheets https://github.com/lmy414/ai-chan-sheets
+版本：https://github.com/opsCar/claude-daxiaojie-assets/tree/a7e01f61af5e7963c1616cca8bd4101ec5d959d1/chibi-reply-480
+本目录 12 张 PNG 均为上游原文件，未经修改。
+
+CC BY-NC-SA 4.0 · 署名、非商业性使用、相同方式共享
+https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans
+完整许可见本目录 LICENSE。该组图片不适用主插件的 MIT 许可。
+商业用途（包括商业推广）请先取得相关权利人授权。

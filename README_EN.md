@@ -1,4 +1,6 @@
-# dsh-gsv-tts · Read DeepSeek Harness replies aloud
+<h1 align="center">
+  <img src="docs/images/readme-five.png" alt="dsh-gsv-tts · Read DeepSeek Harness replies aloud. White Dragon, Dafeiyu, Xijing, Lady Claude and Star Cat gather around an open book." width="900">
+</h1>
 
 **Press the speaker button next to a DSH reply to hear it.** Select a passage to listen to just that part, or start listening while the assistant is still writing. The floating player lets you pause, skip sentences, adjust the speed and download audio.
 
@@ -11,7 +13,7 @@ New installs use Edge online speech. All you need is an internet connection. For
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
-[Install](#install) · [Read aloud](#read-aloud) · [Preview voices](https://taoruiliu19.github.io/gsv-market/) · [Guide](GUIDE_EN.md) · [中文](README.md)
+[Install](#install) · [Read aloud](#read-aloud) · [Characters](#characters) · [Preview voices](https://taoruiliu19.github.io/gsv-market/) · [Guide](GUIDE_EN.md) · [中文](README.md)
 
 <p align="center">
   <img src="docs/images/readme-xijing.png" alt="Real DeepSeek Harness conversation with the resident Xijing companion waiting at the lower right" width="900">
@@ -20,7 +22,7 @@ New installs use Edge online speech. All you need is an internet connection. For
 
 ## Install
 
-To install **5.9.0** from `dsh-gsv-tts-5.9.0.tgz`, run one of the install commands below from its directory. To build the archive from source, run these commands in the project root first.
+To try all five characters, build this branch from source. If you already have `dsh-gsv-tts-5.10.0.tgz` from this branch, skip the build and run the appropriate install command from the directory containing the archive.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -30,13 +32,13 @@ pnpm pack
 **Desktop** users should launch DSH once and let the main window load. Install the `dsh` command from the app menu if needed, then quit the app completely.
 
 ```bash
-dsh plugin --profile desktop add "./dsh-gsv-tts-5.9.0.tgz"
+dsh plugin --profile desktop add "./dsh-gsv-tts-5.10.0.tgz"
 ```
 
 **Web** users should stop the relevant DSH Web instance before installing.
 
 ```bash
-dsh plugin --profile web add "./dsh-gsv-tts-5.9.0.tgz"
+dsh plugin --profile web add "./dsh-gsv-tts-5.10.0.tgz"
 ```
 
 Restart DSH, check that `dsh-gsv-tts` is enabled on the plugins page and click the speaker button next to an assistant reply. Keep the archive in place in case DSH resolves local dependencies again.
@@ -59,7 +61,7 @@ Open **Settings → Voice Settings**. Choose a voice under **Read aloud** and pr
 </p>
 <p align="center"><sub>Voice Settings · Read aloud: select and preview a voice, and keep the Xijing companion resident</sub></p>
 
-While **Xijing companion** is enabled, Xijing stays inside the DSH window with a ready pose between readings and animates with playback. Click the character or timer to expand the player. Drag to reposition it. Use × to stop playback and hide it temporarily; the next reading or preview brings it back. Turn off **Xijing companion** under **Reading preferences** to restore the standard player. Reduced motion also uses the standard player.
+The default character is Xijing. You can [choose from five characters](#characters) and keep your preferred voice.
 
 | To listen | What to do |
 | --- | --- |
@@ -75,6 +77,24 @@ Automatic reading is off by default. Edge and GSV can start at a natural pause i
   <img src="docs/images/floating-player.png" alt="Expanded speech player with sentence highlighting, progress, speed, volume, subtitles and downloads" width="420">
 </p>
 <p align="center"><sub>Expanded player · highlighting, progress, speed, volume and subtitles</sub></p>
+
+## Characters
+
+Go to **Settings → Voice Settings → Read aloud → Reading preferences** and choose a **Character**. If the menu is hidden, check **Xijing companion** or the name of the last character you chose. Preview a voice to see the character in action.
+
+| Character | What to look for |
+| --- | --- |
+| Xijing (default) | A blue whale hoodie, headphones and a microphone, with the original pixel-art outlines |
+| Dafeiyu | A navy maid dress and distinct animations for reading, pausing and waving |
+| GPT White Dragon | Types during playback, tilts her head on pause and follows the pointer when idle |
+| Lady Claude | Reads a book, naps on pause and waves at the end using still portraits |
+| Gemini Star Cat | Steps in place during playback, thinks on hover and runs when dragged sideways |
+
+Your choice and position stay on this device. Switching characters keeps the current voice and makes no requests to the AI services associated with the characters.
+
+Click the character or timer to expand the player. Drag to reposition it. Click × to stop and hide it until the next reading or preview. Uncheck the character in **Reading preferences** to use the standard player. Reduced motion also uses the standard player.
+
+**Lady Claude and Gemini Star Cat artwork is for non-commercial use only.** The cover reinterprets the [five characters credited here](README.md#桌宠形象) and is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The MIT license applies to the plugin code.
 
 ## Voices
 

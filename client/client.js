@@ -97,13 +97,15 @@ dialog._gs_studio_overlay{position:fixed;box-sizing:border-box;pointer-events:au
 				};
 			}, [open]);
 			if (!open || !canEmbedStudio()) return null;
-			return jsx.jsxs("dialog", { ref: dialog, className: "_gs_studio_overlay", role: "dialog", "aria-modal": "true", "aria-label": "配音工作台", children: [
+			const name = open === "companion" ? "直播陪伴" : "配音工作台";
+			const path = open === "companion" ? "/api/dsh-gsv-tts/companion" : "/api/dsh-gsv-tts/narration";
+			return jsx.jsxs("dialog", { ref: dialog, className: "_gs_studio_overlay", role: "dialog", "aria-modal": "true", "aria-label": name, children: [
 				jsx.jsx("style", { children: studioStyle }),
 				jsx.jsxs("div", { className: "_gs_studio_bar", children: [
-					jsx.jsx("strong", { children: "配音工作台" }),
+					jsx.jsx("strong", { children: name }),
 					jsx.jsx("button", { type: "button", onClick: requestClose, children: "关闭 (Esc)" })
 				]}),
-				jsx.jsx("iframe", { ref: frame, className: "_gs_studio_frame", src: "/api/dsh-gsv-tts/narration", title: "配音工作台", allow: "autoplay; clipboard-write" })
+				jsx.jsx("iframe", { key: path, ref: frame, className: "_gs_studio_frame", src: path, title: name, allow: "autoplay; clipboard-write" })
 			] });
 		}
 
@@ -136,6 +138,8 @@ dialog._gs_studio_overlay{position:fixed;box-sizing:border-box;pointer-events:au
 ._gsv_console *{box-sizing:border-box}
 ._gsv_console [hidden]{display:none!important}
 ._gsv_console ._gs_extras{margin:16px 0 12px}
+._gsv_console button._gs_companion_link{margin-top:8px;min-height:0;padding:14px}
+._gsv_console ._gs_companion_link::after{display:none}
 ._gsv_console button._gs_studio_link{
   --song-ink:#172e55;--song-muted:#40587b;--song-line:#d9e5f8;
   --song-bg:linear-gradient(110deg,#f9fbff,#e7f3ff);--song-art:linear-gradient(90deg,transparent,#2675b879 25%,#2356bb 50%,#1955af 69%,#0876a3 92%,transparent);
@@ -376,6 +380,19 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.more": "展开播放器",
 			"player.pet": "汐鲸桌宠",
 			"player.petIdle": "汐鲸待命",
+			"player.character": "桌宠形象",
+			"player.dafeiyu": "大肥鱼 · 经典 Q 版",
+			"player.dafeiyuIdle": "大肥鱼待命",
+			"player.dragon": "GPT 白龙娘 · 经典 Q 版",
+			"player.dragonIdle": "白龙娘待命",
+			"player.gemini": "Gemini 星猫娘 · 经典 Q 版",
+			"player.geminiIdle": "星猫娘待命",
+			"player.geminiHint": "悬停时思考，左右拖动可跑步。图集来自 fywdy，仅限非商业使用，CC BY-NC 4.0。",
+			"player.claude": "Claude 大小姐 · 豪华礼裙",
+			"player.claudeIdle": "大小姐待命",
+			"player.claudeHint": "朗读时捧书，暂停时打盹，读完挥手。静态表情图仅限非商业使用。Claude大小姐的日记本 · ZipZipPipe · lmy414 · CC BY-NC-SA 4.0",
+			"player.dragonHint": "移到白龙娘身上可看到她转头，拖动时会跟着跑。朗读时打字，暂停时歪头等待。直播陪伴可单独选择形象。",
+			"player.dafeiyuHint": "大肥鱼使用原版分帧动作。点击展开播放器，拖动调整位置。直播陪伴中的形象可单独选择。",
 			"player.petHint": "开启后汐鲸常驻在 DSH 窗口内，点击可展开播放器，拖动可移位。点 × 可暂时隐藏，下次朗读或试听会再次出现；取消勾选或开启减少动态效果时使用普通浮窗。",
 			"player.movePet": "拖动或用方向键移动，Home 复位",
 			"player.progress": "当前片段进度",
@@ -420,6 +437,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"tab.voice": "声音中心",
 			"tab.engine": "引擎管理",
 			"extras": "附加功能",
+			"companionOpen": "直播陪伴",
+			"companionSummary": "用模拟弹幕试播 AI 汐鲸，连接 OBS 透明浏览器源。",
 			"guide": "使用帮助",
 			"guide.voice": "在消息旁点击朗读，或选中文字单独听。要边生成边听，请在日常朗读中开启自动朗读和逐句朗读，再保存。",
 			"guide.engine": "声音中心可以先听原音。要在本机合成，请在引擎管理中检测并安装 GSV，再为本地音色点击合成试听。",
@@ -600,6 +619,19 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"player.more": "Expand player",
 			"player.pet": "Xijing companion",
 			"player.petIdle": "Xijing is ready",
+			"player.character": "Character",
+			"player.dafeiyu": "Dafeiyu · Classic chibi",
+			"player.dafeiyuIdle": "Dafeiyu is ready",
+			"player.dragon": "GPT White Dragon · Classic chibi",
+			"player.dragonIdle": "White Dragon is ready",
+			"player.gemini": "Gemini Star Cat · Chibi",
+			"player.geminiIdle": "Star Cat is ready",
+			"player.geminiHint": "Hover to think or drag sideways to run. Art by fywdy, CC BY-NC 4.0. Non-commercial use only.",
+			"player.claude": "Lady Claude · Formal dress",
+			"player.claudeIdle": "Lady Claude is ready",
+			"player.claudeHint": "Still portraits for reading, pausing and waving. Non-commercial use only. Claude大小姐的日记本 · ZipZipPipe · lmy414 · CC BY-NC-SA 4.0",
+			"player.dragonHint": "Hover to change her gaze or drag to run. She types during playback and waits when paused. Live Companion has a separate character setting.",
+			"player.dafeiyuHint": "Dafeiyu uses the original sprite sequences. Click to expand, drag to move. Live Companion has a separate character setting.",
 			"player.petHint": "Xijing stays in the DSH window while enabled. Click to open the player, or drag to move. Use × to hide it temporarily; the next reading or preview brings it back. Turn this off or enable reduced motion for the standard player.",
 			"player.movePet": "Drag or use arrows to move, Home to reset",
 			"player.progress": "Current clip position",
@@ -644,6 +676,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 			"tab.voice": "Voices",
 			"tab.engine": "Engines",
 			"extras": "Extras",
+			"companionOpen": "Live companion",
+			"companionSummary": "Try Xijing with simulated chat and an OBS browser source.",
 			"guide": "Quick guide",
 			"guide.voice": "Use the speaker button or select text to listen. To hear replies as they arrive, enable both automatic and live reading under Read aloud, then save.",
 			"guide.engine": "Listen to original samples under Voices. To synthesize locally, check and install GSV under Engines, then test a preset.",
@@ -806,7 +840,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 		// 任意时刻最多一个朗读队列在播；start 新队列即打断旧队列（barge-in）。
 		// 暂停/继续作用于整个队列：记录当前段 + 段内时间，恢复后从原处续播。
 		let activeSpeak = null; // 进行中的流式朗读请求（AbortController）
-		const playbackPrefs = { speed: 1, volume: 1, follow: false, pet: true, petPosition: null };
+		const playbackPrefs = { speed: 1, volume: 1, follow: false, pet: true, petPosition: null, character: "xijing" };
 		let companionDismissed = false;
 		try {
 			const stored = JSON.parse(localStorage.getItem("dsh-gsv-tts:player") || "{}");
@@ -814,6 +848,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			if (Number.isFinite(stored.volume) && stored.volume >= 0 && stored.volume <= 1) playbackPrefs.volume = stored.volume;
 			playbackPrefs.follow = stored.follow === true;
 			playbackPrefs.pet = stored.pet !== false;
+			if (["dafeiyu","dragon","claude","gemini"].includes(stored.character)) playbackPrefs.character = stored.character;
 			const pos = stored.petPosition;
 			if (pos && [pos.x, pos.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) {
 				playbackPrefs.petPosition = { x:pos.x, y:pos.y };
@@ -1336,7 +1371,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 }
 ._gsv_panel[data-pet=yes] button._gsv_pet:hover {background:none}
 ._gsv_panel[data-pet=yes] ._gsv_pet:active {cursor:grabbing; transform:none}
-._gsv_pet img {position:absolute; width:128%; max-width:none; height:auto; pointer-events:none; user-select:none; -webkit-user-drag:none}
+._gsv_pet :is(img,canvas) {position:absolute; width:128%; max-width:none; height:auto; pointer-events:none; user-select:none; -webkit-user-drag:none}
 ._gsv_panel[data-pet=yes][data-compact=yes] {
 	--size:clamp(64px,min(120px,30vw + 16px),max(64px,100dvh - var(--bottom) - 84px - env(safe-area-inset-top)));
 	width:148px; max-width:calc(100vw - 16px); padding:0; overflow:visible;
@@ -1354,7 +1389,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 	grid-area:1/1/2/4; justify-self:center; pointer-events:auto;
 	width:var(--size); height:var(--size); transform:translateY(-6px);
 }
-._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_pet img {filter:drop-shadow(0 3px 4px #0d347529)}
+._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_pet :is(img,canvas) {filter:drop-shadow(0 3px 4px #0d347529)}
 ._gsv_panel[data-pet=yes][data-compact=yes] :is(._gsv_range,._gsv_panel_count,[data-icon=expand] svg) {display:none}
 ._gsv_panel[data-pet=yes][data-compact=yes][data-idle=yes] :is(._gsv_mini,._gsv_panel_time,._gsv_panel_count) {display:none}
 ._gsv_panel[data-pet=yes][data-compact=yes] ._gsv_mini {grid-area:2/1/4/2; width:34px; height:34px; margin:0; pointer-events:auto}
@@ -1468,8 +1503,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			};
 		}
 
-		// One image follows the audio element and stays as a resident companion
-		// while idle. No requests while the player is dismissed or falls back.
+		// Load only the drawing module. Daily playback has no live session or OBS connection.
 		function attachCompanion(panel, face, image, setCompact) {
 			const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 			let failed = false;
@@ -1478,11 +1512,36 @@ const DEFAULT_PROVIDER_CATALOG = [
 			let moved = false;
 			let pending;
 			let desired = "";
+			let puppet, canvas, slot, loading = false, attempted = false, disposed = false;
+			function display() {
+				if (disposed) return;
+				if (puppet) {
+					canvas.hidden = !pose;
+					puppet.pose(pose);
+				} else if (pose) image.src = "/api/dsh-gsv-tts/xijing/" + pose + ".webp";
+				else image.removeAttribute?.("src");
+			}
 			function render(next) {
 				if (next === pose) return;
 				pose = next;
-				if (next) image.src = "/api/dsh-gsv-tts/xijing/" + next + ".webp";
-				else image.removeAttribute?.("src");
+				if (next && !attempted && typeof Path2D !== "undefined" && image.replaceWith) {
+					loading = attempted = true;
+					import("/api/dsh-gsv-tts/companion/rig.js").then(async ({ characterSlot }) => {
+						if (disposed) return;
+						canvas = document.createElement("canvas");
+						canvas.width = canvas.height = 400;
+						if (!canvas.getContext("2d")) return;
+						slot = characterSlot(canvas, "/api/dsh-gsv-tts/xijing/", (next, character) => {
+							if (!puppet) image.replaceWith(canvas);
+							puppet = next;
+							panel.dataset.character = character;
+							display();
+						});
+						await slot.select(playbackPrefs.character);
+					}).catch(() => { /* Older DSH hosts may block module loading. Keep the WebP fallback. */ })
+						.finally(() => { loading = false; display(); });
+				}
+				if (!loading) display();
 			}
 			function show(next) {
 				if (desired === next) return;
@@ -1500,6 +1559,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 				const enabled = playbackPrefs.pet && !reduced?.matches && !failed;
 				if (enabled) companionDismissed = false;
 				panel.dataset.pet = enabled ? "yes" : "no";
+				if (enabled) void slot?.select(playbackPrefs.character);
 				setCompact(enabled);
 				if (!enabled) show("");
 				updatePanel();
@@ -1527,20 +1587,32 @@ const DEFAULT_PROVIDER_CATALOG = [
 				if (!e.isPrimary || e.button !== 0) return;
 				const bounds = panel.getBoundingClientRect();
 				moved = false;
-				drag = { id:e.pointerId, x:e.clientX, y:e.clientY, right:window.innerWidth - bounds.right, bottom:window.innerHeight - bounds.bottom };
+				drag = { id:e.pointerId, x:e.clientX, lastX:e.clientX, y:e.clientY, right:window.innerWidth - bounds.right, bottom:window.innerHeight - bounds.bottom };
 				face.setPointerCapture(e.pointerId);
 			});
 			face.addEventListener("pointermove", e => {
+				if (!drag && puppet?.point && pose === "idle") {
+					const rect = face.getBoundingClientRect();
+					puppet.point(e.clientX - rect.left - rect.width / 2, e.clientY - rect.top - rect.height / 2);
+					return;
+				}
 				if (drag?.id !== e.pointerId) return;
 				const dx = e.clientX - drag.x;
 				const dy = e.clientY - drag.y;
 				if (!moved && Math.hypot(dx, dy) < 5) return;
 				moved = true;
+				if (Math.abs(e.clientX - drag.lastX) >= 4) {
+					puppet?.drag?.(e.clientX > drag.lastX ? "right" : "left");
+					drag.lastX = e.clientX;
+				}
 				move(drag.right - dx, drag.bottom - dy, false);
 			});
+			face.addEventListener("pointerleave", () => puppet?.point?.(0, 0));
 			face.addEventListener("lostpointercapture", e => {
 				if (drag?.id !== e.pointerId) return;
 				drag = null;
+				puppet?.drag?.("");
+				puppet?.point?.(0, 0);
 				if (moved) updatePlaybackPref("petPosition", playbackPrefs.petPosition);
 			});
 			face.addEventListener("keydown", e => {
@@ -1558,6 +1630,8 @@ const DEFAULT_PROVIDER_CATALOG = [
 				reduced?.removeEventListener("change", refresh);
 				clearTimeout(pending);
 				render("");
+				disposed = true;
+				slot?.dispose();
 			};
 		}
 
@@ -1615,8 +1689,9 @@ const DEFAULT_PROVIDER_CATALOG = [
 			function setCompact(on) {
 				if (on && el.dataset.pet === "yes" && ((player.error && player.state === "idle") || fullMessage)) on = false;
 				el.dataset.compact = on ? "yes" : "no";
-				face.title = playerText("pet") + " · " + playerText(on ? "more" : "less") + " · " + playerText("movePet");
-				face.setAttribute("aria-label", playerText("pet") + " · " + playerText(on ? "more" : "less"));
+				const name = playerText(playbackPrefs.character === "xijing" ? "pet" : playbackPrefs.character);
+				face.title = name + " · " + playerText(on ? "more" : "less") + " · " + playerText("movePet");
+				face.setAttribute("aria-label", name + " · " + playerText(on ? "more" : "less"));
 				face.setAttribute("aria-description", playerText("movePet"));
 				face.setAttribute("aria-expanded", String(!on));
 				el.gsvPosition?.();
@@ -1744,7 +1819,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 			const message = idle && player.error ? playerText("fail") : fullBusy ? playerText("generating") : finished || goodbye ? playerText("complete")
 				: paused ? (player.error === "play-denied" ? playerText("denied") : playerText("paused"))
 				: player.waitingForSegment ? playerText("wait") : player.buffering ? playerText("buffering")
-				: player.state === "loading" || (!idle && !player.audible) ? playerText(preparing) : preview ? playerText("testing") : idle ? playerText(standby ? "petIdle" : "title") : playerText("reading");
+				: player.state === "loading" || (!idle && !player.audible) ? playerText(preparing) : preview ? playerText("testing") : idle ? playerText(standby ? (playbackPrefs.character === "xijing" ? "petIdle" : playbackPrefs.character + "Idle") : "title") : playerText("reading");
 			if (status.textContent !== message) {
 				status.textContent = message;
 				if (gsvPanel.dataset.compact === "yes") gsvPanel.gsvControls.compact.title = message + " · " + playerText("more");
@@ -2456,6 +2531,7 @@ const DEFAULT_PROVIDER_CATALOG = [
 
 		function TtsSettingsCard({ scope, t, view, setView, children }) {
 			const [pet, setPet] = react.useState(playbackPrefs.pet);
+			const [character, setCharacter] = react.useState(playbackPrefs.character);
 			const lifetime = lifecycle?.signal;
 			const settingsFetch = (url, options) => pluginFetch(url, options, lifetime);
 			// 防御：settings 作用域异常（如服务端命名空间未注册）时显示错误而非整段空白
@@ -2862,9 +2938,24 @@ const DEFAULT_PROVIDER_CATALOG = [
 						updatePlaybackPref("pet", enabled);
 						gsvPanel?.gsvCompanion.refresh();
 					} }),
-					t("player.pet")
+					t(character === "xijing" ? "player.pet" : "player." + character)
 				] }),
-				jsx.jsx("div", { className:"_gs_hint", children:t("player.petHint") }),
+				pet && jsx.jsxs("label", { style:labelStyle, children:[
+					t("player.character"),
+					jsx.jsxs("select", { value:character, onChange:e=>{
+						const name = ["dragon","dafeiyu","claude","gemini"].includes(e.target.value) ? e.target.value : "xijing";
+						setCharacter(name);
+						updatePlaybackPref("character", name);
+						gsvPanel?.gsvCompanion.refresh();
+					}, children:[
+						jsx.jsx("option", {value:"xijing", children:t("player.pet")}),
+						jsx.jsx("option", {value:"dafeiyu", children:t("player.dafeiyu")}),
+						jsx.jsx("option", {value:"dragon", children:t("player.dragon")}),
+						jsx.jsx("option", {value:"claude", children:t("player.claude")}),
+						jsx.jsx("option", {value:"gemini", children:t("player.gemini")})
+					] })
+				] }),
+				jsx.jsx("div", { className:"_gs_hint", children:t(character === "xijing" ? "player.petHint" : "player." + character + "Hint") }),
 					]}),
 					jsx.jsxs("details",{className:"_gs_card",children:[
 						jsx.jsx("summary",{children:t("field.usage")}),
@@ -3408,6 +3499,15 @@ const DEFAULT_PROVIDER_CATALOG = [
 						jsx.jsxs("span",{children:[
 							jsx.jsxs("b",{children:[t("narrationOpen"),soundIcon("go",16)]}),
 							jsx.jsx("small",{children:t("narrationSummary")})
+						]})
+					]}),
+					jsx.jsxs("button",{type:"button",className:"_gs_studio_link _gs_companion_link",onClick:()=>{
+						if (studioSlot && canEmbedStudio()) setStudio("companion");
+						else location.assign("/api/dsh-gsv-tts/companion");
+					},children:[
+						jsx.jsxs("span",{children:[
+							jsx.jsxs("b",{children:[t("companionOpen"),soundIcon("go",16)]}),
+							jsx.jsx("small",{children:t("companionSummary")})
 						]})
 					]})
 				]}),

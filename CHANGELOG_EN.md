@@ -2,6 +2,12 @@
 
 All notable changes to dsh-gsv-tts are documented in this file. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.10.0] - Unreleased
+
+- Choose Xijing, Dafeiyu, GPT White Dragon, Lady Claude or Gemini Star Cat in Reading preferences. The character and position stay on this device. Changing characters keeps the current voice.
+- Xijing uses layered motion. White Dragon follows the pointer and Star Cat thinks on hover. Both run when dragged sideways. Lady Claude switches portraits when reading, pausing and finishing.
+- Load artwork on demand, dispose of the previous character on switch and pause animation when hidden. Both READMEs now use the five-character cover and include artwork credits and terms.
+
 ## [5.9.0] - 2026-12-16
 
 - Xijing is now resident inside DSH whenever enabled, showing a ready pose between readings. Click the character or timer to expand the player. Drag to move it and save the position locally. Use × to hide it temporarily until the next reading or preview; Reading preferences let you switch back to the standard player.

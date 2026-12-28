@@ -20,6 +20,7 @@ import { CustomSpeechProvider } from './providers/custom.js';
 import { SpeechStats, usageLedgerPath } from './speech-stats.js';
 import { GsvProvider } from './providers/gsv.js';
 import { registerPlaybackRoutes } from './playback-routes.js';
+import { CompanionServer } from './companion/server.js';
 import { selectVoice } from './voice-selection.js';
 import {
   GSV_ENGINE,
@@ -140,6 +141,9 @@ export function apply(ctx: any, config: any) {
   };
   const custom = new CustomSpeechProvider(readConfig, () => ctx.get?.('credentials'));
   const tts = new TTSService(readConfig, audioStore, { voiceManager, deepseek, custom, gsv, stats, onFailure: noteFailure });
+  const companion = new CompanionServer(readConfig, tts,
+    dshHomePath?.('gsv-tts', 'live-usage.sqlite') ?? join(audioStore.profileDirectory, 'live-usage.sqlite'));
+  ctx.effect(() => () => companion.dispose());
   const narrationRoot = dshHomePath?.('gsv-tts', 'narration')
     ?? (process.env.DSH_HOME ? join(process.env.DSH_HOME, 'gsv-tts', 'narration') : undefined);
   const narration = new NarrationTasks(readConfig, tts, audioStore, audioOrigin,
@@ -229,7 +233,7 @@ export function apply(ctx: any, config: any) {
   });
 
   registerPlaybackRoutes(ctx, {
-    config: readConfig, tts, audio: audioStore, engine: engineManager, registry: voiceRegistry, stats, narration,
+    config: readConfig, tts, audio: audioStore, engine: engineManager, registry: voiceRegistry, stats, narration, companion,
     previewText: PREVIEW_TEXT, startDefaultEngine,
     writeVoiceSelection: patch => ctx.settings.update(entryId, patch),
   });

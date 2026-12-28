@@ -9,6 +9,7 @@ import { NarrationTasks } from '../lib/narration-tasks.js';
 import { registerPlaybackRoutes } from '../lib/playback-routes.js';
 import { narrationStyle } from '../lib/narration-theme.js';
 import { narrationScript } from '../lib/narration-page.js';
+import { characterFiles } from '../lib/companion/atlas.js';
 
 async function workbench(t) {
   const root = await mkdtemp(join(tmpdir(), 'gsv-preflight-'));
@@ -108,19 +109,28 @@ test('工作台与设置共用随包 GIF，支持 HEAD、私有缓存和系统�
   }
 });
 
-test('汐鲸仅注册四种本地 WebP 动作，HEAD 和 GET 长度一致', async t => {
+test('五套桌宠的本地 PNG 和 WebP 素材，HEAD 和 GET 类型和长度一致', async t => {
   const request = await workbench(t);
-  for (const pose of ['idle', 'sing', 'wave', 'sleep']) {
-    const file = 'xijing/' + pose + '.webp';
+  assert.equal(new Set(characterFiles).size, 25);
+  for (const asset of characterFiles) {
+    const file = 'xijing/' + asset;
     const original = await readFile(new URL('../docs/images/' + file, import.meta.url));
     const head = await request('../' + file, undefined, { method: 'HEAD' });
     assert.equal(head.body, null);
     assert.equal(head.headers.get('content-length'), String(original.length));
     const res = await request('../' + file);
-    assert.equal(res.headers.get('content-type'), 'image/webp');
+    const png = asset.startsWith('claude/');
+    const mime = png ? 'image/png' : 'image/webp';
+    assert.equal(head.headers.get('content-type'), mime);
+    assert.equal(res.headers.get('content-type'), mime);
     assert.match(res.headers.get('cache-control'), /private/);
-    assert.equal(original.toString('ascii', 8, 12), 'WEBP');
-    assert.ok(original.includes('ANIM'));
+    if (png) {
+      assert.equal(original.toString('hex', 0, 8), '89504e470d0a1a0a');
+      const width = original.readUInt32BE(16), height = original.readUInt32BE(20);
+      assert.equal(Math.max(width,height), 480);
+      assert.ok(Math.min(width,height)>0);
+    } else assert.equal(original.toString('ascii', 8, 12), 'WEBP');
+    if (!asset.includes('/')) assert.ok(original.includes('ANIM'));
     assert.ok(Buffer.from(await res.arrayBuffer()).equals(original));
   }
 });

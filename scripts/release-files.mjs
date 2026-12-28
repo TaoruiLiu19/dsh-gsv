@@ -14,10 +14,20 @@ export function releaseFiles(root) {
     'docs/images/whalesong-ascii.gif',
     'docs/images/xijing/idle.webp', 'docs/images/xijing/wave.webp',
     'docs/images/xijing/sing.webp', 'docs/images/xijing/sleep.webp',
+    'docs/images/xijing/dafeiyu/LICENSE', 'docs/images/xijing/dafeiyu/ASSET_LICENSE.md',
+    'docs/images/xijing/dragon/LICENSE', 'docs/images/xijing/dragon/spritesheet.webp',
+    'docs/images/xijing/gemini/LICENSE', 'docs/images/xijing/gemini/NOTICE.md', 'docs/images/xijing/gemini/spritesheet.webp',
+    'docs/images/xijing/claude/LICENSE', 'docs/images/xijing/claude/NOTICE.txt',
+    ...['head_tilt_cute', 'wave_hi', 'sleepy', 'reading_book', 'happy', 'ojou_laugh',
+      'question', 'tea', 'whale_plush', 'curtsy', 'heart_hands', 'sing']
+      .map(name => 'docs/images/xijing/claude/chibi_' + name + '.png'),
+    ...['idle-front', 'dense-idle', 'dense-wave', 'story-hum', 'inbetween-sleep', 'work-think', 'reactions']
+      .map(sheet => 'docs/images/xijing/dafeiyu/' + sheet + '.webp'),
     'docs/images/read-button.png',
     'docs/images/floating-player.png',
     'docs/images/reading-before.wav', 'docs/images/reading-after.wav',
     'scripts/dsh_stream_api.py', 'scripts/gsv-lazy-featurizers.patch',
+    'scripts/xijing-desktop.cjs',
     'scripts/gsv-constraints.txt', 'scripts/gsv-requirements.txt',
   ]);
   for (const path of globSync('**/*.ts', { cwd: join(root, 'src') })) {
