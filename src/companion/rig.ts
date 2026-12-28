@@ -3,6 +3,7 @@ import { drawGreeting, greetingAt } from './greeting.js';
 import { atlasSource } from './atlas.js';
 import { petV2Source } from './pet-v2.js';
 import { portraitSource } from './portraits.js';
+import { createStage } from './stage.js';
 
 // The two links always keep their lengths. Clamp an unreachable wrist target
 // before solving the elbow, so a large gesture can never stretch a sleeve.
@@ -545,7 +546,7 @@ export const rigSource = createMotion.toString() + "\n" + micSockets.toString() 
 
 // Both the DSH module and the classic browser source use this switcher.
 // Never tear down the current renderer until its replacement is decoded.
-export const characterSource = [rigSource, atlasSource, petV2Source, portraitSource].join('\n') + String.raw`
+export const characterSource = [rigSource, createStage.toString(), atlasSource, petV2Source, portraitSource].join('\n') + String.raw`
 function characterSlot(canvas, base, mounted, failed) {
   let puppet, active, requested, revision = 0;
   async function select(name) {

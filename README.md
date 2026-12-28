@@ -93,7 +93,7 @@ dsh plugin --profile web add "./dsh-gsv-tts-5.10.0.tgz"
 | 汐鲸（默认） | 戴着耳机，抱着麦克风随声音起伏，保留经典微像素描边 |
 | 大肥鱼 | 穿着深蓝女仆裙，朗读、暂停和挥手各有一套动作 |
 | GPT 白龙娘 | 朗读时打字，暂停时歪头。待机时视线跟着鼠标转动 |
-| Claude 大小姐 | 穿着礼裙捧书听读，暂停时打盹，结束时挥手。使用静态表情图 |
+| Claude 大小姐 | 捧书朗读时点头、眨眼和开口，暂停时打盹，结束时挥手。还能在预览里试试提裙礼 |
 | Gemini 星猫娘 | 朗读时踏步，鼠标悬停时思考，左右拖动时跑步 |
 
 **换形象不会切换音色或调用对应品牌的 AI 服务。** 形象和位置保存在本机。想换声音，请在「日常朗读」中另选音色。
@@ -110,8 +110,8 @@ Claude 大小姐和 Gemini 星猫娘的素材**仅限非商业使用**。五人�
 
 以下形象为社区作品，与相应品牌官方无关。
 
-- **大肥鱼**　作者 YunYueSama，仓库 [YunYueSama/codex-deepseek-pet](https://github.com/YunYueSama/codex-deepseek-pet)。保留 [V2.0.6](https://github.com/YunYueSama/codex-deepseek-pet/tree/V2.0.6) 原图集，将选用动作的帧编号转换为格子索引。见[署名许可](docs/images/xijing/dafeiyu/LICENSE)和[第三方素材说明](docs/images/xijing/dafeiyu/ASSET_LICENSE.md)。
-- **GPT 白龙娘**　图集和播放时序来自 [weit0529/gpt-pet](https://github.com/weit0529/gpt-pet/tree/125c3da9a5dc040518e791fc3d75282aa993755f)，上游注明参考了 ZipZipPipe 和「这个刀子真甜」的作品。保留原始 WebP 和 [MIT 许可](docs/images/xijing/dragon/LICENSE)。
+- **大肥鱼**　作者 YunYueSama，仓库 [YunYueSama/codex-deepseek-pet](https://github.com/YunYueSama/codex-deepseek-pet)。保留 [V2.0.6](https://github.com/YunYueSama/codex-deepseek-pet/tree/V2.0.6) 原图集，调整播放节奏并添加分层动作。见[署名许可](docs/images/xijing/dafeiyu/LICENSE)和[第三方素材说明](docs/images/xijing/dafeiyu/ASSET_LICENSE.md)。
+- **GPT 白龙娘**　图集来自 [weit0529/gpt-pet](https://github.com/weit0529/gpt-pet/tree/125c3da9a5dc040518e791fc3d75282aa993755f)，上游注明参考了 ZipZipPipe 和「这个刀子真甜」的作品。保留原始 WebP 和 [MIT 许可](docs/images/xijing/dragon/LICENSE)，重新编排挥手和打字动作。
 - **Claude 大小姐**　原图来自 [Claude大小姐的日记本](https://github.com/opsCar/claude-daxiaojie-assets)，角色设定为 [ZipZipPipe（胖次狐）](https://space.bilibili.com/4168597)，设定图由 [lmy414/ai-chan-sheets](https://github.com/lmy414/ai-chan-sheets) 提供。见[素材署名](docs/images/xijing/claude/NOTICE.txt)和 [CC BY-NC-SA 4.0](docs/images/xijing/claude/LICENSE)。
 - **Gemini 星猫娘**　原图集来自 [fywdy/chatgpt-chibi-pets](https://github.com/fywdy/chatgpt-chibi-pets/tree/d5bbb27c79e5c08e8b8ab44d4023cd35a67418e2/gemini-star-cat-chibi-v1)。见[非官方同人声明](docs/images/xijing/gemini/NOTICE.md)和 [CC BY-NC 4.0](docs/images/xijing/gemini/LICENSE)。
 

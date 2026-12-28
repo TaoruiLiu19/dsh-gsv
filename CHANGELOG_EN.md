@@ -6,7 +6,7 @@ All notable changes to dsh-gsv-tts are documented in this file. Format based on 
 
 - Choose Xijing, Dafeiyu, GPT White Dragon, Lady Claude or Gemini Star Cat in the new Companions tab. Preview actions, listen offline, change the size and reset the position. Preferences stay on this device.
 - Show speech bubbles with up to two lines per page, measured in the selected font. Pausing keeps the current page visible. Stopping clears it immediately.
-- Xijing uses layered motion. White Dragon follows the pointer and Star Cat thinks on hover. Both run when dragged sideways. Lady Claude switches portraits when reading, pausing and finishing.
+- Retimed Dafeiyu's gestures and White Dragon's wave and typing. Lady Claude now blinks, nods as she reads, waves and curtsies. Star Cat uses a full idle frame and corrected proportions across poses. Offscreen companions pause drawing.
 - Load artwork on demand, dispose of the previous character on switch and pause animation when hidden. Both READMEs now use the five-character cover and include artwork credits and terms.
 
 ## [5.9.0] - 2026-12-16
